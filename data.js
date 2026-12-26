@@ -105,12 +105,16 @@ const ITEMS_DB = {};
 //    * = Cactus (X)               ^ = Roccia canyon (X)
 //    J = Tetto Far West (X)       I = Muro legno West (X)
 //
+//    ARENA (COLOSSEO):
+//    1 = Muri e gradoni (X)       2 = Sabbia dell'arena
+//    3 = Corridoio d'ingresso
+//
 // (X) = Casella solida su cui non si può camminare
 // ==========================================
 const SOLID_CHARS = new Set([
   "#", "t", "Y", "m", "W", "T", "B", "U", "M", "D", "C", "A", "F", "G",
   "X", "K", "n", "k", "L", "a", "i", "c", "y", "e", "w", "g", "h", "l", "o", "x",
-  "~", "f", "O", "H", "N", "*", "^", "J", "I", "@"
+  "~", "f", "O", "H", "N", "*", "^", "J", "I", "@", "1"
 ]);
 
 // ==========================================
@@ -136,13 +140,13 @@ const MAPS = {
       "#..,,,,,,,,,,,,,,,,,,,,,,,,,,,dddddd.......#", // 08  Stradina sterrata -> Crose
       "#.EEEEE...,,.....,,t.......t,,.............#", // 09  [6] Parchetto
       "#.EEEEE...,,.....,,...YYY...,,.............#", // 10  [6] Tavolino 3x2 (22..24, 10..11)
-      "#.EEEE....,,.....,,...YYY...,,......TTTT...#", // 11  [10] Nick (36..39)
-      "#.EEEE....,,.....,,.t.....t.,,......MMMM...#", // 12
-      "#.EE......,,.....,,t.......t,,......MDMM...#", // 13  Porta Nick (37,13)
-      "#.........,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 14  (1) Vedelago a EST (x=43)
-      "#.........,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 15
-      "#..EEEE...,,...........AFF..,,.....EEEEEE..#", // 16  [3] Fontana (24..25, 16..17) + Cima Campanile (23,16)
-      "#.EEEEE...,,........CCCAFF..,,.....EEEEEE..#", // 17  Tetto Chiesa (20..22) + Cella Campanile (23,17)
+      "1111111...,,.....,,...YYY...,,......TTTT...#", // 11  [12] Arena (0..6, 11..15) | [10] Nick (36..39)
+      "1111111...,,.....,,.t.....t.,,......MMMM...#", // 12
+      "1111111...,,.....,,t.......t,,......MDMM...#", // 13  Porta Nick (37,13)
+      "1111111...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 14  (1) Vedelago a EST (x=43)
+      "111P111...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 15  Portone Arena (3,15)
+      "#QQQQQdddd,,...........AFF..,,.....EEEEEE..#", // 16  Sagrato Arena + stradina | [3] Fontana (24..25, 16..17) + Cima Campanile (23,16)
+      "#QQQQQE...,,........CCCAFF..,,.....EEEEEE..#", // 17  Tetto Chiesa (20..22) + Cella Campanile (23,17)
       "#.EEEEE...,,...QQQQQCCCA....,,....EEEEEEE..#", // 18  [2] Piazza | [1] Facciata Chiesa + Orologio Campanile
       "#.EEEEE...,,...QQQQQCPCA....,,...##..EEE...#", // 19  Porta Chiesa (21,19) + Base Campanile (23,19)
       "#.EEEEE...,,...QQQQQQQQQ....,,.......EEE...#", // 20  Piazza + Sagrato davanti alla Chiesa
@@ -168,6 +172,7 @@ const MAPS = {
 { x: 21, y: 19, toMap: "chiesa_valla",     toX: 6, toY: 11, toDir: "up" },      { x: 4,  y: 6,  toMap: "casa_albi",        toX: 5, toY: 6,  toDir: "up" },
       { x: 15, y: 6,  toMap: "casa_ema",         toX: 6, toY: 7,  toDir: "up" },
       { x: 35, y: 7,  toMap: "casa_crose",       toX: 2, toY: 6,  toDir: "up" },
+      { x: 3,  y: 15, toMap: "colosseo",         toX: 11, toY: 15, toDir: "up" },
 
       // (1) Uscita EST verso Vedelago (Far West)
       {
@@ -1174,6 +1179,39 @@ const MAPS = {
     ],
     portals: [
       { x: 6, y: 7, toMap: "valla", toX: 37, toY: 14, toDir: "down" }
+    ],
+    entities: []
+  },
+
+  // ----------------------------------------
+  // MAPPA 15: ARENA DI VALLÀ (Colosseo, 23 x 17 - grafica in extra/colosseo.js)
+  // ----------------------------------------
+  colosseo: {
+    id: "colosseo",
+    name: "Arena di Vallà",
+    layout: [
+      "11111111111111111111111", // 00  Gradoni e pubblico tutto attorno
+      "11111111111111111111111", // 01
+      "11111111111111111111111", // 02
+      "11111111111111111111111", // 03
+      "11111111111111111111111", // 04
+      "11111111111211111111111", // 05  Cancelli I (7,5) | II (11,5) | III (15,5)
+      "11111112222222221111111", // 06
+      "11111122222222222111111", // 07
+      "11111222222222222211111", // 08
+      "11111222222222222211111", // 09  Centro: cerchio con la stella
+      "11111222222222222211111", // 10
+      "11111122222222222111111", // 11
+      "11111111222222211111111", // 12
+      "11111111113331111111111", // 13  Corridoio d'ingresso (10..12)
+      "11111111113331111111111", // 14
+      "11111111113331111111111", // 15
+      "11111111113331111111111"  // 16  Uscita verso Vallà
+    ],
+    portals: [
+      { x: 10, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" },
+      { x: 11, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" },
+      { x: 12, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" }
     ],
     entities: []
   }
