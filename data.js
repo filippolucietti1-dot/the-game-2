@@ -108,7 +108,7 @@ const ITEMS_DB = {};
 //    ARENA (COLOSSEO):
 //    1 = Muri e gradoni (X)       2 = Sabbia dell'arena
 //    3 = Corridoio d'ingresso     4 = Stradina di rocce
-//    5 = Lastricato romano del piazzale
+//    5 = Lastricato antico del piazzale
 //
 // (X) = Casella solida su cui non si può camminare
 // ==========================================
@@ -1208,8 +1208,8 @@ const MAPS = {
       "#........51111P11115.44.....#", // 11  Portone (14,11)
       "#........55555555555.44.....#", // 12  Lastricato attorno al Colosseo
       "#........55555555544444.....#", // 13
-      "#.........5555555544444.....#", // 14
-      "#..EEEE...555555555.........#", // 15
+      "#........55555555544444.....#", // 14
+      "#..EEEE..55555555555........#", // 15
       "#..EEEE................EEEE.#", // 16
       "#..EEEE.............EEEEE...#", // 17
       "##..EEEEE...........EEEEE..##", // 18

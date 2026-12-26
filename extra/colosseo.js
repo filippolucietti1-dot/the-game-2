@@ -320,12 +320,12 @@
     return buf;
   }
 
-  // Lastricato romano: anelli di lastre che seguono la curva del Colosseo,
-  // una fascia di cotto, il cordolo chiaro e un mosaico davanti al portone.
-  // Ovale in pixel della mappa; il buffer copre le caselle x=9..19, y=8..15
-  const PAVING = { cx: 464, cy: 390, rx: 172, ry: 122, col: 9, row: 8, cols: 11, rows: 8 };
-  const SLABS = ["#c9b99a", "#bcab8a", "#d3c5a8", "#b3a182"];
-  const BRICKS = ["#b5654a", "#a85a41", "#c0755a"];
+  // Lastricato antico: lastroni irregolari consumati, col bordo che si perde nell'erba.
+  // Il buffer copre le caselle x=8..20, y=9..16 del piazzale
+  const PAVING = { col: 8, row: 9, cols: 13, rows: 8 };
+  const SLABS = ["#cfc0a0", "#c2b291", "#d8cbb0", "#b8a785", "#c9b697"];
+  const SLAB_W = 30;
+  const SLAB_H = 23;
 
   function paintPaving() {
     const W = PAVING.cols * TILE_SIZE;
@@ -333,98 +333,90 @@
     const buf = makeBuffer(W, H);
     const c = buf.getContext("2d");
 
-    // A quale lastra appartiene un pixel (null = fuori dall'ovale)
-    const slabAt = (px, py) => {
-      const dx = (px + PAVING.col * TILE_SIZE + 0.5 - PAVING.cx) / PAVING.rx;
-      const dy = (py + PAVING.row * TILE_SIZE + 0.5 - PAVING.cy) / PAVING.ry;
-      const d = Math.hypot(dx, dy);
-      if (d >= 1) return null;
-      const turn = (Math.atan2(dy, dx) / Math.PI + 1) / 2;
-      const kind = d > 0.95 ? "cordolo" : d > 0.87 ? "cotto" : "lastra";
-      const ring = kind === "cordolo" ? 20 : kind === "cotto" ? 19 : Math.floor(d / 0.109);
-      const count = kind === "cordolo" ? 44 : kind === "cotto" ? 90 : Math.max(6, ring * 6 + 4);
-      const slab = Math.floor(turn * count + (ring % 2) * 0.5) % count;
-      return { kind, id: ring * 1000 + slab, h: hash2D(slab + 3, ring + 7) };
+    // Una lastra per ogni cella di una griglia storta: centro spostato a caso, sempre uguale
+    const cache = {};
+    const slab = (i, j) => {
+      const key = `${i},${j}`;
+      if (cache[key]) return cache[key];
+      const h1 = hash2D(i * 5 + 11, j * 3 + 7);
+      const h2 = hash2D(i * 3 + 23, j * 7 + 5);
+      const x = (i + 0.18 + (h1 / 100) * 0.64) * SLAB_W;
+      const y = (j + 0.18 + (h2 / 100) * 0.64) * SLAB_H;
+      // Bordi ondulati e diversi su ogni lato
+      const left = 34 + Math.sin(y / 21) * 13 + (h2 % 17);
+      const right = 362 + Math.sin(y / 17 + 1) * 12 - (h1 % 15);
+      const bottom = 219 + Math.sin(x / 47 + 1) * 9 + Math.sin(x / 19) * 5 - (h2 % 9);
+      const inside = x > left && x < right && y > 58 && y < bottom;
+      const nearEdge = x < left + 24 || x > right - 24 || y > bottom - 18;
+      const lost = (nearEdge && h1 % 5 === 0) || h2 === 37;
+      cache[key] = { key, x, y, h: h1 + h2, on: inside && !lost };
+      return cache[key];
     };
+
+    const nearest = (px, py) => {
+      const gi = Math.floor(px / SLAB_W);
+      const gj = Math.floor(py / SLAB_H);
+      let first = null;
+      let d1 = Infinity;
+      let d2 = Infinity;
+      for (let j = gj - 1; j <= gj + 1; j++) {
+        for (let i = gi - 1; i <= gi + 1; i++) {
+          const s = slab(i, j);
+          const d = Math.hypot(px - s.x, (py - s.y) * 1.3);
+          if (d < d1) {
+            d2 = d1;
+            d1 = d;
+            first = s;
+          } else if (d < d2) {
+            d2 = d;
+          }
+        }
+      }
+      return { s: first, gap: d2 - d1 };
+    };
+
+    // Ogni pixel si calcola una volta sola, poi si confronta coi vicini
+    const grid = [];
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) grid.push(nearest(x, y));
+    }
+    const at = (x, y) => grid[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
 
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const s = slabAt(x, y);
-        if (!s) continue;
-        const right = slabAt(x + 1, y);
-        const below = slabAt(x, y + 1);
-        const left = slabAt(x - 1, y);
-        const above = slabAt(x, y - 1);
-        const differs = (o) => !o || o.id !== s.id;
-        if (!right || !below || !left || !above) {
-          c.fillStyle = INK;
-        } else if (differs(right) || differs(below)) {
-          c.fillStyle = s.kind === "cotto" ? "#7a3d2b" : "#8a7a5c";
-        } else if (s.kind === "cordolo") {
-          c.fillStyle = differs(above) ? "#ffffff" : STONE[1];
-        } else if (s.kind === "cotto") {
-          c.fillStyle = BRICKS[s.h % BRICKS.length];
-        } else if (differs(above) || differs(left)) {
-          c.fillStyle = "#e3d6b8";
-        } else {
-          c.fillStyle = SLABS[s.h % SLABS.length];
-        }
+        const { s, gap } = at(x, y);
+        if (!s.on) continue;
+        const up = at(x - 1, y - 2);
+        const down = at(x + 1, y + 2);
+        if (gap < 2.2) c.fillStyle = "#85754f";
+        else if (down.gap < 2.2 || down.s !== s) c.fillStyle = "#a08e6c";
+        else if (up.gap < 2.2 || up.s !== s) c.fillStyle = "#e6dcc3";
+        else c.fillStyle = SLABS[s.h % SLABS.length];
         c.fillRect(x, y, 1, 1);
       }
     }
 
-    // Segni del tempo: scheggiature e ciuffi d'erba nelle fughe
-    for (let i = 0; i < 46; i++) {
-      const x = (i * 83 + 17) % W;
-      const y = (i * 47 + 90) % H;
-      const s = slabAt(x, y);
-      if (!s || s.kind !== "lastra") continue;
-      c.fillStyle = i % 4 === 0 ? "#6f9a4a" : "#a08e6c";
-      c.fillRect(x, y, i % 3 === 0 ? 3 : 2, 2);
-    }
-
-    // Mosaico rotondo davanti al portone: corona d'alloro e due gladi incrociati
-    const mx = PAVING.cx - PAVING.col * TILE_SIZE;
-    const my = 450 - PAVING.row * TILE_SIZE;
-    [[INK, 45], [STONE[1], 43], ["#9e2a2b", 39], [STONE[0], 35]].forEach(([col, r]) => {
-      c.fillStyle = col;
-      c.beginPath();
-      c.ellipse(mx, my, r, r * 0.8, 0, 0, Math.PI * 2);
-      c.fill();
-    });
-    for (let i = 0; i < 40; i++) {
-      const a = (i / 40) * Math.PI * 2;
-      c.fillStyle = INK;
-      c.fillRect(Math.round(mx + Math.cos(a) * 41) - 1, Math.round(my + Math.sin(a) * 32.8) - 1, 2, 2);
-    }
-    for (let i = 0; i < 9; i++) {
-      const a = Math.PI / 2 + 0.28 + i * 0.29;
-      [-1, 1].forEach((side) => {
-        const lx = Math.round(mx + side * -Math.cos(a) * 27);
-        const ly = Math.round(my + Math.sin(a) * 21);
-        c.fillStyle = "#2d6a3e";
-        c.fillRect(lx - 3, ly - 2, 6, 5);
-        c.fillStyle = i % 2 ? "#6abf59" : "#40914c";
-        c.fillRect(lx - 2, ly - 2, 3, 3);
-      });
-    }
-    [-1, 1].forEach((side) => {
-      for (let i = -13; i <= 13; i++) {
-        const gx = mx + side * i;
-        const gy = my - i;
-        c.fillStyle = INK;
-        c.fillRect(gx - 2, gy - 1, 5, 4);
+    // Crepe, scheggiature, muschio e ciuffi d'erba cresciuti tra le lastre
+    for (let i = 0; i < 120; i++) {
+      const x = (i * 97 + 31) % W;
+      const y = (i * 53 + 61) % H;
+      const { s, gap } = at(x, y);
+      if (!s.on) continue;
+      if (gap < 5) {
+        c.fillStyle = "#56a142";
+        c.fillRect(x, y, 3, 2);
+        c.fillStyle = "#488f36";
+        c.fillRect(x + 1, y - 2, 1, 3);
+      } else if (i % 3 === 0) {
+        c.fillStyle = "#a08e6c";
+        c.fillRect(x, y, 4, 1);
+        c.fillRect(x + 3, y + 1, 1, 3);
+        c.fillRect(x + 4, y + 3, 3, 1);
+      } else {
+        c.fillStyle = "#ab9a77";
+        c.fillRect(x, y, 2, 1);
       }
-      for (let i = -13; i <= 13; i++) {
-        c.fillStyle = i < -7 ? "#8a5a36" : "#adb5bd";
-        c.fillRect(mx + side * i - 1, my - i, 3, 2);
-      }
-      for (let i = -3; i <= 3; i++) {
-        c.fillStyle = GOLD;
-        c.fillRect(mx + side * (-7 + i) - 1, my + 7 + i, 3, 2);
-      }
-    });
-
+    }
     return buf;
   }
 
@@ -952,7 +944,10 @@
     } else {
       baseDrawTile(ch, col, row, sx, sy, map);
     }
-    if (map.id === "piazzale_arena") drawPaving(col, row, sx, sy);
+    if (map.id === "piazzale_arena") {
+      drawPaving(col, row, sx, sy);
+      drawTallParts(col, row, sx, sy);
+    }
   };
 
   // Torce ai lati del portone
@@ -1067,23 +1062,162 @@
     { kind: "colonna", x: 9, y: 12 }, { kind: "colonna", x: 19, y: 12 },
     { kind: "rotta", x: 9, y: 16 }, { kind: "colonna", x: 19, y: 16 },
     { kind: "rotta", x: 24, y: 12 }, { kind: "colonna", x: 24, y: 8 }, { kind: "colonna", x: 20, y: 8 },
-    { kind: "rotta", x: 4, y: 10 }, { kind: "colonna", x: 6, y: 12 },
-    { kind: "cipresso", x: 8, y: 8 }, { kind: "cipresso", x: 8, y: 11 },
+    { kind: "rotta", x: 3, y: 9 }, { kind: "colonna", x: 4, y: 13 },
+    { kind: "cipresso", x: 8, y: 8 }, { kind: "cipresso", x: 2, y: 12 },
     { kind: "cipresso", x: 20, y: 11 }, { kind: "cipresso", x: 26, y: 8 }, { kind: "cipresso", x: 26, y: 13 },
     { kind: "cipresso", x: 11, y: 17 }, { kind: "cipresso", x: 14, y: 18 }, { kind: "cipresso", x: 17, y: 17 }
   ];
 
+  // Gli oggetti alti sporgono sulle caselle sopra la base: quella parte si disegna anche
+  // insieme alle caselle, così non sparisce quando la base è fuori dallo schermo
+  const tallParts = {};
+  function addTallPart(x, y, dx, dy, draw) {
+    const key = `${x + dx},${y + dy}`;
+    if (!tallParts[key]) tallParts[key] = [];
+    tallParts[key].push({ dx, dy, draw });
+  }
+
+  function drawTallParts(col, row, sx, sy) {
+    const parts = tallParts[`${col},${row}`];
+    if (!parts) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(sx, sy, TILE_SIZE, TILE_SIZE);
+    ctx.clip();
+    parts.forEach((p) => p.draw(ctx, sx - p.dx * TILE_SIZE, sy - p.dy * TILE_SIZE));
+    ctx.restore();
+  }
+
+  // Statua di Nick: lo sprite vero del gioco, raddoppiato e scolpito nel marmo
+  const STATUE = { x: 6, y: 13 };
+  const MARBLE = {
+    "#10111a": "#857b69",                       // contorni interni
+    "#111111": "#5e574b",                       // occhi
+    [NICK_PROFILE.hairColor]: "#a89e8b",
+    [NICK_PROFILE.skinColor]: "#f1ebde",
+    [NICK_PROFILE.shirtColor]: "#cdc4b1",
+    [NICK_PROFILE.pantsColor]: "#b3a996",
+    [NICK_PROFILE.shoeColor]: "#ddd5c4"
+  };
+  let statueBuf = null;
+
+  function paintStatue() {
+    const small = makeBuffer(TILE_SIZE, 40);
+    const s = small.getContext("2d");
+    drawCharacter(0, 8, "down", NICK_PROFILE.shirtColor, NICK_PROFILE.hairColor, false, 0, NICK_PROFILE.hairStyle, "nick", 0, s);
+    const img = s.getImageData(0, 0, small.width, small.height);
+    for (let i = 0; i < img.data.length; i += 4) {
+      if (img.data[i + 3] < 200) {
+        img.data[i + 3] = 0;
+        continue;
+      }
+      const rgb = (img.data[i] << 16) | (img.data[i + 1] << 8) | img.data[i + 2];
+      const hex = parseInt((MARBLE[`#${rgb.toString(16).padStart(6, "0")}`] || "#e3dccd").slice(1), 16);
+      img.data[i] = hex >> 16;
+      img.data[i + 1] = (hex >> 8) & 255;
+      img.data[i + 2] = hex & 255;
+      img.data[i + 3] = 255;
+    }
+    s.putImageData(img, 0, 0);
+
+    const buf = makeBuffer(TILE_SIZE * 2, TILE_SIZE * 4);
+    const c = buf.getContext("2d");
+    c.imageSmoothingEnabled = false;
+    const by = buf.height;
+
+    c.fillStyle = "rgba(0, 0, 0, 0.24)";
+    c.fillRect(4, by - 6, 60, 5);
+    // Piedistallo a gradini
+    c.fillStyle = INK;
+    c.fillRect(2, by - 12, 58, 10);
+    c.fillRect(8, by - 40, 46, 30);
+    c.fillRect(4, by - 45, 54, 8);
+    c.fillStyle = STONE[3];
+    c.fillRect(3, by - 11, 56, 8);
+    c.fillRect(9, by - 38, 44, 27);
+    c.fillStyle = STONE[1];
+    c.fillRect(3, by - 11, 56, 3);
+    c.fillRect(9, by - 38, 5, 27);
+    c.fillStyle = STONE[4];
+    c.fillRect(48, by - 38, 5, 27);
+    c.fillStyle = STONE[0];
+    c.fillRect(5, by - 44, 52, 4);
+    c.fillStyle = STONE[4];
+    c.fillRect(5, by - 40, 52, 2);
+    // Targa dorata
+    c.fillStyle = INK;
+    c.fillRect(14, by - 33, 34, 15);
+    c.fillStyle = GOLD;
+    c.fillRect(15, by - 32, 32, 13);
+    c.fillStyle = INK;
+    c.font = "bold 11px monospace";
+    c.textAlign = "center";
+    c.fillText("NICK", 31, by - 22);
+    // Nick di marmo: contorno scuro tutto attorno, poi la figura
+    const shape = makeBuffer(TILE_SIZE, 40);
+    const o = shape.getContext("2d");
+    o.drawImage(small, 0, 0);
+    o.globalCompositeOperation = "source-in";
+    o.fillStyle = INK;
+    o.fillRect(0, 0, TILE_SIZE, 40);
+    const nx = -1;
+    const ny = by - 45 - 72;
+    [[-2, 0], [2, 0], [0, -2], [0, 2]].forEach(([ox, oy]) => {
+      c.drawImage(shape, 0, 0, TILE_SIZE, 40, nx + ox, ny + oy, TILE_SIZE * 2, 80);
+    });
+    c.drawImage(small, 0, 0, TILE_SIZE, 40, nx, ny, TILE_SIZE * 2, 80);
+    // Corona d'alloro dorata sopra il ciuffo
+    for (let i = 0; i < 6; i++) {
+      c.fillStyle = "#c99a3a";
+      c.fillRect(14 + i * 6, ny + 20 + (i % 2) * 2, 5, 4);
+      c.fillStyle = GOLD;
+      c.fillRect(14 + i * 6, ny + 20 + (i % 2) * 2, 4, 2);
+    }
+    return buf;
+  }
+
+  function drawStatue(c, sx, sy) {
+    if (!statueBuf) statueBuf = paintStatue();
+    c.drawImage(statueBuf, sx, sy + TILE_SIZE - statueBuf.height);
+  }
+
+  // Occupa 2 caselle: ognuna ridisegna solo la sua metà, sopra a chi ci passa dietro
+  [0, 1].forEach((half) => {
+    EXTRA.upsertEntity("piazzale_arena", {
+      id: `statua_nick_${half}`,
+      type: "prop",
+      x: STATUE.x + half,
+      y: STATUE.y,
+      draw(c, sx, sy) {
+        c.beginPath();
+        c.rect(sx, sy - TILE_SIZE * 3, TILE_SIZE, TILE_SIZE * 4);
+        c.clip();
+        drawStatue(c, sx - half * TILE_SIZE, sy);
+      },
+      interact: (game) => {
+        game.say("STATUA DI NICK", [
+          "Targa: «A Nick, che quando la compagnia sparisce va a riprendersela uno per uno».",
+          "Il ciuffo è venuto identico. Sull'altezza lo scultore è stato generoso."
+        ]);
+      }
+    });
+    for (let dy = -3; dy < 0; dy++) addTallPart(STATUE.x, STATUE.y, half, dy, drawStatue);
+  });
+
   DECOR.forEach((d, idx) => {
     const isTree = d.kind === "cipresso";
+    const drawDecor = (c, sx, sy) => {
+      if (isTree) drawCypress(c, sx, sy);
+      else drawColumn(c, sx, sy, d.kind === "rotta");
+    };
+    addTallPart(d.x, d.y, 0, -1, drawDecor);
+    if (isTree) addTallPart(d.x, d.y, 0, -2, drawDecor);
     EXTRA.upsertEntity("piazzale_arena", {
       id: `${d.kind}_arena_${idx}`,
       type: "prop",
       x: d.x,
       y: d.y,
-      draw(c, sx, sy) {
-        if (isTree) drawCypress(c, sx, sy);
-        else drawColumn(c, sx, sy, d.kind === "rotta");
-      },
+      draw: drawDecor,
       interact: isTree ? undefined : (game) => {
         game.say("COLONNA ROMANA", [
           d.kind === "rotta"
@@ -1121,7 +1255,7 @@
     }
   });
 
-  // Bracieri sulla sabbia
+  // Bracieri sulla sabbia (solo decorazione: niente testo da leggere)
   [{ x: 9, y: 6 }, { x: 13, y: 6 }, { x: 7, y: 11 }, { x: 15, y: 11 }].forEach((b, idx) => {
     EXTRA.upsertEntity("colosseo", {
       id: `braciere_arena_${idx}`,
@@ -1143,11 +1277,6 @@
         c.fillRect(sx + 7, sy + 12, 18, 2);
         drawFlame(c, sx + 16, sy + 12, now, idx * 1.7, 1.25);
         drawFireGlow(c, sx + 16, sy + 8, 44, now, idx * 1.7);
-      },
-      interact: (game) => {
-        game.say("BRACIERE", [
-          "Scalda un casino. Qualcuno ci ha già provato a cuocere le costine."
-        ]);
       }
     });
   });
