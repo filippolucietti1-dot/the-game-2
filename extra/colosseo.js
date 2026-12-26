@@ -1,16 +1,16 @@
 // ==========================================
-// EXTRA/COLOSSEO.JS - Arena di Vallà (facciata esterna + interno)
+// EXTRA/COLOSSEO.JS - Arena di Vallà (stradina di rocce + piazzale col Colosseo + interno)
 // Base ed estetica: i minigiochi si agganceranno ai 3 cancelli (vedi sezione 5)
-// Mappa e portali stanno in data.js (MAPS.colosseo), qui c'è solo la grafica e le interazioni
+// Mappe e portali stanno in data.js (piazzale_arena e colosseo), qui ci sono grafica e interazioni
 // ==========================================
 (function () {
-  if (!window.EXTRA || typeof MAPS === "undefined" || !MAPS.colosseo || !MAPS.valla) return;
+  if (!window.EXTRA || typeof MAPS === "undefined" || !MAPS.colosseo || !MAPS.piazzale_arena) return;
 
   // ----------------------------------------
   // 1. CONFIGURAZIONE E PALETTE
   // ----------------------------------------
-  // Facciata su Vallà: 7x5 caselle (x=0..6, y=11..15), portone al centro in basso
-  const FACADE = { col: 0, row: 11, cols: 7, rows: 5 };
+  // Facciata al centro del piazzale: 9x6 caselle (x=10..18, y=6..11), portone al centro in basso
+  const FACADE = { col: 10, row: 6, cols: 9, rows: 6 };
 
   // Ovale di sabbia dentro l'arena (in pixel della mappa colosseo, 23x17 caselle)
   const SAND = { cx: 368, cy: 304, rx: 221, ry: 125 };
@@ -179,64 +179,64 @@
     }
   }
 
-  const COLLAPSE = [[44, 7], [50, 14], [55, 22], [60, 31], [66, 38], [70, 47], [75, 54], [86, 59], [95, 66], [101, 72]];
+  // Crollo a blocchi: ogni voce è [x dal centro, quanto muro manca]
+  const COLLAPSE = [[58, 8], [65, 17], [72, 26], [78, 37], [86, 45], [92, 55], [98, 63], [112, 69], [123, 78], [131, 86]];
 
   function paintFacade() {
     const buf = makeBuffer(FACADE.cols * TILE_SIZE, FACADE.rows * TILE_SIZE);
     const c = buf.getContext("2d");
-    const cx = 112;
-    const R = 107;
+    const cx = 144;
+    const R = 138;
 
     // Ombra a terra
     c.fillStyle = "rgba(0, 0, 0, 0.22)";
     c.beginPath();
-    c.ellipse(cx + 3, 143, R + 1, 16, 0, 0, Math.PI * 2);
+    c.ellipse(cx + 4, 171, R + 1, 20, 0, 0, Math.PI * 2);
     c.fill();
 
     // Interno che si intravede dall'alto: gradoni in ombra dietro il bordo.
     // A destra il muro di fondo scende a scalini, seguendo il crollo.
     c.save();
     c.beginPath();
-    c.rect(0, 0, cx + 58, 90);
-    c.rect(cx + 58, 22, 14, 68);
-    c.rect(cx + 72, 34, 12, 56);
-    c.rect(cx + 84, 50, 10, 40);
+    c.rect(0, 0, cx + 74, 100);
+    c.rect(cx + 74, 26, 18, 74);
+    c.rect(cx + 92, 41, 15, 59);
+    c.rect(cx + 107, 58, 14, 42);
     c.clip();
     c.fillStyle = INK;
     c.beginPath();
-    c.ellipse(cx, 24, R, 20, 0, 0, Math.PI * 2);
+    c.ellipse(cx, 28, R, 25, 0, 0, Math.PI * 2);
     c.fill();
-    c.fillRect(cx - R, 24, R * 2, 50);
+    c.fillRect(cx - R, 28, R * 2, 56);
     ["#b5a482", "#968566", "#7d6d52", "#66573f"].forEach((col, i) => {
       c.fillStyle = col;
       c.beginPath();
-      c.ellipse(cx, 25 + i * 6, R - 2 - i * 7, 19 - i, 0, 0, Math.PI * 2);
+      c.ellipse(cx, 29 + i * 7, R - 2 - i * 8, 24 - i, 0, 0, Math.PI * 2);
       c.fill();
-      c.fillRect(cx, 25 + i * 6, R - 2 - i * 7, 50 - i * 6);
+      c.fillRect(cx, 29 + i * 7, R - 2 - i * 8, 56 - i * 7);
     });
     c.restore();
 
     // Anello interno, visibile a destra dove quello esterno è crollato
     paintCurvedWall(c, {
-      cx: cx - 1, radius: 98, topY: 50, baseY: 134, curve: 14, bays: 13, dark: true,
+      cx: cx - 1, radius: 126, topY: 60, baseY: 160, curve: 17, bays: 15, dark: true,
       tiers: [
-        { h: 26, open: 0.55, arch: 5, archH: 13 },
-        { h: 28, open: 0.55, arch: 5, archH: 14 },
-        { h: 30, open: 0.55, arch: 5, archH: 14 }
+        { h: 31, open: 0.55, arch: 6, archH: 15 },
+        { h: 33, open: 0.55, arch: 6, archH: 16 },
+        { h: 36, open: 0.55, arch: 6, archH: 16 }
       ]
     });
 
     // Anello esterno a 4 piani, con il crollo "a scaletta" come quello vero
     paintCurvedWall(c, {
-      cx, radius: R, topY: 20, baseY: 143, curve: 15, bays: 11,
+      cx, radius: R, topY: 24, baseY: 171, curve: 18, bays: 13,
       tiers: [
-        { h: 21, open: 0.34, square: 7, archH: 13 },
-        { h: 32, open: 0.62, arch: 7, archH: 17 },
-        { h: 33, open: 0.62, arch: 7, archH: 17 },
-        { h: 37, open: 0.62, arch: 8, archH: 20 }
+        { h: 25, open: 0.34, square: 8, archH: 15 },
+        { h: 38, open: 0.62, arch: 9, archH: 19 },
+        { h: 39, open: 0.62, arch: 9, archH: 19 },
+        { h: 45, open: 0.62, arch: 10, archH: 23 }
       ],
       cutTop: (theta) => {
-        // Crollo a blocchi: ogni voce è [x di partenza, quanto muro manca]
         const x = Math.sin(theta) * R;
         let missing = 0;
         COLLAPSE.forEach(([fromX, cut]) => {
@@ -248,11 +248,11 @@
 
     // Contorno scuro ai lati
     c.fillStyle = INK;
-    c.fillRect(cx - R - 1, 20, 2, 125);
-    c.fillRect(cx + R - 1, 93, 2, 52);
+    c.fillRect(cx - R - 1, 24, 2, 149);
+    c.fillRect(cx + R - 1, 111, 2, 62);
 
     // Blocchi caduti ai piedi del lato crollato
-    [[184, 150, 9, 6], [196, 146, 11, 8], [209, 150, 7, 5]].forEach(([bx, by, bw, bh]) => {
+    [[236, 181, 11, 7], [250, 176, 14, 10], [266, 181, 9, 6]].forEach(([bx, by, bw, bh]) => {
       c.fillStyle = INK;
       c.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
       c.fillStyle = STONE[2];
@@ -263,8 +263,8 @@
 
     // Crepe ed edera
     c.fillStyle = STONE[4];
-    [[67, 52], [68, 54], [67, 57], [69, 59], [156, 90], [157, 92], [156, 95]].forEach(([x, y]) => c.fillRect(x, y, 1, 3));
-    [[8, 128], [12, 134], [7, 138], [15, 141], [22, 145], [11, 121], [18, 138], [160, 146], [168, 143], [174, 146], [167, 137]].forEach(([x, y], i) => {
+    [[93, 62], [94, 64], [93, 67], [95, 69], [193, 107], [194, 109], [193, 112]].forEach(([x, y]) => c.fillRect(x, y, 1, 3));
+    [[10, 152], [15, 159], [9, 164], [18, 168], [26, 172], [13, 144], [22, 163], [205, 175], [214, 171], [221, 175], [212, 164]].forEach(([x, y], i) => {
       c.fillStyle = "#2d6a3e";
       c.fillRect(x, y, 6, 5);
       c.fillStyle = i % 2 ? "#6abf59" : "#40914c";
@@ -272,57 +272,107 @@
     });
 
     // Stendardi ai lati dell'insegna
-    drawBanner(c, 73, 85, 14, 27);
-    drawBanner(c, 137, 85, 14, 27);
+    drawBanner(c, cx - 48, 99, 16, 32);
+    drawBanner(c, cx + 32, 99, 16, 32);
 
-    // Portone ad arco sul tile (3, 15)
-    c.fillStyle = INK;
-    c.fillRect(cx - 17, 127, 34, 33);
-    c.beginPath();
-    c.arc(cx, 128, 17, Math.PI, 0);
-    c.fill();
-    c.fillStyle = STONE[3];
-    c.fillRect(cx - 16, 128, 32, 31);
-    c.beginPath();
-    c.arc(cx, 128, 16, Math.PI, 0);
-    c.fill();
+    // Portone ad arco sul tile (14, 11)
+    const arch = (half, topY, color) => {
+      c.fillStyle = color;
+      c.fillRect(cx - half, topY, half * 2, 191 - topY);
+      c.beginPath();
+      c.arc(cx, topY, half, Math.PI, 0);
+      c.fill();
+    };
+    arch(20, 152, INK);
+    arch(19, 153, STONE[3]);
     c.fillStyle = STONE[0];
-    c.fillRect(cx - 15, 128, 3, 30);
-    c.fillRect(cx + 12, 128, 3, 30);
-    c.fillStyle = "#1c1412";
-    c.fillRect(cx - 11, 129, 22, 30);
-    c.beginPath();
-    c.arc(cx, 129, 11, Math.PI, 0);
-    c.fill();
+    c.fillRect(cx - 18, 153, 4, 37);
+    c.fillRect(cx + 14, 153, 4, 37);
+    arch(13, 154, "#1c1412");
     // In fondo al tunnel si vede la sabbia illuminata
     c.fillStyle = "#4a3728";
-    c.fillRect(cx - 7, 141, 14, 16);
-    c.fillRect(cx - 5, 138, 10, 3);
+    c.fillRect(cx - 9, 169, 18, 20);
+    c.fillRect(cx - 7, 166, 14, 3);
     c.fillStyle = "#e0b675";
-    c.fillRect(cx - 5, 144, 10, 13);
-    c.fillRect(cx - 3, 141, 6, 3);
+    c.fillRect(cx - 7, 173, 14, 16);
+    c.fillRect(cx - 5, 170, 10, 3);
     // Saracinesca alzata
     c.fillStyle = "#6c757d";
-    for (let gx = -9; gx <= 8; gx += 4) c.fillRect(cx + gx, 119, 2, 12);
-    c.fillRect(cx - 11, 124, 22, 2);
+    for (let gx = -11; gx <= 10; gx += 4) c.fillRect(cx + gx, 143, 2, 14);
+    c.fillRect(cx - 13, 149, 26, 2);
     // Gradino d'ingresso
     c.fillStyle = "#dfd7c8";
-    c.fillRect(cx - 15, 156, 30, 4);
+    c.fillRect(cx - 18, 188, 36, 4);
     c.fillStyle = "#9e9484";
-    c.fillRect(cx - 15, 159, 30, 1);
+    c.fillRect(cx - 18, 191, 36, 1);
 
     // Insegna
     c.fillStyle = INK;
-    c.fillRect(cx - 24, 92, 48, 16);
+    c.fillRect(cx - 29, 107, 58, 19);
     c.strokeStyle = GOLD;
     c.lineWidth = 1;
-    c.strokeRect(cx - 22.5, 93.5, 45, 13);
+    c.strokeRect(cx - 27.5, 108.5, 55, 16);
     c.fillStyle = GOLD;
-    c.font = "bold 11px monospace";
+    c.font = "bold 13px monospace";
     c.textAlign = "center";
-    c.fillText("ARENA", cx, 104);
+    c.fillText("ARENA", cx, 121);
 
     return buf;
+  }
+
+  // Stradina di rocce: lastroni irregolari con terra e muschio nelle fughe
+  const ROCK_PATTERNS = [
+    [[1, 1, 13, 10], [16, 1, 15, 8], [1, 13, 9, 9], [12, 11, 11, 12], [25, 11, 6, 10], [1, 24, 14, 7], [17, 25, 14, 6]],
+    [[1, 2, 9, 12], [12, 1, 10, 9], [24, 1, 7, 13], [11, 12, 12, 9], [1, 16, 8, 8], [1, 26, 12, 5], [15, 23, 16, 8], [25, 16, 6, 5]],
+    [[2, 1, 16, 8], [20, 1, 11, 12], [1, 11, 8, 12], [11, 11, 8, 9], [21, 15, 10, 8], [1, 25, 10, 6], [13, 22, 6, 9], [21, 25, 10, 6]]
+  ];
+  const ROCK_COLORS = [["#adb5bd", "#ced4da", "#7b838c"], ["#9aa1ab", "#bcc3cb", "#6c757d"], ["#b5aa99", "#d5c7a9", "#857a69"]];
+
+  function drawRockRoad(col, row, sx, sy, map) {
+    const linked = (dc, dr) => {
+      const r = row + dr;
+      const k = col + dc;
+      // Oltre il bordo della mappa la stradina continua
+      if (r < 0 || k < 0 || r >= map.layout.length || k >= map.layout[0].length) return true;
+      return ["4", "Q", ","].includes(tileAt(map, k, r));
+    };
+    const n = linked(0, -1);
+    const s = linked(0, 1);
+    const w = linked(-1, 0);
+    const e = linked(1, 0);
+    const h = hash2D(col, row);
+
+    drawBiomeBase(col, row, sx, sy, map);
+    const x0 = w ? 0 : 3;
+    const y0 = n ? 0 : 3;
+    ctx.fillStyle = "#7f6a4a";
+    ctx.fillRect(sx + x0, sy + y0, TILE_SIZE - x0 - (e ? 0 : 3), TILE_SIZE - y0 - (s ? 0 : 3));
+
+    ROCK_PATTERNS[h % ROCK_PATTERNS.length].forEach(([rx, ry, rw, rh], i) => {
+      const [base, light, dark] = ROCK_COLORS[(h + i * 5) % 7 < 3 ? 0 : (h + i) % 3];
+      const x = sx + rx;
+      const y = sy + ry;
+      // Sagoma smussata agli angoli, luce in alto e ombra in basso
+      ctx.fillStyle = dark;
+      ctx.fillRect(x + 1, y, rw - 2, rh);
+      ctx.fillRect(x, y + 1, rw, rh - 2);
+      ctx.fillStyle = base;
+      ctx.fillRect(x + 1, y, rw - 2, rh - 2);
+      ctx.fillRect(x, y + 1, rw - 1, rh - 3);
+      ctx.fillStyle = light;
+      ctx.fillRect(x + 1, y, rw - 3, 1);
+      ctx.fillRect(x, y + 1, 1, Math.max(1, rh - 4));
+    });
+
+    // Muschio nelle fughe e ciuffi d'erba sui bordi
+    ctx.fillStyle = "#56a142";
+    if (h % 3 === 0) ctx.fillRect(sx + 10, sy + 21, 3, 3);
+    if (h % 4 === 1) ctx.fillRect(sx + 22, sy + 9, 3, 2);
+    ctx.fillStyle = "#488f36";
+    if (!n) [4, 15, 26].forEach((gx) => ctx.fillRect(sx + gx + (h % 3), sy + 1, 2, 4));
+    if (!s) [7, 19, 27].forEach((gx) => ctx.fillRect(sx + gx - (h % 3), sy + 27, 2, 4));
+    if (!w) [6, 20].forEach((gy) => ctx.fillRect(sx + 1, sy + gy + (h % 4), 3, 3));
+    if (!e) [9, 23].forEach((gy) => ctx.fillRect(sx + 28, sy + gy - (h % 4), 3, 3));
   }
 
   // ----------------------------------------
@@ -772,10 +822,15 @@
 
     const fc = col - FACADE.col;
     const fr = row - FACADE.row;
-    if (map.id === "valla" && fc >= 0 && fc < FACADE.cols && fr >= 0 && fr < FACADE.rows) {
+    if (map.id === "piazzale_arena" && fc >= 0 && fc < FACADE.cols && fr >= 0 && fr < FACADE.rows) {
       if (!facadeBuf) facadeBuf = paintFacade();
       drawBiomeBase(col, row, sx, sy, map);
       ctx.drawImage(facadeBuf, fc * TILE_SIZE, fr * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
+      return;
+    }
+
+    if (ch === "4") {
+      drawRockRoad(col, row, sx, sy, map);
       return;
     }
 
@@ -783,40 +838,40 @@
   };
 
   // Torce ai lati del portone
-  [2, 4].forEach((x, idx) => {
-    EXTRA.upsertEntity("valla", {
+  [13, 15].forEach((x, idx) => {
+    EXTRA.upsertEntity("piazzale_arena", {
       id: `torcia_arena_${idx}`,
       type: "prop",
       x,
-      y: 15,
+      y: 11,
       draw(c, sx, sy, now) {
-        const cx = sx + (idx === 0 ? 24 : 8);
+        const cx = sx + (idx === 0 ? 20 : 12);
         c.fillStyle = INK;
         c.fillRect(cx - 3, sy + 4, 6, 14);
         c.fillStyle = "#8a5a36";
         c.fillRect(cx - 2, sy + 6, 4, 11);
         c.fillStyle = GOLD;
         c.fillRect(cx - 3, sy + 4, 6, 2);
-        drawFlame(c, cx, sy + 4, now, idx * 2.3, 0.85);
-        drawFireGlow(c, cx, sy, 30, now, idx * 2.3);
+        drawFlame(c, cx, sy + 4, now, idx * 2.3, 0.95);
+        drawFireGlow(c, cx, sy, 34, now, idx * 2.3);
       }
     });
   });
 
   // Bandiere al vento in cima alla facciata
-  [{ x: 1, ox: 10, top: 6 }, { x: 3, ox: 16, top: 8 }].forEach((f, idx) => {
-    EXTRA.upsertEntity("valla", {
+  [{ x: 11, ox: 12, top: 10 }, { x: 14, ox: 16, top: 14 }].forEach((f, idx) => {
+    EXTRA.upsertEntity("piazzale_arena", {
       id: `bandiera_arena_${idx}`,
       type: "prop",
       x: f.x,
-      y: 11,
+      y: 6,
       draw(c, sx, sy, now) {
         const px = sx + f.ox;
         const py = sy + f.top - 18;
         c.fillStyle = INK;
-        c.fillRect(px - 1, py, 3, 44);
+        c.fillRect(px - 1, py, 3, 46);
         c.fillStyle = "#adb5bd";
-        c.fillRect(px, py + 1, 1, 42);
+        c.fillRect(px, py + 1, 1, 44);
         for (let i = 0; i < 18; i++) {
           const wy = Math.round(Math.sin(now / 200 - i * 0.35 + idx) * (i / 9));
           c.fillStyle = INK;
@@ -831,11 +886,115 @@
     });
   });
 
+  // Colonne romane attorno al piazzale (alcune spezzate) e cipressi
+  function drawColumn(c, sx, sy, broken) {
+    const top = broken ? sy + 4 : sy - 22;
+    c.fillStyle = "rgba(0, 0, 0, 0.24)";
+    c.fillRect(sx + 5, sy + 27, 25, 4);
+    c.fillStyle = INK;
+    c.fillRect(sx + 9, top, 14, sy + 24 - top);
+    c.fillRect(sx + 5, sy + 22, 22, 8);
+    c.fillStyle = STONE[2];
+    c.fillRect(sx + 10, top + 1, 12, sy + 22 - top);
+    c.fillStyle = STONE[0];
+    c.fillRect(sx + 11, top + 1, 3, sy + 22 - top);
+    c.fillStyle = STONE[4];
+    c.fillRect(sx + 16, top + 1, 1, sy + 22 - top);
+    c.fillRect(sx + 20, top + 1, 2, sy + 22 - top);
+    c.fillStyle = STONE[1];
+    c.fillRect(sx + 6, sy + 23, 20, 3);
+    c.fillStyle = STONE[3];
+    c.fillRect(sx + 6, sy + 26, 20, 3);
+    if (broken) {
+      // Punta spezzata e un pezzo caduto lì accanto
+      c.fillStyle = INK;
+      c.fillRect(sx + 9, top - 3, 6, 4);
+      c.fillStyle = STONE[0];
+      c.fillRect(sx + 10, top - 2, 4, 4);
+      c.fillStyle = INK;
+      c.fillRect(sx + 23, sy + 22, 9, 8);
+      c.fillStyle = STONE[2];
+      c.fillRect(sx + 24, sy + 23, 7, 6);
+      c.fillStyle = STONE[0];
+      c.fillRect(sx + 24, sy + 23, 7, 2);
+    } else {
+      // Capitello
+      c.fillStyle = INK;
+      c.fillRect(sx + 5, top - 6, 22, 8);
+      c.fillStyle = STONE[0];
+      c.fillRect(sx + 6, top - 5, 20, 3);
+      c.fillStyle = STONE[3];
+      c.fillRect(sx + 8, top - 2, 16, 3);
+    }
+  }
+
+  function drawCypress(c, sx, sy) {
+    c.fillStyle = "rgba(0, 0, 0, 0.22)";
+    c.beginPath();
+    c.ellipse(sx + 16, sy + 28, 10, 4, 0, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = "#5c3a21";
+    c.fillRect(sx + 14, sy + 20, 5, 9);
+    [["#1b3b24", 9, 29], ["#2d6a3e", 7, 26], ["#40914c", 4, 20]].forEach(([col, w, h], i) => {
+      c.fillStyle = col;
+      c.beginPath();
+      c.ellipse(sx + 16 - i, sy - 4, w, h, 0, 0, Math.PI * 2);
+      c.fill();
+    });
+    c.fillStyle = "#6abf59";
+    [[12, -16], [13, -6], [11, 4]].forEach(([ox, oy]) => c.fillRect(sx + ox, sy + oy, 3, 5));
+  }
+
+  const DECOR = [
+    { kind: "colonna", x: 9, y: 12 }, { kind: "colonna", x: 19, y: 12 },
+    { kind: "rotta", x: 9, y: 16 }, { kind: "colonna", x: 19, y: 16 },
+    { kind: "rotta", x: 24, y: 12 }, { kind: "colonna", x: 24, y: 8 }, { kind: "colonna", x: 20, y: 8 },
+    { kind: "rotta", x: 4, y: 10 }, { kind: "colonna", x: 6, y: 12 },
+    { kind: "cipresso", x: 8, y: 8 }, { kind: "cipresso", x: 8, y: 11 },
+    { kind: "cipresso", x: 20, y: 11 }, { kind: "cipresso", x: 26, y: 8 }, { kind: "cipresso", x: 26, y: 13 },
+    { kind: "cipresso", x: 11, y: 17 }, { kind: "cipresso", x: 14, y: 18 }, { kind: "cipresso", x: 17, y: 17 }
+  ];
+
+  DECOR.forEach((d, idx) => {
+    const isTree = d.kind === "cipresso";
+    EXTRA.upsertEntity("piazzale_arena", {
+      id: `${d.kind}_arena_${idx}`,
+      type: "prop",
+      x: d.x,
+      y: d.y,
+      draw(c, sx, sy) {
+        if (isTree) drawCypress(c, sx, sy);
+        else drawColumn(c, sx, sy, d.kind === "rotta");
+      },
+      interact: isTree ? undefined : (game) => {
+        game.say("COLONNA ROMANA", [
+          d.kind === "rotta"
+            ? "Spezzata a metà. Tempo, intemperie o qualcuno in retromarcia: non si saprà mai."
+            : "Marmo vero, sembra. Se bussi suona un po' di cartongesso."
+        ]);
+      }
+    });
+  });
+
+  // Cartelli: uno a Vallà all'imbocco della stradina, uno davanti al Colosseo
   EXTRA.upsertEntity("valla", {
+    id: "cartello_stradina_arena",
+    type: "sign",
+    x: 8,
+    y: 13,
+    interact: (game) => {
+      game.say("STRADINA DI ROCCE", [
+        "Cartello: ARENA -> avanti a Ovest.",
+        "Sotto qualcuno ha aggiunto a penna: «portatevi le ginocchiere»."
+      ]);
+    }
+  });
+
+  EXTRA.upsertEntity("piazzale_arena", {
     id: "cartello_arena",
     type: "sign",
-    x: 5,
-    y: 17,
+    x: 16,
+    y: 13,
     interact: (game) => {
       game.say("ARENA DI VALLÀ", [
         "Un Colosseo in mezzo ai campi di Vallà. Il Comune giura che i permessi ci sono.",

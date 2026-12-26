@@ -58,7 +58,7 @@
     burstDone: []
   };
 
-  const OVERWORLD_MAPS = new Set(["valla", "vedelago", "riese"]);
+  const OVERWORLD_MAPS = new Set(["valla", "vedelago", "riese", "piazzale_arena"]);
 
   const ZONE_BANNER_META = {
     valla: {
@@ -75,6 +75,11 @@
       title: "RIESE",
       sub: "Terre dell'Inferno",
       accent: "#ef476f"
+    },
+    piazzale_arena: {
+      title: "ARENA",
+      sub: "Il Colosseo di Vallà",
+      accent: "#ffd166"
     }
   };
 
@@ -682,7 +687,7 @@
         biomeParticles[i] = makeBiomeParticle(map.id, false);
       } else if (map.id === "vedelago" && p.x > VIEW_W + 12) {
         biomeParticles[i] = makeBiomeParticle(map.id, false);
-      } else if (map.id === "valla" && (p.y > VIEW_H + 8 || p.x > VIEW_W + 12)) {
+      } else if (map.id !== "riese" && map.id !== "vedelago" && (p.y > VIEW_H + 8 || p.x > VIEW_W + 12)) {
         biomeParticles[i] = makeBiomeParticle(map.id, false);
       }
     }

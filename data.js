@@ -107,7 +107,7 @@ const ITEMS_DB = {};
 //
 //    ARENA (COLOSSEO):
 //    1 = Muri e gradoni (X)       2 = Sabbia dell'arena
-//    3 = Corridoio d'ingresso
+//    3 = Corridoio d'ingresso     4 = Stradina di rocce
 //
 // (X) = Casella solida su cui non si può camminare
 // ==========================================
@@ -140,13 +140,13 @@ const MAPS = {
       "#..,,,,,,,,,,,,,,,,,,,,,,,,,,,dddddd.......#", // 08  Stradina sterrata -> Crose
       "#.EEEEE...,,.....,,t.......t,,.............#", // 09  [6] Parchetto
       "#.EEEEE...,,.....,,...YYY...,,.............#", // 10  [6] Tavolino 3x2 (22..24, 10..11)
-      "1111111...,,.....,,...YYY...,,......TTTT...#", // 11  [12] Arena (0..6, 11..15) | [10] Nick (36..39)
-      "1111111...,,.....,,.t.....t.,,......MMMM...#", // 12
-      "1111111...,,.....,,t.......t,,......MDMM...#", // 13  Porta Nick (37,13)
-      "1111111...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 14  (1) Vedelago a EST (x=43)
-      "111P111...,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 15  Portone Arena (3,15)
-      "#QQQQQdddd,,...........AFF..,,.....EEEEEE..#", // 16  Sagrato Arena + stradina | [3] Fontana (24..25, 16..17) + Cima Campanile (23,16)
-      "#QQQQQE...,,........CCCAFF..,,.....EEEEEE..#", // 17  Tetto Chiesa (20..22) + Cella Campanile (23,17)
+      "#.EEEE....,,.....,,...YYY...,,......TTTT...#", // 11  [10] Nick (36..39)
+      "#.EEEE....,,.....,,.t.....t.,,......MMMM...#", // 12
+      "#.EE......,,.....,,t.......t,,......MDMM...#", // 13  Porta Nick (37,13)
+      "4444444444,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 14  (1) Vedelago a EST (x=43) | Stradina di rocce verso l'Arena a OVEST (x=0)
+      "4444444444,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,", // 15
+      "#..EEEE...,,...........AFF..,,.....EEEEEE..#", // 16  [3] Fontana (24..25, 16..17) + Cima Campanile (23,16)
+      "#.EEEEE...,,........CCCAFF..,,.....EEEEEE..#", // 17  Tetto Chiesa (20..22) + Cella Campanile (23,17)
       "#.EEEEE...,,...QQQQQCCCA....,,....EEEEEEE..#", // 18  [2] Piazza | [1] Facciata Chiesa + Orologio Campanile
       "#.EEEEE...,,...QQQQQCPCA....,,...##..EEE...#", // 19  Porta Chiesa (21,19) + Base Campanile (23,19)
       "#.EEEEE...,,...QQQQQQQQQ....,,.......EEE...#", // 20  Piazza + Sagrato davanti alla Chiesa
@@ -172,7 +172,10 @@ const MAPS = {
 { x: 21, y: 19, toMap: "chiesa_valla",     toX: 6, toY: 11, toDir: "up" },      { x: 4,  y: 6,  toMap: "casa_albi",        toX: 5, toY: 6,  toDir: "up" },
       { x: 15, y: 6,  toMap: "casa_ema",         toX: 6, toY: 7,  toDir: "up" },
       { x: 35, y: 7,  toMap: "casa_crose",       toX: 2, toY: 6,  toDir: "up" },
-      { x: 3,  y: 15, toMap: "colosseo",         toX: 11, toY: 15, toDir: "up" },
+
+      // Uscita OVEST verso il Piazzale dell'Arena (stradina di rocce)
+      { x: 0,  y: 14, toMap: "piazzale_arena",   toX: 27, toY: 9,  toDir: "left" },
+      { x: 0,  y: 15, toMap: "piazzale_arena",   toX: 27, toY: 10, toDir: "left" },
 
       // (1) Uscita EST verso Vedelago (Far West)
       {
@@ -1184,7 +1187,44 @@ const MAPS = {
   },
 
   // ----------------------------------------
-  // MAPPA 15: ARENA DI VALLÀ (Colosseo, 23 x 17 - grafica in extra/colosseo.js)
+  // MAPPA 15: PIAZZALE DELL'ARENA (29 x 21 - Colosseo al centro, grafica in extra/colosseo.js)
+  // ----------------------------------------
+  piazzale_arena: {
+    id: "piazzale_arena",
+    name: "Piazzale dell'Arena",
+    layout: [
+      "#############################", // 00
+      "####.....................####", // 01
+      "##.........................##", // 02
+      "#.....................EEEE..#", // 03
+      "#.EEEE................EEEE..#", // 04
+      "#.EEEE................EEEE..#", // 05
+      "#.EEEE....111111111..EEEE...#", // 06  Colosseo (10..18, 6..11)
+      "#..EEEE...111111111.........#", // 07
+      "#.........111111111.........#", // 08
+      "#.........111111111..44444444", // 09  Uscita verso Vallà a EST (x=28)
+      "#.........111111111..44444444", // 10
+      "#.........1111P1111..44.....#", // 11  Portone (14,11)
+      "#.........QQQQQQQQQ..44.....#", // 12  Sagrato (10..18, 12..15)
+      "#.........QQQQQQQQQ4444.....#", // 13
+      "#.........QQQQQQQQQ4444.....#", // 14
+      "#..EEEE...QQQQQQQQQ.........#", // 15
+      "#..EEEE................EEEE.#", // 16
+      "#..EEEE.............EEEEE...#", // 17
+      "##..EEEEE...........EEEEE..##", // 18
+      "####.....................####", // 19
+      "#############################"  // 20
+    ],
+    portals: [
+      { x: 14, y: 11, toMap: "colosseo", toX: 11, toY: 15, toDir: "up" },
+      { x: 28, y: 9,  toMap: "valla",    toX: 1,  toY: 14, toDir: "right" },
+      { x: 28, y: 10, toMap: "valla",    toX: 1,  toY: 15, toDir: "right" }
+    ],
+    entities: []
+  },
+
+  // ----------------------------------------
+  // MAPPA 16: ARENA DI VALLÀ (interno del Colosseo, 23 x 17 - grafica in extra/colosseo.js)
   // ----------------------------------------
   colosseo: {
     id: "colosseo",
@@ -1206,12 +1246,12 @@ const MAPS = {
       "11111111113331111111111", // 13  Corridoio d'ingresso (10..12)
       "11111111113331111111111", // 14
       "11111111113331111111111", // 15
-      "11111111113331111111111"  // 16  Uscita verso Vallà
+      "11111111113331111111111"  // 16  Uscita verso il piazzale
     ],
     portals: [
-      { x: 10, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" },
-      { x: 11, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" },
-      { x: 12, y: 16, toMap: "valla", toX: 3, toY: 16, toDir: "down" }
+      { x: 10, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" },
+      { x: 11, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" },
+      { x: 12, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" }
     ],
     entities: []
   }
