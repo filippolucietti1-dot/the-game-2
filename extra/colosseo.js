@@ -320,6 +320,114 @@
     return buf;
   }
 
+  // Lastricato romano: anelli di lastre che seguono la curva del Colosseo,
+  // una fascia di cotto, il cordolo chiaro e un mosaico davanti al portone.
+  // Ovale in pixel della mappa; il buffer copre le caselle x=9..19, y=8..15
+  const PAVING = { cx: 464, cy: 390, rx: 172, ry: 122, col: 9, row: 8, cols: 11, rows: 8 };
+  const SLABS = ["#c9b99a", "#bcab8a", "#d3c5a8", "#b3a182"];
+  const BRICKS = ["#b5654a", "#a85a41", "#c0755a"];
+
+  function paintPaving() {
+    const W = PAVING.cols * TILE_SIZE;
+    const H = PAVING.rows * TILE_SIZE;
+    const buf = makeBuffer(W, H);
+    const c = buf.getContext("2d");
+
+    // A quale lastra appartiene un pixel (null = fuori dall'ovale)
+    const slabAt = (px, py) => {
+      const dx = (px + PAVING.col * TILE_SIZE + 0.5 - PAVING.cx) / PAVING.rx;
+      const dy = (py + PAVING.row * TILE_SIZE + 0.5 - PAVING.cy) / PAVING.ry;
+      const d = Math.hypot(dx, dy);
+      if (d >= 1) return null;
+      const turn = (Math.atan2(dy, dx) / Math.PI + 1) / 2;
+      const kind = d > 0.95 ? "cordolo" : d > 0.87 ? "cotto" : "lastra";
+      const ring = kind === "cordolo" ? 20 : kind === "cotto" ? 19 : Math.floor(d / 0.109);
+      const count = kind === "cordolo" ? 44 : kind === "cotto" ? 90 : Math.max(6, ring * 6 + 4);
+      const slab = Math.floor(turn * count + (ring % 2) * 0.5) % count;
+      return { kind, id: ring * 1000 + slab, h: hash2D(slab + 3, ring + 7) };
+    };
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const s = slabAt(x, y);
+        if (!s) continue;
+        const right = slabAt(x + 1, y);
+        const below = slabAt(x, y + 1);
+        const left = slabAt(x - 1, y);
+        const above = slabAt(x, y - 1);
+        const differs = (o) => !o || o.id !== s.id;
+        if (!right || !below || !left || !above) {
+          c.fillStyle = INK;
+        } else if (differs(right) || differs(below)) {
+          c.fillStyle = s.kind === "cotto" ? "#7a3d2b" : "#8a7a5c";
+        } else if (s.kind === "cordolo") {
+          c.fillStyle = differs(above) ? "#ffffff" : STONE[1];
+        } else if (s.kind === "cotto") {
+          c.fillStyle = BRICKS[s.h % BRICKS.length];
+        } else if (differs(above) || differs(left)) {
+          c.fillStyle = "#e3d6b8";
+        } else {
+          c.fillStyle = SLABS[s.h % SLABS.length];
+        }
+        c.fillRect(x, y, 1, 1);
+      }
+    }
+
+    // Segni del tempo: scheggiature e ciuffi d'erba nelle fughe
+    for (let i = 0; i < 46; i++) {
+      const x = (i * 83 + 17) % W;
+      const y = (i * 47 + 90) % H;
+      const s = slabAt(x, y);
+      if (!s || s.kind !== "lastra") continue;
+      c.fillStyle = i % 4 === 0 ? "#6f9a4a" : "#a08e6c";
+      c.fillRect(x, y, i % 3 === 0 ? 3 : 2, 2);
+    }
+
+    // Mosaico rotondo davanti al portone: corona d'alloro e due gladi incrociati
+    const mx = PAVING.cx - PAVING.col * TILE_SIZE;
+    const my = 450 - PAVING.row * TILE_SIZE;
+    [[INK, 45], [STONE[1], 43], ["#9e2a2b", 39], [STONE[0], 35]].forEach(([col, r]) => {
+      c.fillStyle = col;
+      c.beginPath();
+      c.ellipse(mx, my, r, r * 0.8, 0, 0, Math.PI * 2);
+      c.fill();
+    });
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * Math.PI * 2;
+      c.fillStyle = INK;
+      c.fillRect(Math.round(mx + Math.cos(a) * 41) - 1, Math.round(my + Math.sin(a) * 32.8) - 1, 2, 2);
+    }
+    for (let i = 0; i < 9; i++) {
+      const a = Math.PI / 2 + 0.28 + i * 0.29;
+      [-1, 1].forEach((side) => {
+        const lx = Math.round(mx + side * -Math.cos(a) * 27);
+        const ly = Math.round(my + Math.sin(a) * 21);
+        c.fillStyle = "#2d6a3e";
+        c.fillRect(lx - 3, ly - 2, 6, 5);
+        c.fillStyle = i % 2 ? "#6abf59" : "#40914c";
+        c.fillRect(lx - 2, ly - 2, 3, 3);
+      });
+    }
+    [-1, 1].forEach((side) => {
+      for (let i = -13; i <= 13; i++) {
+        const gx = mx + side * i;
+        const gy = my - i;
+        c.fillStyle = INK;
+        c.fillRect(gx - 2, gy - 1, 5, 4);
+      }
+      for (let i = -13; i <= 13; i++) {
+        c.fillStyle = i < -7 ? "#8a5a36" : "#adb5bd";
+        c.fillRect(mx + side * i - 1, my - i, 3, 2);
+      }
+      for (let i = -3; i <= 3; i++) {
+        c.fillStyle = GOLD;
+        c.fillRect(mx + side * (-7 + i) - 1, my + 7 + i, 3, 2);
+      }
+    });
+
+    return buf;
+  }
+
   // Stradina di rocce: lastroni irregolari con terra e muschio nelle fughe
   const ROCK_PATTERNS = [
     [[1, 1, 13, 10], [16, 1, 15, 8], [1, 13, 9, 9], [12, 11, 11, 12], [25, 11, 6, 10], [1, 24, 14, 7], [17, 25, 14, 6]],
@@ -334,7 +442,7 @@
       const k = col + dc;
       // Oltre il bordo della mappa la stradina continua
       if (r < 0 || k < 0 || r >= map.layout.length || k >= map.layout[0].length) return true;
-      return ["4", "Q", ","].includes(tileAt(map, k, r));
+      return ["4", "5", ","].includes(tileAt(map, k, r));
     };
     const n = linked(0, -1);
     const s = linked(0, 1);
@@ -799,8 +907,17 @@
   // 5. AGGANCIO AL MOTORE: CASELLE, OGGETTI ANIMATI E INTERAZIONI
   // ----------------------------------------
   let facadeBuf = null;
+  let pavingBuf = null;
   let arenaBuf = null;
   let crowd = null;
+
+  function drawPaving(col, row, sx, sy) {
+    const pc = col - PAVING.col;
+    const pr = row - PAVING.row;
+    if (pc < 0 || pr < 0 || pc >= PAVING.cols || pr >= PAVING.rows) return;
+    if (!pavingBuf) pavingBuf = paintPaving();
+    ctx.drawImage(pavingBuf, pc * TILE_SIZE, pr * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
+  }
 
   const baseDrawTile = drawTile;
   drawTile = function (ch, col, row, sx, sy, map) {
@@ -825,16 +942,17 @@
     if (map.id === "piazzale_arena" && fc >= 0 && fc < FACADE.cols && fr >= 0 && fr < FACADE.rows) {
       if (!facadeBuf) facadeBuf = paintFacade();
       drawBiomeBase(col, row, sx, sy, map);
+      drawPaving(col, row, sx, sy);
       ctx.drawImage(facadeBuf, fc * TILE_SIZE, fr * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
       return;
     }
 
     if (ch === "4") {
       drawRockRoad(col, row, sx, sy, map);
-      return;
+    } else {
+      baseDrawTile(ch, col, row, sx, sy, map);
     }
-
-    baseDrawTile(ch, col, row, sx, sy, map);
+    if (map.id === "piazzale_arena") drawPaving(col, row, sx, sy);
   };
 
   // Torce ai lati del portone
