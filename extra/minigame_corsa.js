@@ -1444,38 +1444,231 @@
       theme.chariot(lane, x);
       return;
     }
-    const s = P(x, lane.y, 0)[2];
     const dir = Math.sign(lane.speed);
-    const at = (dx, z) => P(x + dx * dir, lane.y, z);
-    ground(x, lane.y, 1.5, "rgba(30, 15, 10, 0.35)");
-    const run = race.t * 14 + lane.offset;
-    // zampe
-    [0.35, 0.65, 1.15, 1.4].forEach((dx, i) => line(at(dx, 0.75), at(dx + Math.sin(run + i * 1.7) * 0.3, 0.02), "#3e2217", Math.max(1, 0.15 * s)));
-    const body = at(0.9, 0.95);
-    A.ellipse(c, body[0], body[1], 0.75 * s, 0.42 * s, "#6b3f26");
-    line(at(1.35, 1.05), at(1.7, 1.75), "#6b3f26", 0.34 * s);
-    const head = at(1.85, 1.72);
-    A.ellipse(c, head[0], head[1], 0.34 * s, 0.22 * s, "#6b3f26");
-    line(at(1.45, 1.55), at(1.68, 1.95), "#1b1420", 0.14 * s);
-    A.ellipse(c, head[0] + dir * 0.1 * s, head[1] - 0.04 * s, 0.05 * s, 0.05 * s, "#ff5a3c");
-    line(at(0.2, 0.85), at(-0.5, 0.75), "#4a2f1c", Math.max(1, 0.08 * s));
-    // auriga
-    line(at(-0.75, 1), at(-0.7, 1.7), "#f3ead2", 0.34 * s);
-    const face = at(-0.7, 1.95);
-    A.ellipse(c, face[0], face[1], 0.22 * s, 0.22 * s, "#e8b08f");
-    line(at(-0.95, 2.14), at(-0.55, 2.2), "#c1121f", 0.14 * s);
-    // carro
-    poly([at(-1.35, 1.25), at(-0.35, 1.45), at(-0.3, 0.5), at(-1.3, 0.5)], "#b3273f");
-    line(at(-1.35, 1.25), at(-0.35, 1.45), GOLD, Math.max(1, 0.1 * s));
-    const wheel = at(-0.85, 0.48);
-    A.ellipse(c, wheel[0], wheel[1], 0.5 * s, 0.5 * s, INK);
-    A.ellipse(c, wheel[0], wheel[1], 0.4 * s, 0.4 * s, "#c9962f");
-    for (let i = 0; i < 4; i++) {
-      const g = race.t * 12 * dir + (i * Math.PI) / 4;
-      line([wheel[0] - Math.cos(g) * 0.4 * s, wheel[1] - Math.sin(g) * 0.4 * s], [wheel[0] + Math.cos(g) * 0.4 * s, wheel[1] + Math.sin(g) * 0.4 * s], INK, 1);
+    const s = P(x, lane.y, 0)[2];
+    const run = race.t * 13 + lane.offset;
+    ground(x + dir * 0.35, lane.y, 1.8, "rgba(30, 15, 10, 0.3)");
+    const dust = P(x - dir * 1.75, lane.y, 0.25);
+    A.drawDust(c, dust[0], dust[1], 0.85 * s, (race.t * 3 + lane.offset) % 1, 4);
+    const base = P(x, lane.y, 0);
+    // da qui si disegna in metri: x in avanti (verso dove corre), y in su
+    c.save();
+    c.translate(base[0], base[1]);
+    c.scale(dir * s, -s);
+    c.lineJoin = "round";
+    c.lineCap = "round";
+    // due cavalli: quello dietro è bianco, quello davanti baio
+    horse(0.34, 0.13, run + 1.9, ["#d9d4c7", "#b9b2a2", "#8f8776"]);
+    horse(0, 0, run, ["#8a4f2a", "#6b3a1f", "#241610"]);
+    // timone e redini
+    stroke([[-0.35, 0.78], [0.75, 0.95]], INK, 0.13);
+    stroke([[-0.35, 0.78], [0.75, 0.95]], "#8a5a30", 0.07);
+    c.strokeStyle = "#3b2414";
+    c.lineWidth = 0.035;
+    c.beginPath();
+    c.moveTo(-0.45, 1.6);
+    c.quadraticCurveTo(0.6, 1.2, 1.83, 1.78);
+    c.stroke();
+    charioteer(run);
+    // il carro: sponda curva, alta davanti
+    const car = () => {
+      c.beginPath();
+      c.moveTo(-1.38, 0.52);
+      c.lineTo(-1.4, 1.0);
+      c.bezierCurveTo(-0.95, 0.98, -0.75, 1.5, -0.32, 1.55);
+      c.bezierCurveTo(-0.08, 1.57, -0.1, 0.95, -0.2, 0.52);
+      c.closePath();
+    };
+    car();
+    const paint = c.createLinearGradient(0, 1.55, 0, 0.5);
+    paint.addColorStop(0, "#e0354a");
+    paint.addColorStop(1, "#7d1526");
+    c.fillStyle = paint;
+    c.fill();
+    c.strokeStyle = INK;
+    c.lineWidth = 0.07;
+    c.stroke();
+    c.strokeStyle = GOLD;
+    c.lineWidth = 0.09;
+    c.beginPath();
+    c.moveTo(-1.36, 1.0);
+    c.bezierCurveTo(-0.95, 0.98, -0.75, 1.5, -0.32, 1.53);
+    c.bezierCurveTo(-0.16, 1.54, -0.14, 1.2, -0.18, 0.95);
+    c.stroke();
+    stroke([[-1.34, 0.6], [-0.24, 0.6]], GOLD, 0.06);
+    disc(-0.42, 1.08, 0.17, GOLD);
+    disc(-0.42, 1.08, 0.11, "#a81e32");
+    disc(-0.42, 1.08, 0.045, "#ffe08a");
+    // la ruota a sei raggi
+    const wx = -0.88;
+    const wz = 0.52;
+    disc(wx, wz, 0.55, INK);
+    disc(wx, wz, 0.49, "#b98528");
+    disc(wx, wz, 0.38, "#3a2a1c");
+    for (let i = 0; i < 6; i++) {
+      const g = -race.t * 11 + (i * Math.PI) / 3;
+      stroke([[wx, wz], [wx + Math.cos(g) * 0.41, wz + Math.sin(g) * 0.41]], "#e6b54a", 0.075);
     }
-    const dust = at(-1.7, 0.2);
-    A.drawDust(c, dust[0], dust[1], 0.8 * s, (race.t * 3 + lane.offset) % 1, 4);
+    c.strokeStyle = "rgba(255, 232, 160, 0.85)";
+    c.lineWidth = 0.035;
+    c.beginPath();
+    c.arc(wx, wz, 0.45, 0.9, 2.5);
+    c.stroke();
+    disc(wx, wz, 0.14, INK);
+    disc(wx, wz, 0.1, GOLD);
+    disc(wx - 0.02, wz + 0.02, 0.035, "#fff3c4");
+    c.restore();
+
+    // ---- pezzi ----
+    function stroke(points, color, w) {
+      c.strokeStyle = color;
+      c.lineWidth = w;
+      c.beginPath();
+      points.forEach(([px, pz], i) => (i ? c.lineTo(px, pz) : c.moveTo(px, pz)));
+      c.stroke();
+    }
+    function disc(px, pz, r, color) {
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(px, pz, r, 0, TAU);
+      c.fill();
+    }
+    // una zampa al galoppo: coscia, stinco e zoccolo
+    function leg(hx, hz, phase, front, color) {
+      const a = Math.sin(phase) * 0.75 + (front ? 0.12 : -0.08);
+      const fold = Math.max(0, Math.cos(phase)) * 1.25;
+      const b = front ? a - fold : a * 0.35 - 0.3 + fold * 0.7;
+      const len = hz - 0.07;
+      const knee = [hx + Math.sin(a) * len * 0.5, hz - Math.cos(a) * len * 0.5];
+      const foot = [knee[0] + Math.sin(b) * len * 0.52, knee[1] - Math.cos(b) * len * 0.52];
+      stroke([[hx, hz], knee], INK, 0.27);
+      stroke([knee, foot], INK, 0.17);
+      stroke([[hx, hz], knee], color, 0.19);
+      stroke([knee, foot], color, 0.1);
+      stroke([[foot[0] - 0.02, foot[1]], [foot[0] + 0.09, foot[1]]], "#1b1420", 0.12);
+    }
+    function horse(ox, oz, phase, [coat, shadow, hair]) {
+      c.save();
+      c.translate(ox, oz + Math.abs(Math.sin(phase)) * 0.08);
+      const sway = Math.sin(phase * 1.3) * 0.1;
+      // zampe dall'altra parte, poi la coda
+      leg(0.52, 0.98, phase + 3.6, false, shadow);
+      leg(1.38, 0.98, phase + 2.2, true, shadow);
+      const tail = () => {
+        c.beginPath();
+        c.moveTo(0.38, 1.3);
+        c.bezierCurveTo(0, 1.55 + sway, -0.15, 1.05, -0.38, 0.95 + sway);
+        c.bezierCurveTo(-0.05, 0.78, 0.12, 1.05, 0.36, 1.05);
+        c.closePath();
+      };
+      tail();
+      c.fillStyle = hair;
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.06;
+      c.stroke();
+      // corpo, collo e testa in un pezzo solo
+      c.beginPath();
+      c.moveTo(0.35, 1.24);
+      c.bezierCurveTo(0.45, 1.5, 0.78, 1.42, 1.02, 1.36);   // groppa e schiena
+      c.bezierCurveTo(1.22, 1.34, 1.34, 1.8, 1.62, 2.02);   // collo
+      c.lineTo(1.72, 2.08);
+      c.bezierCurveTo(1.9, 2.04, 2.02, 1.86, 2.18, 1.66);   // fronte e naso
+      c.bezierCurveTo(2.2, 1.52, 2.06, 1.48, 1.96, 1.56);   // muso
+      c.quadraticCurveTo(1.82, 1.66, 1.74, 1.66);
+      c.bezierCurveTo(1.66, 1.42, 1.68, 1.16, 1.5, 0.94);   // gola e petto
+      c.bezierCurveTo(1.3, 0.74, 0.86, 0.86, 0.66, 0.78);   // pancia
+      c.bezierCurveTo(0.4, 0.72, 0.26, 1.02, 0.35, 1.24);
+      c.closePath();
+      c.fillStyle = coat;
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.07;
+      c.stroke();
+      // ombre sotto la pancia e sulla coscia
+      stroke([[0.72, 0.87], [1.02, 0.86], [1.36, 0.93]], shadow, 0.11);
+      c.strokeStyle = shadow;
+      c.lineWidth = 0.06;
+      c.beginPath();
+      c.arc(0.66, 1.08, 0.24, -0.9, 1.1);
+      c.stroke();
+      // orecchie, occhio, narice
+      c.fillStyle = coat;
+      c.beginPath();
+      c.moveTo(1.6, 2.02);
+      c.lineTo(1.64, 2.27);
+      c.lineTo(1.75, 2.07);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.05;
+      c.stroke();
+      disc(1.84, 1.87, 0.055, "#fdfcf8");
+      disc(1.855, 1.865, 0.035, INK);
+      disc(2.1, 1.6, 0.035, INK);
+      // criniera al vento
+      c.fillStyle = hair;
+      c.beginPath();
+      c.moveTo(1.7, 2.12);
+      [[1.36, 2.08], [1.45, 1.94], [1.14, 1.82], [1.33, 1.74], [0.98, 1.56], [1.22, 1.52], [1.02, 1.36], [1.26, 1.45], [1.45, 1.78]].forEach(([px, pz], i) => c.lineTo(px + (i % 2 ? 0 : sway * 0.5), pz));
+      c.closePath();
+      c.fill();
+      // finimenti rossi e oro, e il pennacchio
+      stroke([[1.22, 1.38], [1.45, 1.18], [1.6, 1.12]], "#a81e32", 0.11);
+      disc(1.55, 1.12, 0.07, GOLD);
+      stroke([[1.78, 2.02], [1.86, 1.72], [2.02, 1.52]], "#a81e32", 0.055);
+      stroke([[1.86, 1.72], [1.73, 1.68]], "#a81e32", 0.055);
+      disc(1.86, 1.72, 0.045, GOLD);
+      stroke([[1.72, 2.1], [1.66, 2.34]], "#c1121f", 0.13);
+      disc(1.65, 2.37, 0.09, "#e0354a");
+      // zampe davanti a tutto
+      leg(0.62, 1.0, phase + 4.4, false, coat);
+      leg(1.45, 1.0, phase + 1.3, true, coat);
+      c.restore();
+    }
+    function charioteer(phase) {
+      const wave = Math.sin(phase * 1.2) * 0.12;
+      // mantello rosso che svolazza
+      c.beginPath();
+      c.moveTo(-0.72, 1.9);
+      c.bezierCurveTo(-1.15, 2.05 + wave, -1.4, 1.7, -1.82, 1.72 - wave);
+      c.bezierCurveTo(-1.55, 1.45, -1.25, 1.5 + wave, -0.82, 1.3);
+      c.closePath();
+      c.fillStyle = "#c1121f";
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.06;
+      c.stroke();
+      // busto con la corazza
+      stroke([[-0.82, 1.15], [-0.66, 1.82]], INK, 0.46);
+      stroke([[-0.82, 1.15], [-0.66, 1.82]], "#f3ead2", 0.36);
+      stroke([[-0.76, 1.42], [-0.67, 1.78]], "#b98528", 0.36);
+      stroke([[-0.73, 1.56], [-0.68, 1.74]], "#e6b54a", 0.14);
+      // testa con l'elmo e la cresta
+      disc(-0.58, 2.1, 0.23, INK);
+      disc(-0.58, 2.1, 0.18, "#e8b08f");
+      disc(-0.5, 2.1, 0.03, INK);
+      c.fillStyle = "#b98528";
+      c.beginPath();
+      c.arc(-0.6, 2.14, 0.22, 0, Math.PI);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.05;
+      c.stroke();
+      stroke([[-0.82, 2.14], [-0.34, 2.15]], "#e6b54a", 0.07);
+      c.strokeStyle = INK;
+      c.lineWidth = 0.19;
+      c.beginPath();
+      c.arc(-0.64, 2.2, 0.27, 0.4, 2.85);
+      c.stroke();
+      c.strokeStyle = "#d62839";
+      c.lineWidth = 0.12;
+      c.stroke();
+      // braccio con le redini
+      stroke([[-0.66, 1.68], [-0.42, 1.48], [-0.45, 1.6]], INK, 0.2);
+      stroke([[-0.66, 1.68], [-0.42, 1.48], [-0.45, 1.6]], "#e8b08f", 0.12);
+    }
   }
 
   // Solchi delle ruote sulla via delle bighe
@@ -1514,29 +1707,117 @@
     const p = M.hammerAt(h, race.t);
     const s = P(h.x, h.y, 0)[2];
     const top = h.top;
-    // telaio
-    [-3.9, 3.9].forEach((x) => line(P(h.x + x, h.y, -4), P(h.x + x, h.y, top + 0.3), "#5a371a", 0.5 * s));
-    line(P(h.x - 4.3, h.y, top), P(h.x + 4.3, h.y, top), "#6b431f", 0.55 * s);
+    // telaio: travi di legno, oppure (nell'arena) colonne di marmo
+    if (theme.hammer) {
+      [-3.9, 3.9].forEach((x) => line(P(h.x + x, h.y, -4), P(h.x + x, h.y, top + 0.3), "#5a371a", 0.5 * s));
+      line(P(h.x - 4.3, h.y, top), P(h.x + 4.3, h.y, top), "#6b431f", 0.55 * s);
+    } else hammerFrame(h, s);
     // ombra sul ponte: avvisa dov'è il martello
     if (map.support(p.x, h.y, race.t)) ground(p.x, h.y, 0.9, "rgba(30, 15, 10, 0.4)");
     const head = P(p.x, h.y, p.z);
-    line(P(h.x, h.y, top), head, "#3b2a1a", Math.max(1, 0.2 * s));
     if (theme.hammer) {
+      line(P(h.x, h.y, top), head, "#3b2a1a", Math.max(1, 0.2 * s));
       theme.hammer(h, p, s, head);
       return;
     }
+    mallet(P(h.x, h.y, top), head, p, s, Math.abs(Math.cos(race.t * h.om + h.ph)));
+  }
+
+  // Due colonne scanalate con il capitello d'oro e la trave fasciata di ferro
+  function hammerFrame(h, s) {
+    const top = h.top;
+    const box = (x0, x1, z0, z1, color) => {
+      const a = P(h.x + x0, h.y, z1);
+      const b = P(h.x + x1, h.y, z0);
+      c.fillStyle = INK;
+      c.fillRect(a[0] - 1, a[1] - 1, b[0] - a[0] + 2, b[1] - a[1] + 2);
+      c.fillStyle = color;
+      c.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]);
+    };
+    [-3.9, 3.9].forEach((x) => {
+      box(x - 0.36, x + 0.36, -4, top - 0.2, "#e9e1cd");
+      [[-0.22, "#fbf6e8"], [0.02, "#cfc4a8"], [0.22, "#b8ad92"]].forEach(([dx, color]) => line(P(h.x + x + dx, h.y, -3.8), P(h.x + x + dx, h.y, top - 0.4), color, Math.max(1, 0.09 * s)));
+      box(x - 0.5, x + 0.5, top - 0.45, top - 0.2, GOLD);
+    });
+    box(-4.5, 4.5, top - 0.2, top + 0.42, "#7a4a26");
+    line(P(h.x - 4.4, h.y, top + 0.28), P(h.x + 4.4, h.y, top + 0.28), "#b9804a", Math.max(1, 0.1 * s));
+    [-3.9, -1.7, 1.7, 3.9].forEach((x) => box(x - 0.13, x + 0.13, top - 0.24, top + 0.46, "#6d7686"));
+  }
+
+  // La mazza dell'arena: catena, testa di legno con le facce di ferro borchiate
+  function mallet(from, head, p, s, fast) {
+    // scia: si vede quando corre, dalla parte da cui arriva
+    if (fast > 0.45) {
+      c.lineCap = "round";
+      [-0.45, 0, 0.45].forEach((dz, i) => {
+        const x = head[0] - p.way * (1.2 + (i % 2) * 0.2) * s;
+        line([x, head[1] + dz * s], [x - p.way * fast * (0.9 - Math.abs(dz)) * s, head[1] + (dz - 0.12) * s], `rgba(255, 255, 255, ${(fast - 0.45) * 1.1})`, Math.max(1, 0.09 * s));
+      });
+      c.lineCap = "butt";
+    }
+    // catena: anelli uno di fronte e uno di taglio
+    const links = 13;
+    const ang = Math.atan2(head[1] - from[1], head[0] - from[0]);
+    const step = Math.hypot(head[0] - from[0], head[1] - from[1]) / links;
+    for (let i = 0; i < links; i++) {
+      const k = (i + 0.5) / links;
+      const x = from[0] + (head[0] - from[0]) * k;
+      const y = from[1] + (head[1] - from[1]) * k;
+      c.beginPath();
+      c.ellipse(x, y, step * 0.66, step * (i % 2 ? 0.14 : 0.4), ang, 0, TAU);
+      c.strokeStyle = INK;
+      c.lineWidth = Math.max(1.5, 0.15 * s);
+      c.stroke();
+      c.strokeStyle = "#8d97a8";
+      c.lineWidth = Math.max(0.8, 0.07 * s);
+      c.stroke();
+    }
+    A.ellipse(c, from[0], from[1], 0.26 * s, 0.26 * s, INK);
+    A.ellipse(c, from[0], from[1], 0.18 * s, 0.18 * s, GOLD);
     c.save();
     c.translate(head[0], head[1]);
     c.rotate(-p.a);
-    c.fillStyle = INK;
-    c.fillRect(-1.02 * s, -0.72 * s, 2.04 * s, 1.44 * s);
-    c.fillStyle = "#8a5a30";
-    c.fillRect(-0.95 * s, -0.65 * s, 1.9 * s, 1.3 * s);
-    c.fillStyle = "#59616b";
-    c.fillRect(-0.95 * s, -0.65 * s, 0.34 * s, 1.3 * s);
-    c.fillRect(0.61 * s, -0.65 * s, 0.34 * s, 1.3 * s);
-    c.fillStyle = "#ef476f";
-    c.fillRect(-0.3 * s, -0.3 * s, 0.6 * s, 0.6 * s);
+    c.scale(s, s);
+    c.lineJoin = "round";
+    const shape = (points, fill) => {
+      c.beginPath();
+      points.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      c.closePath();
+      c.fillStyle = fill;
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = 0.08;
+      c.stroke();
+    };
+    // manico di legno fasciato di cuoio: la catena si aggancia in cima
+    shape([[-0.16, -1.45], [0.16, -1.45], [0.16, -0.5], [-0.16, -0.5]], "#8a5428");
+    [-1.22, -1.02, -0.82].forEach((y) => line([-0.14, y], [0.14, y + 0.09], "#3b2414", 0.08));
+    shape([[-0.25, -1.56], [0.25, -1.56], [0.25, -1.38], [-0.25, -1.38]], "#e6b54a");
+    // la testa: un blocco d'acciaio con le due facce più larghe
+    const steel = c.createLinearGradient(0, -0.6, 0, 0.6);
+    steel.addColorStop(0, "#aab4c4");
+    steel.addColorStop(0.4, "#667084");
+    steel.addColorStop(1, "#2f3442");
+    shape([[-0.62, -0.5], [0.62, -0.5], [0.62, 0.5], [-0.62, 0.5]], steel);
+    line([-0.55, -0.34], [0.55, -0.34], "rgba(235, 242, 252, 0.65)", 0.07);
+    const iron = c.createLinearGradient(0, -0.72, 0, 0.72);
+    iron.addColorStop(0, "#d5dde8");
+    iron.addColorStop(0.35, "#848ea2");
+    iron.addColorStop(1, "#3a404e");
+    [-1, 1].forEach((d) => {
+      shape([[d * 0.56, -0.72], [d * 0.9, -0.72], [d * 1.04, -0.5], [d * 1.04, 0.5], [d * 0.9, 0.72], [d * 0.56, 0.72]], iron);
+      line([d * 0.64, -0.66], [d * 0.64, 0.66], "#e6b54a", 0.09);
+      [-0.45, 0, 0.45].forEach((y) => {
+        A.ellipse(c, d * 0.84, y, 0.09, 0.09, INK);
+        A.ellipse(c, d * 0.84 - 0.02, y - 0.02, 0.055, 0.055, "#f4f7fb");
+      });
+    });
+    // fascia d'oro con lo stemma
+    shape([[-0.14, -0.56], [0.14, -0.56], [0.14, 0.56], [-0.14, 0.56]], "#e6b54a");
+    A.ellipse(c, 0, 0, 0.3, 0.3, INK);
+    A.ellipse(c, 0, 0, 0.24, 0.24, "#ffe08a");
+    A.ellipse(c, 0, 0, 0.16, 0.16, "#a81e32");
+    A.drawStar(c, 0, 0, 0.13, "#ffe08a");
     c.restore();
   }
 
