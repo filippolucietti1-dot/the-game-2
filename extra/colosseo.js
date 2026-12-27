@@ -27,7 +27,7 @@
   // Cancelli da sinistra a destra: ognuno ospiterà una sfida
   const GATES = [
     { id: "cancello_arena_1", num: "I", col: 7 },
-    { id: "cancello_arena_2", num: "II", col: 11 },
+    { id: "cancello_arena_2", num: "II", col: 11, open: true },
     { id: "cancello_arena_3", num: "III", col: 15 }
   ];
 
@@ -505,6 +505,27 @@
     return SAND.cy - SAND.ry * Math.sqrt(Math.max(0, 1 - u * u));
   }
 
+  // Dietro il Cancello II si intravede il tavolo da poker sotto la lampada
+  function paintPokerRoom(c, cx, base) {
+    c.fillStyle = "#4a1d22";
+    c.fillRect(cx - 11, base - 24, 22, 24);
+    c.fillStyle = "#7d2b22";
+    c.fillRect(cx - 7, base - 24, 14, 16);
+    c.fillStyle = "#ffe08a";
+    c.fillRect(cx - 3, base - 21, 6, 2);
+    c.fillStyle = "#5b3220";
+    c.fillRect(cx - 10, base - 9, 20, 7);
+    c.fillStyle = "#1b9e77";
+    c.fillRect(cx - 9, base - 9, 18, 4);
+    c.fillStyle = "#fdfaf0";
+    c.fillRect(cx - 4, base - 12, 4, 5);
+    c.fillRect(cx + 1, base - 12, 4, 5);
+    c.fillStyle = "#d62845";
+    c.fillRect(cx - 3, base - 11, 2, 2);
+    c.fillStyle = "#1b1d2b";
+    c.fillRect(cx + 2, base - 11, 2, 2);
+  }
+
   function paintGate(c, gate) {
     const cx = gate.col * TILE_SIZE + 16;
     const base = Math.round(wallFaceY(cx)) + 3;
@@ -524,16 +545,20 @@
     c.beginPath();
     c.arc(cx, base - 23, 11, Math.PI, 0);
     c.fill();
-    // Sbarre di ferro
+    if (gate.open) paintPokerRoom(c, cx, base);
+    // Sbarre di ferro (alzate se il gioco è aperto)
+    const barH = gate.open ? 7 : 31;
     for (let gx = -9; gx <= 7; gx += 4) {
       c.fillStyle = "#6c757d";
-      c.fillRect(cx + gx, base - 31, 2, 31);
+      c.fillRect(cx + gx, base - 31, 2, barH);
       c.fillStyle = "#adb5bd";
-      c.fillRect(cx + gx, base - 31, 1, 31);
+      c.fillRect(cx + gx, base - 31, 1, barH);
     }
-    c.fillStyle = "#495057";
-    c.fillRect(cx - 11, base - 20, 22, 2);
-    c.fillRect(cx - 11, base - 9, 22, 2);
+    if (!gate.open) {
+      c.fillStyle = "#495057";
+      c.fillRect(cx - 11, base - 20, 22, 2);
+      c.fillRect(cx - 11, base - 9, 22, 2);
+    }
     // Targa col numero romano
     c.fillStyle = INK;
     c.fillRect(cx - 12, base - 48, 24, 13);
@@ -1281,7 +1306,7 @@
     });
   });
 
-  // Cancelli dei minigiochi: per ora chiusi. Quando arriva una sfida basta
+  // Cancelli dei minigiochi: il II è il poker (minigame_poker.js), gli altri sono chiusi. Quando arriva una sfida basta
   // EXTRA.setInteract("colosseo", "cancello_arena_1", (game) => { ... })
   const GATE_LINES = {
     I: "Dietro le sbarre qualcuno sta tirando a lucido qualcosa. O qualcuno.",

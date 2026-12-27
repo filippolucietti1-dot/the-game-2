@@ -21,6 +21,7 @@
   const REQUEST_TIMEOUT_MS = 9000;
   const WALK_SPEED = 5.0;      // stesse velocità di game.js
   const RUN_SPEED = 8.5;
+  const AT_TABLE = 2;          // valore di "v" per chi è al tavolo da poker (0 = cammina, 1 = corre)
   const MAX_CATCHUP_TILES = 8; // se resta più indietro di così, lo riposiziona
 
   const CAST = [
@@ -66,6 +67,7 @@
   let sending = false;
   let sendAgain = false;
   let lastTick = 0;
+  let atTable = false;       // sono seduto al tavolo da poker
   const others = {};         // id personaggio -> giocatore remoto
 
   function castOf(id) {
@@ -92,7 +94,7 @@
     const timer = setTimeout(() => ctrl.abort(), REQUEST_TIMEOUT_MS);
     try {
       const res = await fetch(url, { cache: "no-store", signal: ctrl.signal, ...opts });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
       return await res.json();
     } finally {
       clearTimeout(timer);
@@ -148,7 +150,7 @@
       x: player.isMoving ? player.targetX : state.x,
       y: player.isMoving ? player.targetY : state.y,
       d: state.dir,
-      v: player.isMoving && inputDown.b ? 1 : 0
+      v: atTable ? AT_TABLE : player.isMoving && inputDown.b ? 1 : 0
     };
   }
 
@@ -244,7 +246,7 @@
       placeAt(o, p);
       return;
     }
-    steps.forEach((st) => o.queue.push({ ...st, run: Boolean(p.v) }));
+    steps.forEach((st) => o.queue.push({ ...st, run: p.v === 1 }));
     o.finalDir = p.d;
     if (o.queue.length === 0) o.dir = p.d;
   }
@@ -272,6 +274,10 @@
     } else {
       queuePath(o, p);
     }
+    if (p.v === AT_TABLE && !o.atTable && !atTable) {
+      toast(`${castOf(id).name} è al tavolo da poker del Colosseo!`, "🃏", "gold");
+    }
+    o.atTable = p.v === AT_TABLE;
     o.s = p.s;
     o.seenAt = performance.now();
   }
@@ -361,6 +367,8 @@
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = null;
     room = null;
+    atTable = false;
+    window.dispatchEvent(new Event("online-room-closed"));
     Object.keys(others).forEach((id) => delete others[id]);
   }
 
@@ -406,7 +414,7 @@
     lastTick = ts;
     if (room) {
       const p = myPosition();
-      const signature = `${p.m}|${p.x}|${p.y}|${p.d}`;
+      const signature = `${p.m}|${p.x}|${p.y}|${p.d}|${atTable}`;
       if (signature !== lastSignature) {
         lastSignature = signature;
         sendPosition();
@@ -442,7 +450,7 @@
     c.textAlign = "center";
     Object.values(others).forEach((o) => {
       if (o.m !== mapId) return;
-      const name = castOf(o.id).name.toUpperCase();
+      const name = (o.atTable ? "♠ " : "") + castOf(o.id).name.toUpperCase();
       const w = Math.ceil(c.measureText(name).width) + 8;
       const x = Math.round(o.px - camX + TILE_SIZE / 2);
       const y = Math.round(o.py - camY - 17);
@@ -976,6 +984,11 @@
     isActive: () => active,
     getCharacter: () => (active ? character : "nick"),
     getActors,
-    drawNames
+    drawNames,
+    // Per i giochi della stanza (poker)
+    getRoom: () => (active && room ? { code: room, session: sessionId, url: `${DB_URL}/stanze/${room}` } : null),
+    getOthers: () => Object.keys(others),
+    request,
+    setAtTable: (on) => { atTable = Boolean(on); }
   };
 })();

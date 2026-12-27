@@ -35,7 +35,7 @@
   }
 
   function isArcadeDirectTouchActive() {
-    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas");
+    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas") || isVisible("pokerCanvas");
   }
 function isBossDodgeActive() {
     const el = document.getElementById("bossFinalBattle");
@@ -131,6 +131,10 @@ if (
     }
     if (isVisible("reggaeCanvas")) {
       return { active: ["up", "down", "left", "right"], aLabel: "...", bLabel: "...", focus: ["up", "down", "left", "right"] };
+    }
+
+    if (isVisible("pokerCanvas")) {
+      return { active: ["up", "down", "left", "right", "a", "b"], aLabel: "OK", bLabel: "INDIETRO", focus: ["a"] };
     }
 
     // Menu di pausa aperto

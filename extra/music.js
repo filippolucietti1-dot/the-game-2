@@ -195,6 +195,27 @@
       ]
     },
 
+    // Poker al Colosseo: giro lento da locale notturno
+    poker: {
+      bpm: 88,
+      leadWave: "triangle",
+      bassWave: "sine",
+      leadVol: 0.042,
+      bassVol: 0.055,
+      lead: [
+        "A4", null, null, "C5", "E5", null, "Eb5", "D5",
+        "C5", null, "A4", null, null, null, "G4", null,
+        "F4", null, null, "A4", "D5", null, "C5", "A4",
+        "Ab4", null, "B4", null, "E4", null, null, null
+      ],
+      bass: [
+        "A2", null, "C3", null, "E3", null, "C3", null,
+        "F2", null, "A2", null, "G2", null, "B2", null,
+        "D2", null, "F2", null, "A2", null, "F2", null,
+        "E2", null, "Ab2", null, "B2", null, "E2", null
+      ]
+    },
+
     party: {
       bpm: 132,
       leadWave: "square",
@@ -284,6 +305,7 @@
     if (window.AUDIO_MUTED || window.MUSIC_MUTED || document.hidden) return null;
 
     if (isVisible("reggaeCanvas")) return null;
+    if (isVisible("pokerCanvas")) return "poker";
     const bossEl = document.getElementById("bossFinalBattle");
     if (bossEl) {
       if (bossEl.dataset.state === "credits") return "party";
