@@ -64,7 +64,7 @@
         ]
       }],
       checkpoints: [
-        { x: 0, y: 0, z: 0 }, { x: 0, y: 28, z: 0 }, { x: 0, y: 41.4, z: 0 }, { x: 0, y: 64.5, z: 0 },
+        { x: 0, y: 0, z: 0 }, { x: 0, y: 28, z: 0 }, { x: 0, y: 41.4, z: 0 }, { x: 0, y: 62.5, z: 0 },
         { x: -12, y: 70.5, z: 0 }, { x: -12, y: 95, z: 0 }, { x: -12, y: 112.5, z: 3 }, { x: -12, y: 124, z: 0 },
         { x: 6, y: 132, z: 0 }, { x: 6, y: 159.5, z: 0 }, { x: 6, y: 179, z: 0 }, { x: 6, y: 203, z: 0 }, { x: 6, y: 231, z: 0 }, { x: 6, y: 246.5, z: 0 }
       ],
@@ -101,8 +101,8 @@
       // portoni che sbattono fuori
       rams: [
         { x: -0.5, wall: 69.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0 },
-        { x: -4, wall: 69.6, reach: 5.4, w: 1.8, period: 2, phase: 0.4 },
-        { x: -7.4, wall: 69.6, reach: 5.4, w: 1.8, period: 2.3, phase: 0.75 }
+        { x: -3.7, wall: 69.6, reach: 5.4, w: 1.8, period: 2, phase: 0.4 },
+        { x: -6.9, wall: 69.6, reach: 5.4, w: 1.8, period: 2.3, phase: 0.75 }
       ].map((r) => ({ ...r, kind: "portone" })),
       // palloni giù per la salita
       logs: [
@@ -181,7 +181,7 @@
       }],
       checkpoints: [
         { x: 0, y: 0, z: 0 }, { x: 0, y: 26.5, z: 0 }, { x: 14, y: 32, z: 0 }, { x: 14, y: 65, z: 0 },
-        { x: 14, y: 89.8, z: 0 }, { x: -4, y: 98.5, z: 0 }, { x: -4, y: 112.5, z: 0 }, { x: -4, y: 128, z: 0 },
+        { x: 14, y: 89.8, z: 0 }, { x: -4, y: 98.5, z: 0 }, { x: -4, y: 115, z: 0 }, { x: -4, y: 128, z: 0 },
         { x: -4, y: 145.4, z: 5 }, { x: -3, y: 164.8, z: 2.8 }, { x: -4, y: 181, z: 0 }, { x: -4, y: 201.6, z: 0 }, { x: -4, y: 230, z: 0 }, { x: -4, y: 249, z: 0 }
       ],
       floors, rafts, tiles, lifts,
@@ -206,9 +206,9 @@
         { x: -4, y: 234.5, dir: 1, speed: 5.5, offset: 9, span: 18, n: 2, kind: "toro" }
       ],
       rams: [
-        { x: 2.6, wall: 34.6, reach: 5.4, w: 1.8, period: 2.1, phase: 0.1 },
-        { x: 6.2, wall: 34.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.5 },
-        { x: 9.6, wall: 34.6, reach: 5.4, w: 1.8, period: 2.3, phase: 0.8 }
+        { x: 2.3, wall: 34.6, reach: 5.4, w: 1.8, period: 2.1, phase: 0.1 },
+        { x: 5.6, wall: 34.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.5 },
+        { x: 8.9, wall: 34.6, reach: 5.4, w: 1.8, period: 2.3, phase: 0.8 }
       ].map((r) => ({ ...r, kind: "cannone" })),
       // balle di rovi
       logs: [
@@ -312,8 +312,8 @@
       // forconi dal muro
       rams: [
         { x: -0.6, wall: 64.6, reach: 5.4, w: 1.8, period: 2.1, phase: 0.6 },
-        { x: -4.2, wall: 64.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.1 },
-        { x: -7.8, wall: 64.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.45 }
+        { x: -3.8, wall: 64.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.1 },
+        { x: -6.9, wall: 64.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.45 }
       ].map((r) => ({ ...r, kind: "forcone" })),
       // onde di lava (vanno saltate) e palle infuocate
       logs: [

@@ -1055,8 +1055,8 @@
   function addRam(a, add) {
     const s = M.ramState(a, race.t);
     const jit = s.warn ? Math.sin(clock * 55) * 0.08 : 0;
-    add(a.wall + 0.5, () => {
-      const y = a.wall + 0.4;
+    add(a.wall - 0.55, () => {
+      const y = a.wall - 0.6;
       if (y < near()) return;
       const [wt, wf, ws] = theme.ramWall || ["#d8cfbe", "#a99d86", "#8f8672"];
       slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, wt, wf, ws);
@@ -1418,14 +1418,14 @@
     if (y < near()) return;
     const mid = map.pathX(y);
     const s = P(mid, y, 0)[2];
-    [mid - 4.7, mid + 4.7].forEach((x) => {
+    [mid - 5.35, mid + 5.35].forEach((x) => {
       line(P(x, y, 0), P(x, y, 4.2), INK, 0.62 * s);
       line(P(x, y, 0), P(x, y, 4.2), "#e9e1cf", 0.44 * s);
       const t = P(x, y, 4.4);
       A.ellipse(c, t[0], t[1], 0.4 * s, 0.4 * s, GOLD);
     });
-    const a = P(mid - 4.5, y, 4.2);
-    const b = P(mid + 4.5, y, 3.1);
+    const a = P(mid - 5.15, y, 4.2);
+    const b = P(mid + 5.15, y, 3.1);
     c.fillStyle = INK;
     c.fillRect(a[0] - 1, a[1] - 1, b[0] - a[0] + 2, b[1] - a[1] + 2);
     c.fillStyle = color;
@@ -1635,7 +1635,7 @@
       "Se cadi riparti dall'ultima bandierina.",
       "Ombre rosse, muri che tremano, botole: occhio.",
       "Certe porte sono finte, certe sono di pietra.",
-      "Quando l'Imperatore ti guarda, stai fermo.",
+      "Al Colosseo, se l'Imperatore guarda, stai fermo.",
       "Chi arriva ultimo non fa una bella fine."
     ].forEach((s, i) => A.text(c, s, 240, 76 + i * 19, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
   }
@@ -1823,7 +1823,9 @@
           const ahead = map.pointAt(who.prog + 8);
           const under = map.support(who.x, who.y, race.t);
           cam.y += (who.y - BACK - cam.y) * Math.min(1, dt * 9);
-          cam.x += (who.x * 0.62 + ahead.x * 0.38 - cam.x) * Math.min(1, dt * 5);
+          // sulle strade larghe non lo perde mai di vista
+          const aim = clamp(who.x * 0.62 + ahead.x * 0.38, who.x - 4, who.x + 4);
+          cam.x += (aim - cam.x) * Math.min(1, dt * 5);
           if (under) cam.z += (CAM_Z + under.z - cam.z) * Math.min(1, dt * 3.5);
         }
       }

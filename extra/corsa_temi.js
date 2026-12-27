@@ -368,10 +368,14 @@
     }
 
     function tumbleweed(lane, y) {
+      [-0.55, 0.55].forEach((dx) => weed(lane.x + dx, y + dx * 0.15, lane));
+    }
+
+    function weed(x, y, lane) {
       const z = K.map().height(lane.x, y);
-      const p = P(lane.x, y, z + 0.6);
-      const r = 0.62 * p[2];
-      ground(lane.x, y, 0.8, "rgba(30, 15, 10, 0.3)", z);
+      const p = P(x, y, z + 0.6);
+      const r = 0.6 * p[2];
+      ground(x, y, 0.7, "rgba(30, 15, 10, 0.3)", z);
       c.strokeStyle = "#8a6238";
       c.lineWidth = Math.max(1, r * 0.09);
       for (let i = 0; i < 7; i++) {
@@ -580,7 +584,7 @@
     function lava(lane, y) {
       const z = K.map().height(lane.x, y);
       if (lane.kind === "brace") {
-        fireball(P(lane.x, y, z + 0.5), 0.55);
+        [-0.55, 0.55].forEach((dx) => fireball(P(lane.x + dx, y + dx * 0.15, z + 0.5), 0.52));
         return;
       }
       const x0 = lane.x - lane.w / 2;

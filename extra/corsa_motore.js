@@ -33,14 +33,21 @@
     r.state = "run";
     r.air = true;
     r.immune = 1.2;
+    r.ox = null;
+    r.oy = null;
   }
 
-  // Le porte: le finte si sfondano, quelle vere sono un muro
-  function doors(r, map, y0, emit) {
+  // Le porte: le finte si sfondano, quelle vere sono un muro (da davanti e da dietro)
+  function doors(r, map, x0, y0, emit) {
     for (let i = 0; i < map.doors.length; i++) {
       const row = map.doors[i];
       const face = row.y - 0.35;
-      if (y0 > face + 0.05 || r.y <= face || r.z > 3) continue;
+      const back = row.y + 0.25;
+      const fromFront = y0 <= face + 0.05 && r.y > face;
+      const fromBack = y0 >= back - 0.05 && r.y < back;
+      // chi è già nel vano e si sposta di lato non deve passare dentro la porta accanto
+      const sideways = !fromFront && !fromBack && r.y > face && r.y < back;
+      if ((!fromFront && !fromBack && !sideways) || r.z > 3) continue;
       const k = row.list.findIndex((d) => r.x >= d.x0 && r.x < d.x1);
       if (k < 0) continue;
       const d = row.list[k];
@@ -51,6 +58,12 @@
         r.vx *= 0.6;
         r.vy *= 0.6;
         if (emit) emit("smash", r, { row: i, k });
+      } else if (sideways) {
+        r.x = x0;
+        r.vx = 0;
+      } else if (!fromFront) {
+        r.y = back;
+        r.vy = 0;
       } else {
         r.y = face;
         const bang = r.vy > 3;
@@ -145,7 +158,9 @@
       if (r.timer <= 0 && grounded) r.state = "run";
     }
 
-    const y0 = r.y;
+    // Dov'era alla fine del passo prima: una spintarella non deve far passare attraverso i muri
+    const x0 = r.ox == null ? r.x : r.ox;
+    const y0 = r.oy == null ? r.y : r.oy;
     r.vz -= GRAV * dt;
     r.x += r.vx * dt;
     r.y = Math.max(-3.4, Math.min(map.end, r.y + r.vy * dt));
@@ -155,7 +170,10 @@
       r.x = held;
       r.vx = 0;
     }
-    doors(r, map, y0, emit);
+    map.collide(r, x0, y0, t);
+    doors(r, map, x0, y0, emit);
+    r.ox = r.x;
+    r.oy = r.y;
 
     const under = r.vz <= 0 ? map.support(r.x, r.y, t) : null;
     // Si atterra, oppure si segue il pavimento che scende

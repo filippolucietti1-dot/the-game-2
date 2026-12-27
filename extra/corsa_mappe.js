@@ -7,6 +7,7 @@
 // ==========================================
 (function (root) {
   const FOOT = 0.22;                    // mezzo piede: si sta su anche col bordo
+  const BODY = 0.25;                    // quanto è largo un corridore contro le cose solide
 
   const frac = (v) => v - Math.floor(v);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -135,6 +136,8 @@
     map.total = total;
 
     map.progress = function (x, y) {
+      // Nei bivi conta solo quanto sei avanti, non quale ramo hai preso
+      if (map.forks.some((f) => y > f.y0 && y < f.y1)) x = map.pathX(y);
       let best = Infinity;
       let out = 0;
       for (let i = 0; i < segs.length; i++) {
@@ -235,7 +238,8 @@
         if (Math.abs(y - l.y) > 0.66 || z > 0.95) continue;
         const xs = lionXs(l, t);
         for (let k = 0; k < xs.length; k++) {
-          if (Math.abs(x - xs[k]) < 1.2) return { vx: l.dir * 9, vy: -3, vz: 5.2, kind: l.kind || "leone" };
+          // oltre i 6 m dalla corsia è nella tana: non si vede e non morde
+          if (Math.abs(xs[k] - l.x) < 6 && Math.abs(x - xs[k]) < 1.2) return { vx: l.dir * 9, vy: -3, vz: 5.2, kind: l.kind || "leone" };
         }
       }
       for (let i = 0; i < map.hammers.length; i++) {
@@ -283,7 +287,9 @@
         if (Math.abs(y - l.y) > (l.wide || 0.82) || z > (l.tall || 1.1)) continue;
         const xs = chariotXs(l, t);
         for (let k = 0; k < xs.length; k++) {
-          if (Math.abs(x - xs[k]) < (l.len || 1.3)) return { vx: Math.sign(l.speed) * 9, vy: (y - l.y) * 4, vz: 6, kind: l.kind || "biga" };
+          // la biga (senza "kind") è più lunga: il cavallo sta davanti
+          const mid = l.kind ? xs[k] : xs[k] + Math.sign(l.speed) * 0.4;
+          if (Math.abs(x - mid) < (l.len || (l.kind ? 1.3 : 1.7))) return { vx: Math.sign(l.speed) * 9, vy: (y - l.y) * 4, vz: 6, kind: l.kind || "biga" };
         }
       }
       for (let i = 0; i < map.jumpers.length; i++) {
@@ -299,6 +305,56 @@
         if (g.look && g.since > 0.18 && (Math.hypot(r.vx, r.vy) > 1.2 || r.z > 0.15)) return { vx: 0, vy: -10, vz: 4.5, kind: "freccia" };
       }
       return null;
+    };
+
+    // Le cose dure: muri degli arieti, pali delle clave, fianchi di rampe e montacarichi.
+    // ox, oy = dove stava il corridore un attimo prima: serve a capire da che lato ci sbatte
+    const walls = map.rams.map((a) => ({ x0: a.x - 1.4 - BODY, x1: a.x + 1.4 + BODY, y0: a.wall - 0.6 - BODY, y1: a.wall + 0.2 + BODY, top: 2.2 }));
+    const raised = map.floors.filter((f) => f.kind === "ramp" || f.z0 > 1 || f.z1 > 1);
+    map.collide = function (r, ox, oy, t) {
+      for (let i = 0; i < walls.length; i++) {
+        const b = walls[i];
+        if (r.z > b.top || r.x <= b.x0 || r.x >= b.x1 || r.y <= b.y0 || r.y >= b.y1) continue;
+        if (oy > b.y0 && (ox <= b.x0 || ox >= b.x1)) {
+          r.x = ox <= b.x0 ? b.x0 : b.x1;
+          r.vx = 0;
+        } else {
+          r.y = oy >= b.y1 ? b.y1 : b.y0;
+          r.vy = 0;
+        }
+      }
+      for (let i = 0; i < map.arms.length; i++) {
+        const a = map.arms[i];
+        const dx = r.x - a.cx;
+        const dy = r.y - a.cy;
+        const d = Math.hypot(dx, dy);
+        if (d >= 0.55 || r.z > 1) continue;
+        // chi ci va dritto contro scivola di lato
+        const nx = d > 0.02 ? dx / d : 1;
+        const ny = d > 0.02 ? dy / d : 0;
+        r.x = a.cx + nx * 0.55 + (Math.abs(nx) < 0.25 ? (nx < 0 ? -0.04 : 0.04) : 0);
+        r.y = a.cy + ny * 0.55;
+      }
+      // Chi arriva troppo basso su una rampa o un ripiano ci sbatte contro, non lo attraversa
+      const hard = (top, x0, x1, y0, y1) => r.z < top - 0.7 && r.z > top - 2.6 && r.x > x0 && r.x < x1 && r.y > y0 && r.y < y1 &&
+        !(ox > x0 && ox < x1 && oy > y0 && oy < y1);
+      let stop = false;
+      for (let i = 0; i < raised.length && !stop; i++) {
+        const f = raised[i];
+        if (r.y <= f.y0 || r.y >= f.y1) continue;
+        const k = (r.y - f.y0) / (f.y1 - f.y0);
+        stop = hard(f.z0 + (f.z1 - f.z0) * k, f.a0 + (f.b0 - f.a0) * k, f.a1 + (f.b1 - f.a1) * k, f.y0, f.y1);
+      }
+      for (let i = 0; i < map.lifts.length && !stop; i++) {
+        const l = map.lifts[i];
+        stop = hard(liftZ(l, t), l.x0, l.x1, l.y0, l.y1);
+      }
+      if (stop) {
+        r.x = ox;
+        r.y = oy;
+        r.vx = 0;
+        r.vy = 0;
+      }
     };
 
     // Recinti bassi: dove ci sono non si cade di lato
@@ -500,10 +556,10 @@
     ];
 
     const rams = [
-      { x: -0.6, wall: 40.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.6 },
-      { x: 2.8, wall: 40.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.05 },
-      { x: 6.3, wall: 40.6, reach: 5.4, w: 1.8, period: 2, phase: 0.45 },
-      { x: 9.8, wall: 40.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.8 }
+      { x: -2, wall: 40.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.6 },
+      { x: 1.1, wall: 40.6, reach: 5.4, w: 1.8, period: 2.2, phase: 0.05 },
+      { x: 4.2, wall: 40.6, reach: 5.4, w: 1.8, period: 2, phase: 0.45 },
+      { x: 7.1, wall: 40.6, reach: 5.4, w: 1.8, period: 1.9, phase: 0.8 }
     ];
 
     const jumpers = [
