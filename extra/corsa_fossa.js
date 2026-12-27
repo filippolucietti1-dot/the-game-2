@@ -178,12 +178,17 @@
     const RIM = 23;                     // raggio della fossa
     const hexPoint = (i) => [Math.cos((i / 6) * TAU + TAU / 12), Math.sin((i / 6) * TAU + TAU / 12)];
     const CORNERS = [0, 1, 2, 3, 4, 5].map(hexPoint);
-    // per ogni piano: bordo, lastra, riflesso, i due fianchi
+    // per ogni piano: travertino, terracotta, basalto (bordo, lastra, riflesso, fianchi, venature)
     const STYLE = [
-      { rim: "#e6b54a", top: "#f4ecd9", shine: "#fffaf0", side: "#c3b291", dark: "#8f7e60", mark: "#a81e32" },
-      { rim: "#f2c184", top: "#d98c55", shine: "#eeb07c", side: "#a55f35", dark: "#723d22", mark: "#7c3b1c" },
-      { rim: "#ff8a4c", top: "#5d4a68", shine: "#7a6488", side: "#3f3049", dark: "#281d31", mark: "#ffb347" }
+      { rim: "#cdb487", top: "#eee2c4", shine: "#fffaeb", side: "#bda984", dark: "#8a7657", vein: "rgba(150, 118, 70, 0.55)", mark: "#b98d3f" },
+      { rim: "#ad6238", top: "#d38d5c", shine: "#f0b587", side: "#9c5531", dark: "#6d371f", vein: "rgba(112, 48, 22, 0.5)", mark: "#8a4222" },
+      { rim: "#33273d", top: "#5a4a68", shine: "#86709a", side: "#40324b", dark: "#271c31", vein: "rgba(255, 146, 64, 0.65)", mark: "#e5793d" }
     ];
+    // un numero tra 0 e 1 sempre uguale per la stessa mattonella, per variare la pietra
+    const grain = (q, n) => {
+      const v = Math.sin(q.q * 127.1 + q.r * 311.7 + q.k * 74.7 + n * 19.3) * 43758.5453;
+      return v - Math.floor(v);
+    };
 
     const shade = (hex, k) => {
       const n = parseInt(hex.slice(1), 16);
@@ -236,7 +241,8 @@
       c.fillStyle = sky;
       c.fillRect(-10, -10, W + 20, H + 20);
       c.save();
-      c.translate(240 - K.cam().x * 2.2, hor + 34);
+      // gli spalti restano in alto, a fare da cornice sopra il muro della fossa
+      c.translate(240 - K.cam().x * 2.2, Math.max(hor + 34, 92));
       c.scale(1.25, 1);
       c.translate(-240, -152);
       A.drawArena(c, "tramonto", K.clock(), K.excite());
@@ -352,7 +358,7 @@
       dusk.addColorStop(0, "rgba(40, 10, 30, 0)");
       dusk.addColorStop(1, "rgba(40, 10, 30, 0.5)");
       c.fillStyle = dusk;
-      c.fillRect(-10, K.hor() + 40, W + 20, H);
+      c.fillRect(-10, K.hor() + 40, W + 20, H - K.hor());
 
       // i leoni girano in tondo sotto i piedi
       const lions = [];
@@ -396,21 +402,28 @@
         shape(clipped([at(i, 1), at(j, 1), at(j, 0.94, -0.6), at(i, 0.94, -0.6)]), shade(Math.abs(nx) > 0.5 ? st.dark : st.side, shadeBy), INK);
       }
       const heat = hot > 0 ? (hot < 0.5 ? "#f0a23c" : "#e5432f") : null;
-      shape(top, shade(st.rim, shadeBy), INK);
-      shape(face(0.82), heat || shade(st.top, shadeBy));
-      // riflesso sul lato lontano
+      // tre toni alternati, come un pavimento vero: si capiscono meglio le distanze
+      const tone = shadeBy * [1, 0.92, 1.06][(((q.q - q.r) % 3) + 3) % 3];
+      shape(top, shade(st.rim, tone), st.dark);
+      shape(face(0.86), heat || shade(st.top, tone));
+      // smusso: chiaro sui lati lontani, in ombra su quelli vicini
       const s = P(x, Math.max(q.y, near()), z)[2];
-      const far = [at(0, 0.74), at(1, 0.74), at(2, 0.74), at(3, 0.74)];
-      if (!heat && q.y > near() + 1) {
-        c.strokeStyle = shade(st.shine, shadeBy);
+      const bevel = (corners, color) => {
+        if (q.y - r < near()) return;
+        c.strokeStyle = color;
         c.lineWidth = Math.max(1, 0.07 * s);
         c.beginPath();
-        far.forEach((w, i) => {
+        corners.forEach((i, n) => {
+          const w = at(i, 0.8);
           const p = P(w[0], w[1], w[2]);
-          if (i) c.lineTo(p[0], p[1]);
+          if (n) c.lineTo(p[0], p[1]);
           else c.moveTo(p[0], p[1]);
         });
         c.stroke();
+      };
+      if (!heat) {
+        bevel([0, 1, 2, 3], shade(st.shine, tone));
+        bevel([3, 4, 5, 0], shade(st.side, tone));
       }
       if (q.y - r < near()) return;
       if (hot > 0) {
@@ -429,9 +442,32 @@
         });
         c.stroke();
       } else {
-        // il disegno al centro
-        shape(face(0.3), shade(st.mark, shadeBy), INK);
-        shape(face(0.17), shade(q.k === 2 ? "#e5533d" : GOLD, shadeBy));
+        const spot = (dx, dy) => P(x + dx * r, q.y + dy * r, z);
+        // venature della pietra (crepe di brace sul basalto) e qualche granello
+        c.strokeStyle = st.vein;
+        c.lineWidth = Math.max(0.6, 0.035 * s);
+        c.beginPath();
+        for (let n = 0; n < 2; n++) {
+          if (grain(q, n) < 0.3) continue;
+          const a = grain(q, n + 2) * TAU;
+          const from = spot(Math.cos(a) * 0.62, Math.sin(a) * 0.62);
+          const via = spot((grain(q, n + 4) - 0.5) * 0.5, (grain(q, n + 6) - 0.5) * 0.5);
+          const to = spot(-Math.cos(a + 0.7) * 0.5, -Math.sin(a + 0.7) * 0.5);
+          c.moveTo(from[0], from[1]);
+          c.lineTo(via[0], via[1]);
+          c.lineTo(to[0], to[1]);
+        }
+        c.stroke();
+        for (let n = 0; n < 3; n++) {
+          const p = spot((grain(q, n + 8) - 0.5) * 1.1, (grain(q, n + 11) - 0.5) * 1.1);
+          A.ellipse(c, p[0], p[1], Math.max(0.5, 0.06 * s), Math.max(0.4, 0.04 * s), st.vein);
+        }
+        // un disegno a mosaico: la mattonella al centro e un anello tutto intorno
+        const ringNo = Math.max(Math.abs(q.q), Math.abs(q.r), Math.abs(q.q + q.r));
+        if (ringNo === 0 || ringNo === 4) {
+          shape(face(0.42), shade(st.mark, tone));
+          shape(face(0.3), shade(st.top, tone * 1.04));
+        }
       }
     }
 
@@ -444,11 +480,11 @@
       c.save();
       list.forEach((q) => {
         const p = P(q.x, Math.max(q.y, near()), q.z);
-        if (p[0] < -2.2 * p[2] || p[0] > W + 2.2 * p[2]) return;
+        if (p[0] < -2.2 * p[2] || p[0] > W + 2.2 * p[2] || p[1] < -3 * p[2] || p[1] > H + 3 * p[2]) return;
         if (ghost) {
           if (q.gone) return;
           const r = K.map().size * 0.86;
-          shape(clipped(CORNERS.map((v) => [q.x + v[0] * r, q.y + v[1] * r, q.z])), q.hit === null ? "rgba(255, 244, 214, 0.05)" : "rgba(229, 67, 47, 0.3)", "rgba(255, 244, 214, 0.28)");
+          shape(clipped(CORNERS.map((v) => [q.x + v[0] * r, q.y + v[1] * r, q.z])), q.hit === null ? "rgba(255, 244, 214, 0.05)" : "rgba(229, 67, 47, 0.14)", "rgba(255, 244, 214, 0.22)");
           return;
         }
         c.globalAlpha = q.gone ? Math.max(0, 1 - (time - q.goneAt) / 0.55) : 1;

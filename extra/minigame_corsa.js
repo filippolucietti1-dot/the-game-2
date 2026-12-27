@@ -260,8 +260,10 @@
   }
 
   // ---- La Fossa: niente traguardo, resta l'ultimo ----
-  const PIT_UP = 9.6;       // quanto sta in alto la telecamera sopra al tuo piano
-  const PIT_BACK = 13;
+  // telecamera alta e guardando in giù: tu stai un po' sotto il centro e vedi il pavimento tutto intorno
+  const PIT_UP = 14;        // quanto sta in alto sopra al tuo piano
+  const PIT_BACK = 15;
+  const PIT_HOR = -70;      // orizzonte sopra lo schermo
 
   function startSurvival(ids, lv) {
     const spots = map.spots(ids.length);
@@ -2515,9 +2517,10 @@
       if (map.survive) {
         // la telecamera segue te, o chi è rimasto, e scende di piano con lui
         const who = race.me.time === null ? race.me : standing()[0] || race.me;
-        const k = phase === "count" ? 1 : Math.min(1, dt * 5);
+        const k = phase === "count" ? 1 : Math.min(1, dt * 7);
         cam.x += (who.x * 0.75 - cam.x) * k;
-        cam.y += (who.y - PIT_BACK - cam.y) * k;
+        // se vieni verso il basso dello schermo arretra ancora un po', per farti vedere dove vai
+        cam.y += (who.y - PIT_BACK + clamp(who.vy, -6, 0) * 0.45 - cam.y) * k;
         cam.z += (map.layers[map.layerOf(who.z)] + PIT_UP - cam.z) * Math.min(1, dt * 3);
       } else if (phase === "fly") {
         const k = ease(t / FLY_T);
@@ -2546,7 +2549,7 @@
         }
       }
       const tilt = finale * finale * (3 - 2 * finale);
-      hor = map.survive ? 56 : HOR + (HOR_END - HOR) * tilt;
+      hor = map.survive ? PIT_HOR : HOR + (HOR_END - HOR) * tilt;
       drop = DROP_END * tilt;
       drawScene(dt);
       if (phase === "fly") {
