@@ -24,8 +24,8 @@
   const AFTER_FIRST = 60;     // e quanto ho io dopo il primo arrivato
   const LEVELS = [
     // skill e pace = quanto sono bravi i computer; ease e less = quanto è dura la pista
-    { name: "FACILE", skill: [0.1, 0.4], pace: [0.74, 0.8], ease: 0.6, less: 2 },
-    { name: "NORMALE", skill: [0.3, 0.7], pace: [0.82, 0.9], ease: 0.75, less: 1 },
+    { name: "FACILE", skill: [0.1, 0.4], pace: [0.74, 0.8], ease: 0.5, less: 2 },
+    { name: "NORMALE", skill: [0.3, 0.7], pace: [0.82, 0.9], ease: 0.65, less: 1 },
     { name: "DIFFICILE", skill: [0.65, 0.95], pace: [0.92, 0.99], ease: 1, less: 0 }
   ];
   const EPITAPHS = [
@@ -402,7 +402,7 @@
     pending.x = x;
     pending.y = y;
     // Un salto premuto un attimo prima di toccare terra vale lo stesso
-    pending.jump = wantJump && (!race.me.air || clock - wantJump > 0.12);
+    pending.jump = wantJump && (!race.me.air || race.me.coy > 0 || clock - wantJump > 0.12);
     pending.dive = Boolean(wantDive);
     if (pending.jump) wantJump = false;
     wantDive = false;

@@ -677,6 +677,13 @@ window.addEventListener("keyup", (e) => {
   inputDown[action] = false;
 });
 
+// I tasti arrivano solo alla pagina che ha il "fuoco". Se il gioco sta dentro un'altra pagina,
+// un clic sullo schermo o sui bottoni non basta a darglielo (i nostri tocchi annullano quello
+// che il browser farebbe da solo): glielo diamo noi.
+window.addEventListener("pointerdown", () => {
+  if (!document.hasFocus()) window.focus();
+}, true);
+
 window.addEventListener("blur", () => {
   for (const k in inputDown) inputDown[k] = false;
   clearJustPressed();

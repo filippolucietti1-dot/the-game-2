@@ -302,14 +302,15 @@
       const e = map.emperor;
       if (e && y > e.y0 && y < e.y1) {
         const g = emperorAt(e, t);
-        if (g.look && g.since > 0.18 && (Math.hypot(r.vx, r.vy) > 1.2 || r.z > 0.15)) return { vx: 0, vy: -10, vz: 4.5, kind: "freccia" };
+        if (g.look && g.since > (map.grace || 0.18) && (Math.hypot(r.vx, r.vy) > 1.2 || r.z > 0.15)) return { vx: 0, vy: -10, vz: 4.5, kind: "freccia" };
       }
       return null;
     };
 
     // Le cose dure: muri degli arieti, pali delle clave, fianchi di rampe e montacarichi.
     // ox, oy = dove stava il corridore un attimo prima: serve a capire da che lato ci sbatte
-    const walls = map.rams.map((a) => ({ x0: a.x - 1.4 - BODY, x1: a.x + 1.4 + BODY, y0: a.wall - 0.6 - BODY, y1: a.wall + 0.2 + BODY, top: 2.2 }));
+    const ramWalls = () => map.rams.map((a) => ({ x0: a.x - 1.4 - BODY, x1: a.x + 1.4 + BODY, y0: a.wall - 0.6 - BODY, y1: a.wall + 0.2 + BODY, top: 2.2 }));
+    let walls = ramWalls();
     const raised = map.floors.filter((f) => f.kind === "ramp" || f.z0 > 1 || f.z1 > 1);
     map.collide = function (r, ox, oy, t) {
       for (let i = 0; i < walls.length; i++) {
@@ -410,42 +411,77 @@
       return { x: p.x, y: p.y };
     };
 
-    // Livelli più facili: tutto quello che si muove va più piano (k < 1) e ce n'è un po' meno
-    // (less 1 o 2). Il primo tratto, fino alla prima bandierina, è ancora più tranquillo.
+    // Livelli più facili (FACILE e NORMALE), per chi gioca con le mani e non con i calcoli:
+    // tutto più lento (k), meno ostacoli (less 1 o 2), botte più leggere, un attimo per saltare
+    // anche dal bordo, pedane più larghe. Il primo tratto è ancora più tranquillo.
     // Va chiamata subito dopo make(), prima di correre.
     map.ease = function (k, less) {
-      if (k >= 1) return map;
+      if (!less) return map;
+      map.soft = less > 1 ? 0.4 : 0.55;     // quanto ti sposta una botta
+      map.coyote = less > 1 ? 0.18 : 0.13;  // secondi in cui puoi ancora saltare dopo il bordo
+      map.grace = less > 1 ? 0.6 : 0.42;    // quanto è lento l'Imperatore a punirti
       const warm = map.checkpoints[1].y;
       const at = (y) => (y < warm ? k * 0.8 : k);
+      const thin = (list, keep) => list.filter((q, i) => keep.includes(i));
+      // Un muro d'arieti o un ponte di martelli ne hanno uno o due in meno
+      if (map.rams.length > 2) map.rams = thin(map.rams, less > 1 ? [0, 2] : [0, 2, 3]);
+      if (map.hammers.length > 2) map.hammers = thin(map.hammers, less > 1 ? [0, 2] : [0, 1, 3]);
+      walls = ramWalls();
       map.arms.forEach((a) => {
         a.om *= at(a.cy);
-        if (less > 1 && a.cy < warm) a.double = false;
+        a.double = false;
       });
-      map.hammers.forEach((h) => { h.om *= at(h.y); });
-      map.rafts.forEach((r) => { r.om *= at(r.y0); });
-      map.lifts.forEach((l) => { l.om *= at(l.y0); });
       map.lions.forEach((l) => {
         l.speed *= at(l.y);
-        if (l.n > (less > 1 ? 1 : 2)) l.n--;
+        if (l.n > 1) l.n--;
       });
       map.chariots.forEach((l) => {
         l.speed *= at(l.y);
-        if (less > 1 && l.n > 1) l.n--;
+        if (l.n > 1) l.n--;
       });
+      map.hammers.forEach((h) => { h.om *= at(h.y); });
       map.logs.forEach((l) => {
         l.speed *= at(l.to);
-        l.gap *= 1 + less * 0.3;
+        l.gap *= 1 + less * 0.6;
       });
-      map.jumpers.forEach((j) => { j.period /= at(j.y); });
+      map.jumpers.forEach((j) => { j.period /= at(j.y) / less; });
       map.rams.forEach((a) => {
         a.period /= at(a.wall);
         a.reach *= 1 - less * 0.17;     // sporge meno: in fondo resta un corridoio
       });
-      map.spikes.forEach((q) => { q.period /= at(q.y0); });
-      map.boulders.forEach((q) => { q.period *= (1 + less * 0.3) / at(q.y0); });
+      map.spikes.forEach((q) => { q.period *= (1 + less * 0.4) / at(q.y0); });
+      map.boulders.forEach((q) => { q.period *= (1 + less) / at(q.y0); });
       map.tiles.forEach((q) => {
         q.period /= at(q.y0);
-        q.fall = (q.fall || 0.72) + (1 - (q.fall || 0.72)) * (1 - k);   // restano su di più
+        q.fall = 1 - (1 - (q.fall || 0.72)) * (less > 1 ? 0.45 : 0.65);   // restano su di più
+      });
+      // Pedane più larghe e più vicine; quelle che si muovono si muovono meno
+      const pad = less * 0.35;
+      map.rafts.forEach((r) => {
+        r.om *= at(r.y0);
+        r.amp *= k;
+        r.w += pad * 2;
+        r.y0 -= pad * 0.6;
+        r.y1 += pad * 0.6;
+      });
+      map.lifts.forEach((l) => {
+        l.om *= at(l.y0);
+        l.amp *= k;
+        l.x0 -= pad;
+        l.x1 += pad;
+        l.y0 -= pad * 0.6;
+        l.y1 += pad * 0.6;
+      });
+      map.floors.forEach((f) => {
+        if (f.kind === "ramp" || f.a1 - f.a0 > 5.5) return;
+        f.a0 -= pad;
+        f.a1 += pad;
+        f.b0 -= pad;
+        f.b1 += pad;
+        if (f.a0 === f.b0) {             // le pedane dritte si allungano un po' anche davanti e dietro
+          f.y0 -= pad * 0.5;
+          f.y1 += pad * 0.5;
+        }
       });
       if (map.emperor) map.emperor.period /= k;
       return map;

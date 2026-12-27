@@ -33,6 +33,7 @@
     r.state = "run";
     r.air = true;
     r.immune = 1.2;
+    r.coy = 0;
     r.ox = null;
     r.oy = null;
   }
@@ -78,13 +79,15 @@
     }
   }
 
-  function knock(r, hit, emit) {
+  // soft: 1 = botta piena; nei livelli facili meno (è la mappa a dirlo)
+  function knock(r, hit, emit, soft = 1) {
+    const some = 0.4 + 0.6 * soft;
     r.state = "hit";
-    r.timer = 0.85;
-    r.immune = 1.4;
-    r.vx = hit.vx;
-    r.vy = hit.vy;
-    r.vz = hit.vz;
+    r.timer = 0.85 * some;
+    r.immune = 1.4 + (1 - soft) * 1.2;
+    r.vx = hit.vx * soft;
+    r.vy = hit.vy * soft;
+    r.vz = hit.vz * some;
     r.air = true;
     r.hits++;
     r.kind = hit.kind;
@@ -108,6 +111,8 @@
     }
 
     const grounded = !r.air;
+    // Appena sceso dal bordo il salto vale ancora, per un attimo
+    r.coy = grounded ? map.coyote || 0 : Math.max(0, (r.coy || 0) - dt);
     let ix = inp.x || 0;
     let iy = inp.y || 0;
     const len = Math.hypot(ix, iy);
@@ -126,7 +131,8 @@
       const k = Math.min(1, (grounded ? 13 : 5) * dt);
       r.vx += (ix * top - r.vx) * k;
       r.vy += (iy * top - r.vy) * k;
-      if (inp.jump && grounded && r.time === null) {
+      if (inp.jump && (grounded || (r.coy > 0 && r.vz <= 0)) && r.time === null) {
+        r.coy = 0;
         r.vz = JUMP;
         r.air = true;
         if (emit) emit("jump", r);
@@ -200,7 +206,7 @@
 
     if (r.time === null && r.immune <= 0 && r.z > -0.3) {
       const hit = map.hazard(r, t);
-      if (hit) knock(r, hit, emit);
+      if (hit) knock(r, hit, emit, map.soft);
     }
 
     const speed = Math.hypot(r.vx, r.vy);
