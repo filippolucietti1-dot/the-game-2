@@ -2358,6 +2358,10 @@
     if (phase === "race" && !overlay) stepRace(dt);
 
     const t = now();
+    // Il browser può azzerare la tela (intoppo della scheda grafica, scheda lasciata in secondo
+    // piano): l'ingrandimento va rimesso a ogni fotogramma, se no si disegna in un angolo e
+    // il resto si riempie di scie
+    c.setTransform(A.SCALE, 0, 0, A.SCALE, 0, 0);
     c.save();
     if (phase === "menu") drawMenu();
     else if (phase === "death") drawDeath(t);
