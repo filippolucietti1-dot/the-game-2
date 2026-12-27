@@ -1069,8 +1069,9 @@
     const place = p.out ? `${p.place}° POSTO` : fmt(p.stack);
     drawPlate(slot.x, slot.y + 15, nameOf(p.id).toUpperCase() + (view.cpu.includes(p.id) ? " CPU" : ""), place, won || onTurn, p.out ? "#8d99ae" : GOLD);
 
-    // Carte
-    if (!p.folded && (!p.out || showCards)) {
+    // Carte. Chi passa continua a vedere le sue, mezze trasparenti: gli altri non vedono più niente
+    const leftMine = isMe && p.folded && !p.out && mine.hand === game.hand;
+    if (leftMine || (!p.folded && (!p.out || showCards))) {
       const cards = isMe && mine.hand === game.hand ? mine.cards : showCards || [-1, -1];
       const best = game.result && game.result.showdown && t - fx.resultAt > 700 && won ? game.result.best[p.id] : null;
       const loser = Boolean(game.result && game.result.showdown && t - fx.resultAt > 700 && !won);
@@ -1078,7 +1079,7 @@
         const flight = Math.min(1, Math.max(0, dealt - k * 260) / 260);
         if (flight <= 0) return;
         const e = 1 - (1 - flight) * (1 - flight);
-        const opts = { glow: Boolean(best && best.includes(card)), dim: loser && !bottom ? 0.8 : 0 };
+        const opts = { glow: Boolean(best && best.includes(card)), dim: leftMine ? 0.45 : loser && !bottom ? 0.8 : 0 };
         let to;
         if (bottom) to = { x: 206 + k * 40, y: 164, w: 38, h: 53 };
         else if (showCards) to = { x: slot.x - 22 + k * 23, y: slot.y - 16, w: 21, h: 29 };
