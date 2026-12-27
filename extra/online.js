@@ -543,7 +543,8 @@
   const origDrawCharacter = window.drawCharacter;
   window.drawCharacter = function (px, py, dir, shirt, hair, moving, step, style, id = null, progress = 0, c = ctx) {
     let who = id;
-    if (active && c !== ctx && c.canvas.isConnected && !c.canvas.closest("#onlinePanel")) {
+    // La corsa usa i nomi veri di ognuno (data-nomi-veri), niente scambio
+    if (active && c !== ctx && c.canvas.isConnected && !c.canvas.closest("#onlinePanel") && !c.canvas.dataset.nomiVeri) {
       if (id === "nick") who = character;
       else if (id === character) who = "nick";
     }

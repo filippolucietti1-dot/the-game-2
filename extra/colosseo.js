@@ -1328,7 +1328,7 @@
     });
   });
 
-  // Cancelli dei minigiochi: I = Morituri (minigame_morituri.js), II = poker (minigame_poker.js), il III è chiuso. Quando arriva una sfida basta
+  // Cancelli dei minigiochi: I = la corsa "Ai Leoni!" (minigame_corsa.js), II = poker (minigame_poker.js), il III è chiuso. Quando arriva una sfida basta
   // EXTRA.setInteract("colosseo", "cancello_arena_1", (game) => { ... })
   const GATE_LINES = {
     I: "Dietro le sbarre qualcuno sta tirando a lucido qualcosa. O qualcuno.",

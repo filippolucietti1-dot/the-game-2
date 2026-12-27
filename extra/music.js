@@ -216,8 +216,8 @@
       ]
     },
 
-    // Morituri al Colosseo: marcia di trombe e tamburi
-    morituri: {
+    // Ai Leoni! al Colosseo: marcia di trombe e tamburi
+    corsa: {
       bpm: 126,
       leadWave: "sawtooth",
       bassWave: "triangle",
@@ -327,7 +327,7 @@
 
     if (isVisible("reggaeCanvas")) return null;
     if (isVisible("pokerCanvas")) return "poker";
-    if (isVisible("morituriCanvas")) return document.getElementById("morituriCanvas").dataset.quiet === "1" ? null : "morituri";
+    if (isVisible("corsaCanvas")) return document.getElementById("corsaCanvas").dataset.quiet === "1" ? null : "corsa";
     const bossEl = document.getElementById("bossFinalBattle");
     if (bossEl) {
       if (bossEl.dataset.state === "credits") return "party";
