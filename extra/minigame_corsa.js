@@ -46,7 +46,7 @@
   const CAM_Z = 5.3;
   const FOCAL = 270;
   const BACK = 8.2;
-  const FAR = 68;
+  const FAR = 130;        // fin dove si disegna: abbastanza lontano che niente compaia di colpo
 
   const canvas = document.createElement("canvas");
   canvas.id = "corsaCanvas";
@@ -691,11 +691,12 @@
   }
 
   const near = () => cam.y + 3.4;
+  const floorNear = () => cam.y + 2.2;
 
   // Un blocco di pavimento, anche storto o in salita: faccia sopra, davanti e il fianco che si vede.
   // f = { y0, y1, a0, a1 (bordi vicini), b0, b1 (bordi lontani), z0, z1 }
   function block(f, depth, top, front, side) {
-    const ya = Math.max(f.y0, near());
+    const ya = Math.max(f.y0, floorNear());
     if (f.y1 <= ya) return;
     const k = (ya - f.y0) / (f.y1 - f.y0);
     const l = f.a0 + (f.b0 - f.a0) * k;
@@ -709,7 +710,7 @@
     const lowF = f.z1 - depth(f.z1);
     if ((l + f.b0) / 2 > cam.x) poly([nl, fl, P(f.b0, f.y1, lowF), P(l, ya, lowN)], side);
     if ((r + f.b1) / 2 < cam.x) poly([nr, fr, P(f.b1, f.y1, lowF), P(r, ya, lowN)], side);
-    if (f.y0 > near()) poly([nl, nr, P(r, ya, lowN), P(l, ya, lowN)], front);
+    if (f.y0 > floorNear()) poly([nl, nr, P(r, ya, lowN), P(l, ya, lowN)], front);
     poly([nl, nr, fr, fl], top);
   }
 
@@ -734,7 +735,7 @@
     // Le salite sono piene fino all'acqua, il resto è una lastra
     const solid = f.kind === "ramp" || f.z0 > 1;
     block(f, (z) => (solid ? z + 1 : f.kind === "wood" ? 0.4 : 0.9), alt ? odd : even, front, side);
-    const ya = Math.max(f.y0, near());
+    const ya = Math.max(f.y0, floorNear());
     if (f.y1 <= ya) return;
     const at = (y) => {
       const k = (y - f.y0) / (f.y1 - f.y0);
@@ -742,6 +743,8 @@
     };
     const p = at(ya);
     const q = at(f.y1);
+    line(P(p.l, ya, p.z), P(q.l, f.y1, q.z), INK, 1.4);
+    line(P(p.r, ya, p.z), P(q.r, f.y1, q.z), INK, 1.4);
     line(P(p.l + 0.12, ya, p.z), P(q.l + 0.12, f.y1, q.z), "#fdf3d3", 1.2);
     line(P(p.r - 0.12, ya, p.z), P(q.r - 0.12, f.y1, q.z), "#fdf3d3", 1.2);
     if (theme.detail) theme.detail(f, at, ya);
@@ -903,7 +906,8 @@
     c.restore();
   }
 
-  function drawRunner(r) {
+  // ghost = ripassata leggera dopo tutto il resto: dove si vede già non cambia niente
+  function drawRunner(r, ghost = false) {
     const mine = r === race.me;
     // Chi è quasi addosso alla telecamera coprirebbe lo schermo: sfuma e sparisce
     const solid = mine ? 1 : clamp((r.y - cam.y - 4.6) / 1.6, 0, 1);
@@ -919,7 +923,7 @@
       if (Math.abs(q[0] - p[0]) < 0.55 * (s + q[2])) veil = 0.35;
     }
     const under = map.support(r.x, r.y, race.t);
-    if (under && r.z >= under.z - 0.1) {
+    if (!ghost && under && r.z >= under.z - 0.1) {
       ground(r.x, r.y, 0.42 * (1 - clamp((r.z - under.z) / 4, 0, 0.6)), "rgba(30, 15, 10, 0.35)", under.z);
       if (mine) {
         const q = P(r.x, r.y, under.z);
@@ -937,6 +941,7 @@
     const img = heroImage(r.id, r.state === "hit" ? "down" : r.face, frame);
     c.save();
     c.imageSmoothingEnabled = false;
+    if (ghost) veil = 0.42;
     c.globalAlpha = solid * veil;
     if (r.immune > 0 && r.state !== "hit" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.45 * solid * veil;
     c.translate(p[0], p[1]);
@@ -952,7 +957,7 @@
       else c.scale(1.08, 0.62);
       c.translate(0, mid * 0.5);
     } else if (r.state === "out") c.rotate(r.timer * 5);
-    if (mine) {
+    if (mine && !ghost) {
       const white = outlineOf(img);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         c.drawImage(white, -20 * k + dx * 1.3, -36 * k + dy * 1.3, 40 * k, 44 * k);
@@ -960,7 +965,7 @@
     }
     c.drawImage(img, -20 * k, -36 * k, 40 * k, 44 * k);
     c.restore();
-    if ((r.state === "out" && r.z <= -3) || solid < 1) return;
+    if (ghost || (r.state === "out" && r.z <= -3) || solid < 1) return;
     const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
     if (!mine && s > 17 && finale < 0.3) {
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
@@ -1023,10 +1028,31 @@
         line(P(mx - 0.7, q.y0 + 0.4, 0), P(mx + 0.1, q.y0 + 1.5, 0), "#5b3220", 1.2);
         line(P(mx + 0.1, q.y0 + 1.5, 0), P(mx - 0.2, q.y0 + 2.4, 0), "#5b3220", 1.2);
       }
-    } else if (s.k < 0.55) {
+    } else {
+      const [ta, tb, tf, ts] = theme.tile || ["#e4dccb", "#d3c9b4", "#8f8672", "#7a725f"];
+      const color = (q.row + q.col) % 2 ? ta : tb;
+      // dove stava resta il segno: tornerà lì
+      if (q.y0 > near()) {
+        const edge = [P(q.x0 + 0.1, q.y0 + 0.1, 0), P(q.x1 - 0.1, q.y0 + 0.1, 0), P(q.x1 - 0.1, q.y1 - 0.1, 0), P(q.x0 + 0.1, q.y1 - 0.1, 0)];
+        c.save();
+        c.setLineDash([4, 3]);
+        edge.forEach((p, i) => line(p, edge[(i + 1) % 4], "rgba(253, 243, 211, 0.75)", 1.2));
+        c.restore();
+      }
       c.save();
-      c.globalAlpha = 1 - s.k / 0.55;
-      slab(q.x0, q.x1, q.y0, q.y1, -s.k * s.k * 14, 0.5, "#c2b8a2", "#8f8672", "#7a725f");
+      if (s.k < 0.6) {
+        // cade a pezzi
+        c.globalAlpha = 1 - s.k / 0.6;
+        const z = -s.k * s.k * 12;
+        const gap = s.k * 0.7;
+        slab(q.x0 - gap * 0.3, mx - gap, q.y0, q.y1, z, 0.5, color, tf, ts);
+        slab(mx + gap, q.x1 + gap * 0.3, q.y0, q.y1, z - s.k, 0.5, color, tf, ts);
+      } else if (s.k > 0.84) {
+        // risale
+        const up = (s.k - 0.84) / 0.16;
+        c.globalAlpha = 0.25 + up * 0.55;
+        slab(q.x0, q.x1, q.y0, q.y1, -(1 - up) * 2.6, 0.5, color, tf, ts);
+      }
       c.restore();
     }
   }
@@ -1120,10 +1146,12 @@
     add(a.wall - 0.55, () => {
       const y = a.wall - 0.6;
       if (y < near()) return;
-      const [wt, wf, ws] = theme.ramWall || ["#d8cfbe", "#a99d86", "#8f8672"];
-      slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, wt, wf, ws);
-      const hole = P(a.x, y, 0.75);
-      A.ellipse(c, hole[0], hole[1], 0.85 * hole[2], 0.8 * hole[2], s.warn && Math.floor(clock * 10) % 2 ? "#c1121f" : "#1a0b10");
+      see(y, () => {
+        const [wt, wf, ws] = theme.ramWall || ["#d8cfbe", "#a99d86", "#8f8672"];
+        slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, wt, wf, ws);
+        const hole = P(a.x, y, 0.75);
+        A.ellipse(c, hole[0], hole[1], 0.85 * hole[2], 0.8 * hole[2], s.warn && Math.floor(clock * 10) % 2 ? "#c1121f" : "#1a0b10");
+      });
     });
     const tip = a.wall + 0.2 - a.reach * s.ext;
     const parts = 5;
@@ -1218,6 +1246,17 @@
       else A.drawDust(c, p[0], p[1], 1.6 * p[2], 0.35, q.seed);
     });
   }
+
+  // Quello che sta tra la telecamera e il tuo corridore si fa trasparente,
+  // poco alla volta: un cambio di colpo sembra un pezzo che sparisce
+  const see = (y, work) => {
+    const past = race.me.y - y - 0.2;
+    if (past <= 0) return work();
+    c.save();
+    c.globalAlpha *= Math.max(0.28, 1 - past * 0.45);
+    work();
+    c.restore();
+  };
 
   function drawDoorRow(row) {
     if (row.y < near()) return;
@@ -1581,14 +1620,14 @@
     map.rams.forEach((a) => { if (visible(a.wall - a.reach, a.wall + 1)) addRam(a, add); });
     map.spikes.forEach((q) => add(q.y0 + 0.2, () => drawSpikes(q)));
     map.boulders.forEach((q) => { if (visible(q.y0, q.y1)) addBoulder(q, add); });
-    map.doors.forEach((row) => add(row.y, () => drawDoorRow(row)));
+    map.doors.forEach((row) => add(row.y, () => see(row.y, () => drawDoorRow(row))));
     map.lions.forEach((l) => {
       if (map.id === "colosseo") [-6, 6].forEach((dx) => add(l.y + 0.9, () => drawDen(l.x + dx, l.y + 0.9)));
       M.lionXs(l, race.t).forEach((x, i) => { if (Math.abs(x - l.x) < 6) add(l.y, () => drawLion(l, x, i)); });
     });
     map.chariots.forEach((lane) => M.chariotXs(lane, race.t).forEach((x) => add(lane.y, () => drawChariot(lane, x))));
     map.jumpers.forEach((j) => add(j.y, () => drawJumper(j)));
-    map.hammers.forEach((h) => add(h.y, () => drawHammer(h)));
+    map.hammers.forEach((h) => add(h.y, () => see(h.y, () => drawHammer(h))));
     map.logs.forEach((lane) => M.logYs(lane, race.t).forEach((y) => add(y, () => drawLog(lane, y))));
     map.checkpoints.forEach((q, i) => {
       if (i === 0) return;
@@ -1601,7 +1640,7 @@
     });
     add(1.8, () => drawStartLine(1.8));
     if (map.emperor) add(map.emperor.y0 + 0.7, drawEmperorZone);
-    add(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f"));
+    add(map.finish, () => see(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f")));
     // si vede da lontano, anche oltre il resto
     race.runners.forEach((r) => add(r.y - 0.05, () => drawRunner(r)));
     fx.forEach((q) => add(q.y - 0.1, () => {
@@ -1650,13 +1689,16 @@
     }
     if (finale > 0.02) drawThrone();
     drawWorld();
+    if (race.me.state !== "out") drawRunner(race.me, true);
     // Foschia in fondo
-    const haze = c.createLinearGradient(0, hor - 4, 0, hor + 30);
-    haze.addColorStop(0, "rgba(251, 233, 189, 0)");
-    haze.addColorStop(0.25, "rgba(251, 233, 189, 0.45)");
-    haze.addColorStop(1, "rgba(251, 233, 189, 0)");
+    const mist = theme.haze || "251, 233, 189";
+    const haze = c.createLinearGradient(0, hor - 4, 0, hor + 34);
+    haze.addColorStop(0, `rgba(${mist}, 0)`);
+    haze.addColorStop(0.3, `rgba(${mist}, 0.62)`);
+    haze.addColorStop(1, `rgba(${mist}, 0)`);
     c.fillStyle = haze;
-    c.fillRect(-10, hor - 4, W + 20, 34);
+    c.fillRect(-10, hor - 4, W + 20, 38);
+    if (theme.air) theme.air();   // quello che sta in aria (le scintille di Riese)
     drawYou();
     c.restore();
   }

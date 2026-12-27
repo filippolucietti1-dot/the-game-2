@@ -63,38 +63,135 @@
       if (extra) extra(at, s);
     }
 
+    // Un colore più scuro (k < 1) o più chiaro (k > 1)
+    const shade = (hex, k) => {
+      const n = parseInt(hex.slice(1), 16);
+      return `rgb(${[16, 8, 0].map((b) => Math.round(clamp(((n >> b) & 255) * k, 0, 255))).join(", ")})`;
+    };
+
+    // Un solido visto un po' dall'alto: profilo [dx, z] davanti, spesso "deep" metri all'indietro
+    function solid(x, y, dir, profile, deep, color) {
+      const face = profile.map(([dx, z]) => P(x + dx * dir, y, z));
+      const back = profile.map(([dx, z]) => P(x + dx * dir, y + deep, z));
+      poly(back, shade(color, 0.55));
+      for (let i = 0; i < face.length; i++) {
+        const j = (i + 1) % face.length;
+        const flat = Math.abs(profile[i][1] - profile[j][1]) < Math.abs(profile[i][0] - profile[j][0]);
+        poly([face[i], face[j], back[j], back[i]], shade(color, flat ? 1.22 : 0.7));
+      }
+      poly(face, color);
+      face.forEach((p, i) => line(p, face[(i + 1) % face.length], INK, 1));
+    }
+
+    function wheel(x, y, z, r, spin, hub = "#cfd6de") {
+      const p = P(x, y, z);
+      const R = r * p[2];
+      A.ellipse(c, p[0], p[1], R, R, INK);
+      A.ellipse(c, p[0], p[1], R * 0.72, R * 0.72, "#3b3f4a");
+      A.ellipse(c, p[0], p[1], R * 0.45, R * 0.45, hub);
+      for (let i = 0; i < 3; i++) {
+        const g = spin + (i * TAU) / 3;
+        line(p, [p[0] + Math.cos(g) * R * 0.66, p[1] + Math.sin(g) * R * 0.66], hub, Math.max(1, R * 0.14));
+      }
+    }
+
+    function puffs(x, y, z, dir, color, n = 3) {
+      for (let i = 0; i < n; i++) {
+        const k = (K.t() * 2.2 + i / n) % 1;
+        oval(P(x - dir * k * 1.3, y, z + k * 0.6), 0.14 + k * 0.3, 0.13 + k * 0.26, `rgba(${color}, ${0.6 - k * 0.55})`);
+      }
+    }
+
     // ----------------------------------------
     // VALLÀ
     // ----------------------------------------
-    const CARS = ["#e5383b", "#4cc9f0", "#ffd166", "#f8f9fa", "#06d6a0", "#9d4edd"];
+    const CARS = ["#e5383b", "#4cc9f0", "#ffd166", "#e9edf2", "#06d6a0", "#9d4edd"];
+    const MODELS = ["berlina", "furgone", "berlina", "ape"];
 
     function car(lane, x) {
-      const s = P(x, lane.y, 0)[2];
       const dir = Math.sign(lane.speed);
-      const at = (dx, z) => P(x + dx * dir, lane.y, z);
-      ground(x, lane.y, 1.6, "rgba(10, 10, 20, 0.35)");
-      const tractor = lane.kind === "trattore";
-      const color = tractor ? "#c1121f" : CARS[Math.abs(Math.round(lane.y * 7 + lane.offset)) % CARS.length];
-      if (tractor) {
-        poly([at(-0.4, 0.6), at(-0.4, 1.35), at(1.5, 1.25), at(1.6, 0.6)], color);
-        poly([at(-1.1, 1.2), at(-1.1, 2.3), at(0, 2.3), at(0.2, 1.2)], "#2b2d42");
-        line(at(-1.25, 2.3), at(0.15, 2.3), color, 0.18 * s);
-        line(at(1, 1.25), at(1, 1.9), "#2b2d42", 0.14 * s);
-        [[-0.85, 0.72, 0.72], [1.15, 0.42, 0.42]].forEach(([dx, z, r]) => {
-          oval(at(dx, z), r, r, INK);
-          oval(at(dx, z), r * 0.5, r * 0.5, GOLD);
-        });
-      } else {
-        poly([at(-1.35, 0.35), at(-1.35, 0.95), at(-0.8, 1), at(-0.45, 1.5), at(0.5, 1.5), at(0.9, 0.98), at(1.35, 0.85), at(1.35, 0.35)], color);
-        poly([at(-0.68, 1.02), at(-0.4, 1.4), at(-0.02, 1.4), at(-0.02, 1.02)], "#bfe6f5");
-        poly([at(0.1, 1.02), at(0.1, 1.4), at(0.46, 1.4), at(0.76, 1.02)], "#bfe6f5");
-        line(at(-1.35, 0.62), at(1.35, 0.6), "rgba(0, 0, 0, 0.25)", Math.max(1, 0.07 * s));
-        [-0.82, 0.85].forEach((dx) => {
-          oval(at(dx, 0.34), 0.34, 0.34, INK);
-          oval(at(dx, 0.34), 0.15, 0.15, "#cfd6de");
-        });
-        oval(at(1.34, 0.68), 0.1, 0.13, "#fff3b0");
+      const y = lane.y - 0.45;
+      const at = (dx, z) => P(x + dx * dir, y, z);
+      const s = P(x, y, 0)[2];
+      const spin = K.t() * Math.abs(lane.speed) * 2.4 * dir;
+      const seed = Math.abs(Math.round(lane.y * 3 + lane.offset));
+      const glass = "#bfe6f5";
+      ground(x, lane.y, lane.kind === "trattore" ? 1.9 : 1.7, "rgba(10, 10, 20, 0.4)");
+      // scie: fanno capire da che parte va
+      [0.55, 0.95].forEach((z, i) => line(at(-1.7 - i * 0.2, z), at(-2.6 - i * 0.4, z), "rgba(255, 255, 255, 0.45)", 1.5));
+
+      if (lane.kind === "trattore") {
+        const red = "#c1121f";
+        puffs(x + 0.95 * dir, y, 2.25, dir, "90, 90, 100");
+        wheel(x - 0.85 * dir, y + 0.95, 0.78, 0.74, spin, "#c9962f");
+        wheel(x + 1.15 * dir, y + 0.95, 0.46, 0.42, spin, "#c9962f");
+        solid(x, y, dir, [[-0.45, 0.6], [-0.45, 1.35], [1.45, 1.25], [1.65, 1.0], [1.65, 0.6]], 0.9, red);
+        for (let i = 0; i < 4; i++) line(at(1.0 + i * 0.14, 0.72), at(1.0 + i * 0.14, 1.1), "#4a0a10", Math.max(1, 0.05 * s));
+        oval(at(1.62, 1.12), 0.1, 0.11, "#fff3b0");
+        line(at(0.95, 1.25), at(0.95, 2.15), "#2b2d42", 0.15 * s);
+        // il guidatore col cappello di paglia
+        solid(x, y + 0.2, dir, [[-0.95, 1.25], [-0.95, 1.85], [-0.45, 1.85], [-0.35, 1.25]], 0.4, "#2a6f97");
+        oval(at(-0.62, 2.02), 0.22, 0.22, "#e8b08f");
+        oval(at(-0.62, 2.2), 0.42, 0.09, "#e9c46a");
+        oval(at(-0.62, 2.3), 0.2, 0.13, "#e9c46a");
+        line(at(-0.25, 1.55), at(0.02, 1.85), INK, 0.1 * s);
+        // la cabina
+        [-1.15, 0.15].forEach((dx) => line(at(dx, 1.3), at(dx, 2.6), "#2b2d42", 0.11 * s));
+        solid(x, y - 0.05, dir, [[-1.35, 2.55], [-1.3, 2.75], [0.3, 2.75], [0.38, 2.55]], 1, red);
+        // parafango e ruote davanti
+        solid(x, y - 0.1, dir, [[-1.75, 0.95], [-1.45, 1.55], [-0.35, 1.55], [-0.05, 0.95], [-0.3, 0.95], [-0.55, 1.35], [-1.25, 1.35], [-1.5, 0.95]], 0.45, red);
+        wheel(x - 0.9 * dir, y - 0.12, 0.78, 0.8, spin, "#ffd166");
+        for (let i = 0; i < 9; i++) {
+          const g = spin + (i * TAU) / 9;
+          const q = P(x - 0.9 * dir, y - 0.12, 0.78);
+          line([q[0] + Math.cos(g) * 0.66 * q[2], q[1] + Math.sin(g) * 0.66 * q[2]], [q[0] + Math.cos(g) * 0.82 * q[2], q[1] + Math.sin(g) * 0.82 * q[2]], "#3b3f4a", Math.max(1.5, 0.12 * q[2]));
+        }
+        wheel(x + 1.15 * dir, y - 0.08, 0.45, 0.45, spin * 1.6, "#ffd166");
+        return;
       }
+
+      const model = MODELS[seed % MODELS.length];
+      const color = model === "ape" ? (seed % 2 ? "#4f9d69" : "#5aa9c9") : CARS[seed % CARS.length];
+      puffs(x - 1.45 * dir, y, 0.4, dir, "150, 150, 160", 2);
+      [-0.85, 0.85].forEach((dx) => wheel(x + dx * dir, y + 0.85, 0.36, 0.33, spin));
+
+      if (model === "furgone") {
+        solid(x, y, dir, [[-1.38, 0.35], [-1.38, 1.85], [0.55, 1.85], [0.95, 1.6], [1.38, 1.0], [1.38, 0.35]], 0.9, "#eef1f4");
+        poly([at(-1.34, 0.72), at(-1.34, 1.02), at(1.34, 1.02), at(1.34, 0.72)], color);
+        poly([at(0.45, 1.12), at(0.45, 1.68), at(0.86, 1.52), at(1.18, 1.12)], glass);
+        oval(at(0.66, 1.3), 0.14, 0.14, "#e8b08f");
+        line(at(-0.35, 0.45), at(-0.35, 1.75), "rgba(0, 0, 0, 0.3)", 1);
+        line(at(0.35, 0.45), at(0.35, 1.75), "rgba(0, 0, 0, 0.3)", 1);
+        oval(at(-0.82, 1.45), 0.2, 0.2, color);
+      } else if (model === "ape") {
+        // cassone con le cassette dell'uva
+        solid(x, y, dir, [[-1.35, 0.55], [-1.35, 1.0], [0.1, 1.0], [0.1, 0.55]], 0.85, color);
+        [[-1.2, "#a9692f"], [-0.55, "#8a5a30"]].forEach(([dx, wood]) => {
+          solid(x + dx * dir, y + 0.12, dir, [[0, 1.0], [0, 1.35], [0.52, 1.35], [0.52, 1.0]], 0.5, wood);
+          [0.12, 0.27, 0.42].forEach((k) => oval(at(dx + k, 1.43), 0.11, 0.1, "#6a2c91"));
+        });
+        solid(x, y - 0.02, dir, [[0.18, 0.4], [0.18, 1.72], [0.75, 1.78], [1.08, 1.45], [1.3, 0.85], [1.3, 0.4]], 0.9, color);
+        poly([at(0.34, 1.08), at(0.34, 1.6), at(0.72, 1.62), at(0.98, 1.36), at(1.08, 1.08)], glass);
+        oval(at(0.62, 1.28), 0.16, 0.17, "#e8b08f");
+        oval(at(0.62, 1.46), 0.19, 0.09, "#3a5a40");
+        oval(at(1.28, 0.75), 0.09, 0.11, "#fff3b0");
+      } else {
+        solid(x, y, dir, [[-1.38, 0.32], [-1.38, 0.98], [-0.95, 1.04], [0.85, 1.04], [1.38, 0.84], [1.38, 0.32]], 0.9, color);
+        solid(x, y + 0.06, dir, [[-0.95, 1.04], [-0.55, 1.6], [0.42, 1.6], [0.95, 1.04]], 0.76, color);
+        poly([at(-0.74, 1.09), at(-0.46, 1.48), at(-0.05, 1.48), at(-0.05, 1.09)], glass);
+        poly([at(0.07, 1.09), at(0.07, 1.48), at(0.38, 1.48), at(0.72, 1.09)], glass);
+        line(at(-0.62, 1.16), at(-0.4, 1.42), "#ffffff", 1);
+        oval(at(0.3, 1.22), 0.14, 0.14, "#e8b08f");
+        line(at(0.02, 0.42), at(0.02, 1.02), "rgba(0, 0, 0, 0.3)", 1);
+        line(at(-0.3, 0.86), at(-0.08, 0.86), INK, 1.5);
+        line(at(-1.34, 0.64), at(1.34, 0.62), shade(color, 1.35), Math.max(1, 0.06 * s));
+      }
+      // fari, paraurti e ruote davanti
+      line(at(1.4, 0.36), at(1.4, 0.56), "#cfd6de", 0.14 * s);
+      line(at(-1.4, 0.36), at(-1.4, 0.56), "#cfd6de", 0.14 * s);
+      oval(at(1.34, 0.72), 0.1, 0.13, "#fff3b0");
+      oval(at(-1.34, 0.76), 0.08, 0.13, "#ff3b3b");
+      [-0.85, 0.85].forEach((dx) => wheel(x + dx * dir, y - 0.04, 0.37, 0.37, spin));
     }
 
     function dog(l, x, i) {
@@ -194,22 +291,68 @@
       });
     }
 
-    function lamp(x, y, i) {
-      if (i % 2) {
-        const s = P(x, y, 0)[2];
-        line(P(x, y, -4), P(x, y, 1.4), "#6b431f", 0.45 * s);
-        oval(P(x, y, 2.2), 1.2, 1.05, "#2f6b3a");
-        oval(P(x - 0.4, y, 2.6), 0.7, 0.6, "#40916c");
-      } else {
-        const s = P(x, y, 0)[2];
-        line(P(x, y, -4), P(x, y, 3.2), "#2b2d42", 0.22 * s);
-        oval(P(x, y, 3.35), 0.38, 0.38, "#fff3b0");
-        line(P(x - 0.45, y, 3.75), P(x + 0.45, y, 3.75), "#2b2d42", Math.max(1, 0.18 * s));
-      }
+    function tree(x, y, i) {
+      const s = P(x, y, 0)[2];
+      line(P(x, y, -4), P(x, y, 1.5), INK, 0.62 * s);
+      line(P(x, y, -4), P(x, y, 1.5), "#6b431f", 0.48 * s);
+      line(P(x - 0.1, y, -3.8), P(x - 0.1, y, 1.3), "#8a5a30", 0.14 * s);
+      const balls = [[0, 2.2, 1.3], [-0.75, 1.75, 0.85], [0.8, 1.85, 0.9], [-0.25, 2.95, 0.9]];
+      balls.forEach(([dx, z, r]) => oval(P(x + dx, y, z), r + 0.1, r * 0.9 + 0.1, INK));
+      balls.forEach(([dx, z, r]) => oval(P(x + dx, y, z), r, r * 0.9, "#2f6b3a"));
+      balls.forEach(([dx, z, r]) => oval(P(x + dx - r * 0.2, y, z + r * 0.22), r * 0.68, r * 0.58, "#40916c"));
+      balls.forEach(([dx, z, r]) => oval(P(x + dx - r * 0.34, y, z + r * 0.38), r * 0.28, r * 0.22, "#74c69d"));
+      if (i % 2) [[-0.5, 2.1], [0.55, 2.5], [0.2, 1.7], [-0.1, 2.9]].forEach(([dx, z]) => oval(P(x + dx, y, z), 0.13, 0.13, "#e5383b"));
+    }
+
+    function house(x, y, i) {
+      const wall = ["#e9c46a", "#f1dcc0", "#e8a37a", "#cfe0c3"][i % 4];
+      solid(x, y, 1, [[-1.6, -4], [-1.6, 1.3], [1.6, 1.3], [1.6, -4]], 2, wall);
+      solid(x, y - 0.1, 1, [[-1.9, 1.3], [0, 2.75], [1.9, 1.3]], 2.2, "#b5563a");
+      line(P(x - 0.9, y, 1.95), P(x + 0.9, y, 1.95), "rgba(0, 0, 0, 0.2)", 1);
+      solid(x + 0.7, y + 0.6, 1, [[0, 1.9], [0, 3], [0.45, 3], [0.45, 1.9]], 0.4, "#8f3b1f");
+      [[-1.15, -0.2], [0.35, -0.2], [-1.15, -2.1], [0.35, -2.1]].forEach(([dx, z], k) => {
+        const lit = (i + k) % 3 === 0;
+        poly([P(x + dx, y - 0.02, z), P(x + dx, y - 0.02, z + 0.95), P(x + dx + 0.8, y - 0.02, z + 0.95), P(x + dx + 0.8, y - 0.02, z)], INK);
+        poly([P(x + dx + 0.08, y - 0.03, z + 0.08), P(x + dx + 0.08, y - 0.03, z + 0.87), P(x + dx + 0.72, y - 0.03, z + 0.87), P(x + dx + 0.72, y - 0.03, z + 0.08)], lit ? "#ffd166" : "#5b84a6");
+        line(P(x + dx + 0.4, y - 0.04, z), P(x + dx + 0.4, y - 0.04, z + 0.95), "#fdf3d3", 1);
+        line(P(x + dx - 0.06, y - 0.04, z - 0.04), P(x + dx + 0.86, y - 0.04, z - 0.04), "#2f6b3a", Math.max(1.5, 0.14 * P(x, y, 0)[2]));
+      });
+    }
+
+    function lamp(x, y) {
+      const s = P(x, y, 0)[2];
+      line(P(x, y, -4), P(x, y, 3.2), INK, 0.3 * s);
+      line(P(x, y, -4), P(x, y, 3.2), "#3d405b", 0.18 * s);
+      oval(P(x, y, 3.35), 0.85, 0.8, "rgba(255, 243, 176, 0.25)");
+      oval(P(x, y, 3.35), 0.42, 0.42, INK);
+      oval(P(x, y, 3.35), 0.33, 0.33, "#fff3b0");
+      poly([P(x - 0.55, y, 3.65), P(x, y, 4.05), P(x + 0.55, y, 3.65)], "#3d405b");
+    }
+
+    // Ai lati della strada si alternano case, alberi e lampioni
+    function street(x, y, i) {
+      const kind = (i + (x > K.map().pathX(y) ? 2 : 0)) % 4;
+      if (kind === 0) house(x < K.map().pathX(y) ? x - 1.4 : x + 1.4, y, i);
+      else if (kind === 2) lamp(x, y);
+      else tree(x, y, i + kind);
+    }
+
+    // Nuvole che passano
+    function clouds(colors, speed, list) {
+      list.forEach(([x, y, r], i) => {
+        const cx = ((x + K.clock() * speed - K.cam().x * 0.8) % 560 + 560) % 560 - 40;
+        [[0, 0, 1], [-0.9, 0.2, 0.65], [0.95, 0.22, 0.7], [0.25, -0.35, 0.7]].forEach(([dx, dy, k]) => {
+          A.ellipse(c, cx + dx * r, y + dy * r + 2, r * k, r * k * 0.55, colors[1]);
+        });
+        [[0, 0, 1], [-0.9, 0.2, 0.65], [0.95, 0.22, 0.7], [0.25, -0.35, 0.7]].forEach(([dx, dy, k]) => {
+          A.ellipse(c, cx + dx * r, y + dy * r, r * k, r * k * 0.55, colors[0]);
+        });
+      });
     }
 
     const valla = {
       fall: ["NEL FOSSO!", "#4cc9f0"],
+      haze: "219, 235, 196",
       splash: "#cfeffb",
       floors: {
         stone: ["#cfd2d6", "#c1c5cb", "#878d96", "#6f757d"],
@@ -218,7 +361,24 @@
         ramp: ["#d98c6a", "#c97b5a", "#8a4a30", "#76402a"]
       },
       detail(f, at, ya) {
+        if (f.kind === "stone") {
+          // le fughe del marciapiede
+          for (let y = Math.ceil(ya / 1.5) * 1.5; y < f.y1; y += 1.5) {
+            const m = at(y);
+            line(P(m.l, y, m.z), P(m.r, y, m.z), "rgba(111, 117, 127, 0.55)", 1);
+          }
+          return;
+        }
         if (f.kind !== "road") return;
+        // le strisce pedonali dove passi tu
+        const path = K.map().pathX;
+        if (Math.abs(path(f.y0) - path(f.y1)) < 0.5) {
+          for (let y = Math.ceil(ya / 1.1) * 1.1; y + 0.55 < f.y1; y += 1.1) {
+            const mid = path(y);
+            const z = at(y).z + 0.01;
+            poly([P(mid - 2, y, z), P(mid + 2, y, z), P(mid + 2, y + 0.55, z), P(mid - 2, y + 0.55, z)], "rgba(248, 249, 250, 0.8)");
+          }
+        }
         // strisce tra le corsie
         K.map().chariots.forEach((lane) => {
           [-1.3, 1.3].forEach((d) => {
@@ -231,7 +391,10 @@
       },
       backdrop() {
         const shift = K.cam().x * 2;
-        sky("#5bb8f0", "#a8dcf5", "#f4ecc9");
+        sky("#4aa8e8", "#a8dcf5", "#f4ecc9");
+        A.ellipse(c, 70 - shift * 0.2, 16, 13, 13, "rgba(255, 224, 138, 0.45)");
+        A.ellipse(c, 70 - shift * 0.2, 16, 9, 9, "#ffe08a");
+        clouds(["#ffffff", "#cfe6f2"], 3, [[140, 13, 17], [300, 24, 12], [460, 10, 15]]);
         ridge([[-40, 26], [60, 46], [150, 30], [260, 50], [360, 34], [470, 48], [540, 22]], "#8fbf7a", shift * 0.5);
         for (let i = -1; i < 11; i++) {
           const x = i * 52 - shift + ((i * 17) % 11);
@@ -259,6 +422,19 @@
         patches(-4, 3.2, null, (p, i, k) => {
           c.fillStyle = (i + k) % 3 === 0 ? "rgba(201, 170, 80, 0.55)" : (i + k) % 3 === 1 ? "rgba(52, 96, 45, 0.45)" : "rgba(140, 186, 92, 0.5)";
           c.fillRect(p[0], p[1], 2.8 * p[2], Math.max(1, 0.35 * p[2]));
+          const n = Math.abs(i * 7 + k * 3) % 5;
+          const u = p[2];
+          if (n === 0) {
+            // ciuffi d'erba
+            c.fillStyle = "#2f6b3a";
+            [0, 0.3, 0.6].forEach((dx, j) => c.fillRect(p[0] + dx * u, p[1] - (j === 1 ? 0.5 : 0.32) * u, Math.max(1, 0.12 * u), (j === 1 ? 0.5 : 0.32) * u));
+          } else if (n === 2) {
+            // margherite e papaveri
+            [[0, 0, "#fdfcf8"], [0.55, -0.14, "#ef476f"], [1.05, 0.04, "#ffd166"]].forEach(([dx, dy, color]) => {
+              c.fillStyle = color;
+              c.fillRect(p[0] + dx * u, p[1] + dy * u - 0.14 * u, Math.max(1.5, 0.18 * u), Math.max(1.5, 0.14 * u));
+            });
+          }
         });
         // i fossi, dove si cade
         K.map().water.forEach((w) => {
@@ -273,7 +449,7 @@
           }
         });
       },
-      column: lamp,
+      column: street,
       raft: ["#c99a5b", "#7a4a22", "#6b431f"],
       tile: ["#d9b98a", "#cda877", "#8a6238", "#76502c"],
       arm: jet,
@@ -395,14 +571,28 @@
 
     function cactus(x, y, i) {
       const s = P(x, y, 0)[2];
-      if (i % 2) {
-        line(P(x, y, -4), P(x, y, 3.4), "#2f6b3a", 0.55 * s);
-        line(P(x, y, 1.2), P(x - 0.9, y, 1.2), "#2f6b3a", 0.34 * s);
-        line(P(x - 0.9, y, 1.2), P(x - 0.9, y, 2.4), "#2f6b3a", 0.34 * s);
-        line(P(x, y, 0.4), P(x + 0.8, y, 0.4), "#40916c", 0.3 * s);
-        line(P(x + 0.8, y, 0.4), P(x + 0.8, y, 1.7), "#40916c", 0.3 * s);
+      if (i % 5 === 3) {
+        // il serbatoio dell'acqua
+        [-0.9, 0.9].forEach((dx) => line(P(x + dx, y, -4), P(x + dx * 0.7, y, 1.6), "#3d2112", 0.24 * s));
+        line(P(x - 0.85, y, -2), P(x + 0.75, y, 0.2), "#3d2112", 0.12 * s);
+        solid(x, y - 0.3, 1, [[-1.25, 1.5], [-1.25, 3.4], [1.25, 3.4], [1.25, 1.5]], 0.9, "#a9692f");
+        [1.9, 2.9].forEach((z) => line(P(x - 1.25, y - 0.32, z), P(x + 1.25, y - 0.32, z), "#3b3f4a", Math.max(1, 0.12 * s)));
+        solid(x, y - 0.35, 1, [[-1.45, 3.4], [0, 4.4], [1.45, 3.4]], 1, "#6b431f");
+      } else if (i % 2) {
+        const arms = [[[0, -4], [0, 3.4]], [[0, 1.2], [-0.9, 1.2]], [[-0.9, 1.2], [-0.9, 2.4]], [[0, 0.4], [0.8, 0.4]], [[0.8, 0.4], [0.8, 1.7]]];
+        c.lineCap = "round";
+        [[INK, 1.3], ["#2f6b3a", 1], ["#52b788", 0.26]].forEach(([color, k], pass) => {
+          arms.forEach(([a, b], n) => {
+            const w = (n === 0 ? 0.58 : 0.36) * s * k;
+            const off = pass === 2 ? -0.08 : 0;
+            line(P(x + a[0] + off, y, a[1]), P(x + b[0] + off, y, b[1]), color, w);
+          });
+        });
+        c.lineCap = "butt";
+        oval(P(x, y, 3.75), 0.2, 0.16, "#ef476f");
       } else {
-        line(P(x, y, -4), P(x, y, 4), "#5a371a", 0.24 * s);
+        line(P(x, y, -4), P(x, y, 4), INK, 0.34 * s);
+        line(P(x, y, -4), P(x, y, 4), "#6b431f", 0.22 * s);
         line(P(x - 0.8, y, 3.6), P(x + 0.8, y, 3.6), "#5a371a", Math.max(1, 0.16 * s));
         oval(P(x - 0.6, y, 3.75), 0.09, 0.12, "#9fd3e0");
         oval(P(x + 0.6, y, 3.75), 0.09, 0.12, "#9fd3e0");
@@ -461,6 +651,7 @@
 
     const vedelago = {
       fall: ["NEL CANYON!", "#ffb35c"],
+      haze: "232, 172, 118",
       splash: "#e8c39a",
       floors: {
         dirt: ["#d99a5b", "#cc8b4f", "#8a5327", "#76441f"],
@@ -470,7 +661,18 @@
       backdrop() {
         const shift = K.cam().x * 2;
         sky("#5a2a6b", "#e0603f", "#ffc163");
+        clouds(["rgba(255, 170, 110, 0.75)", "rgba(150, 60, 90, 0.6)"], 2, [[90, 12, 20], [240, 24, 13], [450, 16, 17]]);
+        A.ellipse(c, 350 - shift * 0.3, HOR - 20, 30, 30, "rgba(255, 224, 138, 0.3)");
         A.ellipse(c, 350 - shift * 0.3, HOR - 20, 22, 22, "#ffe08a");
+        // gli avvoltoi
+        for (let i = 0; i < 3; i++) {
+          const g = K.clock() * 0.5 + i * 2.1;
+          const vx = 175 - shift * 0.3 + Math.cos(g) * (34 + i * 9);
+          const vy = 17 + Math.sin(g) * 6 + i * 3;
+          const flap = Math.sin(K.clock() * 5 + i) * 2;
+          line([vx - 5, vy - flap], [vx, vy], INK, 1.4);
+          line([vx, vy], [vx + 5, vy - flap], INK, 1.4);
+        }
         ridge([[-60, 20], [0, 20], [14, 48], [66, 48], [82, 16], [150, 16], [166, 36], [196, 36], [208, 12], [300, 12], [318, 56], [372, 56], [392, 20], [460, 20], [474, 40], [520, 40], [540, 14]], "#8a3b32", shift * 0.4);
         ridge([[-60, 10], [70, 14], [96, 30], [132, 30], [150, 8], [250, 6], [270, 22], [296, 22], [312, 6], [420, 10], [444, 26], [486, 26], [540, 8]], "#63282e", shift);
       },
@@ -479,6 +681,16 @@
         patches(-6, 3, null, (p, i, k) => {
           c.fillStyle = (i + k) % 2 ? "rgba(70, 30, 20, 0.45)" : "rgba(230, 150, 90, 0.25)";
           c.fillRect(p[0], p[1], 2.4 * p[2], Math.max(1, 0.3 * p[2]));
+          const n = Math.abs(i * 5 + k * 3) % 7;
+          const u = p[2];
+          if (n === 0) {
+            // sassi
+            A.ellipse(c, p[0], p[1], 0.7 * u, 0.34 * u, "#5a2c22");
+            A.ellipse(c, p[0] - 0.15 * u, p[1] - 0.1 * u, 0.45 * u, 0.2 * u, "#a9603f");
+          } else if (n === 3) {
+            // cespugli secchi
+            for (let j = -3; j <= 3; j++) line([p[0], p[1]], [p[0] + j * 0.18 * u, p[1] - (0.6 - Math.abs(j) * 0.08) * u], "#c9a45c", 1);
+          }
         });
         // il torrente laggiù
         for (let y = K.cam().y + 6; y < K.cam().y + 60; y += 3) {
@@ -610,16 +822,36 @@
     function stalagmite(x, y, i) {
       const s = P(x, y, 0)[2];
       const top = i % 2 ? 3.6 : 2.2;
+      poly([P(x - 1.05, y, -4), P(x, y, top + 0.2), P(x + 1.05, y, -4)], INK);
       poly([P(x - 0.9, y, -4), P(x, y, top), P(x + 0.9, y, -4)], "#2a1418");
       poly([P(x - 0.3, y, -4), P(x, y, top), P(x + 0.5, y, -4)], "#4a2028");
+      line(P(x + 0.9, y, -4), P(x, y, top), "#ff6b35", Math.max(1, 0.07 * s));
       if (i % 3 === 0) {
         const p = P(x, y, top);
         A.drawFlame(c, p[0], p[1], K.clock() + i, s / 14);
+      } else if (i % 4 === 1) {
+        // un teschio infilzato
+        oval(P(x, y, top + 0.3), 0.42, 0.4, INK);
+        oval(P(x, y, top + 0.32), 0.34, 0.32, "#e9dcc3");
+        [-0.14, 0.14].forEach((dx) => oval(P(x + dx, y, top + 0.34), 0.09, 0.1, blink(2) ? "#ff3b3b" : "#3b1f1a"));
+      }
+    }
+
+    // Scintille che salgono
+    function embers() {
+      for (let i = 0; i < 34; i++) {
+        const k = (K.clock() * (0.11 + (i % 5) * 0.022) + i * 0.173) % 1;
+        const x = ((i * 97.3 + Math.sin(K.clock() * 1.3 + i) * 14 - K.cam().x * 6) % W + W) % W;
+        c.fillStyle = `rgba(255, ${140 + (i % 3) * 45}, 60, ${0.85 * (1 - k)})`;
+        const d = i % 4 === 0 ? 2.5 : 1.5;
+        c.fillRect(x, H - k * (H - 30), d, d);
       }
     }
 
     const riese = {
       fall: ["FRITTO!", "#ff8c1a"],
+      haze: "255, 186, 104",
+      air: embers,
       splash: "#ffb347",
       floors: {
         rock: ["#5a4a55", "#4f404b", "#332730", "#291f27"],
@@ -664,6 +896,9 @@
           if ((i * 3 + k) % 4 === 0) {
             const b = (K.clock() * 0.8 + i * 0.37 + k * 0.21) % 1;
             A.ellipse(c, p[0], p[1], (0.2 + b * 0.5) * p[2], (0.1 + b * 0.22) * p[2], `rgba(255, 224, 138, ${0.9 - b * 0.8})`);
+          } else if ((i + k * 5) % 11 === 0) {
+            A.ellipse(c, p[0], p[1], 1.1 * p[2], 0.42 * p[2], "#2a1014");
+            A.ellipse(c, p[0], p[1] - 0.12 * p[2], 0.75 * p[2], 0.24 * p[2], "#4a2028");
           } else {
             c.fillStyle = "rgba(60, 12, 14, 0.55)";
             c.fillRect(p[0], p[1], (1.4 + ((i + k) % 3) * 0.5) * p[2], Math.max(1, 0.3 * p[2]));
