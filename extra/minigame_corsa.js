@@ -1100,43 +1100,97 @@
       theme.arm(a, add, a.om * race.t + a.ph);
       return;
     }
+    // Trave da arena: tronco con fasce di ferro e spuntoni, mazza chiodata in punta
     const from = a.double ? -a.len : 0.3;
     const parts = a.double ? 8 : 5;
     for (let i = 0; i < parts; i++) {
       const p0 = armPoint(a, from + ((a.len - from) * i) / parts, 0.36);
       const p1 = armPoint(a, from + ((a.len - from) * (i + 1)) / parts, 0.36);
-      add((p0.y + p1.y) / 2, () => {
+      const mid = (p0.y + p1.y) / 2;
+      // l'ombra va sotto a tutta la trave, quindi si disegna prima
+      add(mid + 1.2, () => {
+        if (Math.min(p0.y, p1.y) < near()) return;
+        const g0 = P(p0.x, p0.y, 0);
+        line(g0, P(p1.x, p1.y, 0), "rgba(60, 30, 10, 0.25)", 0.3 * g0[2]);
+      });
+      add(mid, () => {
         if (Math.min(p0.y, p1.y) < near()) return;
         const q0 = P(p0.x, p0.y, p0.z);
         const q1 = P(p1.x, p1.y, p1.z);
+        const k = q0[2];
         c.lineCap = "round";
-        line(q0, q1, INK, 0.5 * q0[2]);
-        line(q0, q1, i % 2 ? "#c1121f" : "#f3ead2", 0.34 * q0[2]);
+        line(q0, q1, INK, 0.52 * k);
+        line(q0, q1, "#7a4a26", 0.39 * k);
+        line([q0[0], q0[1] - 0.09 * k], [q1[0], q1[1] - 0.09 * q1[2]], "#b9804a", 0.12 * k);
         c.lineCap = "butt";
+        if (i === parts - 1) return;
+        // fascia di ferro di traverso, con lo spuntone
+        const d = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) || 1;
+        const nx = (-(q1[1] - q0[1]) / d) * 0.25 * k;
+        const ny = ((q1[0] - q0[0]) / d) * 0.25 * k;
+        line([q1[0] - nx, q1[1] - ny], [q1[0] + nx, q1[1] + ny], INK, 0.22 * k);
+        line([q1[0] - nx * 0.85, q1[1] - ny * 0.85], [q1[0] + nx * 0.85, q1[1] + ny * 0.85], "#6d7686", 0.13 * k);
+        spike([q1[0] - 0.11 * k, q1[1] - 0.2 * k], [q1[0], q1[1] - 0.58 * k], [q1[0] + 0.11 * k, q1[1] - 0.2 * k]);
       });
     }
     (a.double ? [-a.len, a.len] : [a.len]).forEach((d) => {
-      const e = armPoint(a, d, 0.38);
+      const e = armPoint(a, d, 0.4);
       add(e.y - 0.02, () => {
         if (e.y < near()) return;
         const q = P(e.x, e.y, e.z);
+        const k = q[2];
+        const at = (g, r) => [q[0] + Math.cos(g) * r * k, q[1] + Math.sin(g) * r * 0.95 * k];
         for (let i = 0; i < 8; i++) {
           const g = (i * TAU) / 8 + race.t * 6;
-          line(q, [q[0] + Math.cos(g) * 0.62 * q[2], q[1] + Math.sin(g) * 0.55 * q[2]], "#3b3f4a", Math.max(1, 0.14 * q[2]));
+          spike(at(g - 0.3, 0.38), at(g, 0.74), at(g + 0.3, 0.38));
         }
-        A.ellipse(c, q[0], q[1], 0.44 * q[2], 0.42 * q[2], INK);
-        A.ellipse(c, q[0], q[1], 0.36 * q[2], 0.34 * q[2], "#7b838f");
-        A.ellipse(c, q[0] - 0.11 * q[2], q[1] - 0.11 * q[2], 0.1 * q[2], 0.1 * q[2], "#dfe4ea");
+        A.ellipse(c, q[0], q[1], 0.49 * k, 0.47 * k, INK);
+        A.ellipse(c, q[0], q[1], 0.43 * k, 0.41 * k, "#454c5a");
+        A.ellipse(c, q[0] - 0.07 * k, q[1] - 0.07 * k, 0.29 * k, 0.28 * k, "#697284");
+        A.ellipse(c, q[0] - 0.15 * k, q[1] - 0.15 * k, 0.09 * k, 0.09 * k, "#eef2f7");
       });
     });
+    // il perno: un mozzicone di colonna di marmo con il cappello d'oro
     add(a.cy, () => {
       if (a.cy < near()) return;
       const lo = P(a.cx, a.cy, 0);
       const hi = P(a.cx, a.cy, 1);
-      line(lo, hi, INK, 0.75 * lo[2]);
-      line(lo, hi, "#c9962f", 0.55 * lo[2]);
-      A.ellipse(c, hi[0], hi[1], 0.36 * lo[2], 0.2 * lo[2], "#ffd166");
+      const k = lo[2];
+      const x = lo[0];
+      const h = lo[1] - hi[1];
+      A.ellipse(c, x, lo[1], 0.58 * k, 0.2 * k, INK);
+      A.ellipse(c, x, lo[1] - 0.04 * k, 0.51 * k, 0.16 * k, "#c9bea5");
+      c.fillStyle = INK;
+      c.fillRect(x - 0.38 * k, hi[1], 0.76 * k, h - 0.04 * k);
+      c.fillStyle = "#efe8d6";
+      c.fillRect(x - 0.33 * k, hi[1], 0.66 * k, h - 0.08 * k);
+      c.fillStyle = "#c3b8a0";
+      c.fillRect(x + 0.13 * k, hi[1], 0.2 * k, h - 0.08 * k);
+      [-0.19, -0.03].forEach((dx) => {
+        c.fillStyle = "#d6ccb4";
+        c.fillRect(x + dx * k, hi[1] + 0.16 * k, Math.max(1, 0.05 * k), h - 0.3 * k);
+      });
+      c.fillStyle = INK;
+      c.fillRect(x - 0.44 * k, hi[1] - 0.02 * k, 0.88 * k, 0.22 * k);
+      c.fillStyle = GOLD;
+      c.fillRect(x - 0.4 * k, hi[1] + 0.01 * k, 0.8 * k, 0.15 * k);
+      A.ellipse(c, x, hi[1], 0.44 * k, 0.17 * k, INK);
+      A.ellipse(c, x, hi[1] - 0.02 * k, 0.38 * k, 0.13 * k, "#ffe08a");
+      A.ellipse(c, x, hi[1] - 0.12 * k, 0.14 * k, 0.13 * k, INK);
+      A.ellipse(c, x, hi[1] - 0.13 * k, 0.1 * k, 0.09 * k, "#c1121f");
     });
+  }
+
+  // Spuntone di ferro con il bordo scuro
+  function spike(a, tip, b) {
+    poly([a, tip, b], "#e3e8ee");
+    c.strokeStyle = INK;
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(a[0], a[1]);
+    c.lineTo(tip[0], tip[1]);
+    c.lineTo(b[0], b[1]);
+    c.stroke();
   }
 
   // Muro con il buco da cui esce l'ariete
@@ -1162,11 +1216,21 @@
         if (y0 < near()) return;
         const p = P(a.x + jit, y0, 0.75);
         const q = P(a.x + jit, y1, 0.75);
-        c.lineCap = "round";
-        line(p, q, INK, 1.05 * p[2]);
-        const [ba, bb] = theme.ramBody || ["#8a5a30", "#a9692f"];
-        line(p, q, i % 2 ? ba : bb, 0.85 * p[2]);
-        c.lineCap = "butt";
+        const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const nx = d > 0.01 ? -(q[1] - p[1]) / d : 1;
+        const ny = d > 0.01 ? (q[0] - p[0]) / d : 0;
+        const rp = 0.44 * p[2];
+        const rq = 0.44 * q[2];
+        const side = (pt, r, k) => [pt[0] + nx * r * k, pt[1] + ny * r * k];
+        const [ba, bb] = theme.ramBody || ["#7a4a26", "#a9692f"];
+        if (i === parts - 1) A.ellipse(c, q[0], q[1], rq, rq, ba);
+        poly([side(p, rp, 1), side(q, rq, 1), side(q, rq, -1), side(p, rp, -1)], ba);
+        // la luce prende il lato che guarda in su
+        const up = ny < 0 ? 1 : -1;
+        poly([side(p, rp, 0.7 * up), side(q, rq, 0.7 * up), side(q, rq, 0.2 * up), side(p, rp, 0.2 * up)], bb);
+        line(side(p, rp, 1), side(q, rq, 1), INK, 1.5);
+        line(side(p, rp, -1), side(q, rq, -1), INK, 1.5);
+        line(side(p, rp, 1.08), side(p, rp, -1.08), "#3b3f4a", Math.max(1, 0.13 * p[2]));
       });
     }
     add(tip - 0.05, () => {
@@ -1177,18 +1241,50 @@
         theme.ramHead(p, r);
         return;
       }
-      A.ellipse(c, p[0], p[1], r + 1.5, r + 1.5, INK);
-      A.ellipse(c, p[0], p[1], r, r, "#7b838f");
-      // testa di montone
-      [-1, 1].forEach((side) => {
-        c.strokeStyle = GOLD;
-        c.lineWidth = Math.max(1, r * 0.22);
-        c.beginPath();
-        c.arc(p[0] + side * r * 0.52, p[1] - r * 0.2, r * 0.34, side < 0 ? 0 : Math.PI, side < 0 ? Math.PI * 1.6 : Math.PI * 2.6);
-        c.stroke();
-        A.ellipse(c, p[0] + side * r * 0.2, p[1] + r * 0.12, r * 0.11, r * 0.11, "#c1121f");
-      });
+      ramFace(p, r);
     });
+  }
+
+  // Testa di montone in bronzo, vista di fronte: corna arrotolate, occhi cattivi e muso
+  function ramFace(p, r) {
+    const X = (v) => p[0] + v * r;
+    const Y = (v) => p[1] + v * r;
+    A.ellipse(c, p[0], p[1], 0.86 * r + 1.5, 0.86 * r + 1.5, INK);
+    A.ellipse(c, p[0], p[1], 0.86 * r, 0.86 * r, "#59616b");
+    c.beginPath();
+    c.moveTo(X(-0.6), Y(-0.6));
+    c.quadraticCurveTo(X(0), Y(-0.95), X(0.6), Y(-0.6));
+    c.lineTo(X(0.4), Y(0.45));
+    c.quadraticCurveTo(X(0.36), Y(0.98), X(0), Y(0.98));
+    c.quadraticCurveTo(X(-0.36), Y(0.98), X(-0.4), Y(0.45));
+    c.closePath();
+    c.fillStyle = "#c07a2c";
+    c.fill();
+    c.strokeStyle = INK;
+    c.lineWidth = 1.5;
+    c.stroke();
+    poly([[X(-0.3), Y(-0.66)], [X(0.3), Y(-0.66)], [X(0.14), Y(0.45)], [X(-0.14), Y(0.45)]], "#e3a447");
+    c.lineCap = "round";
+    [-1, 1].forEach((side) => {
+      const pts = [];
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14;
+        const g = -2.3 + t * 5.1;
+        const rad = 0.64 - 0.42 * t;
+        pts.push([X(side * (0.68 + Math.cos(g) * rad)), Y(-0.1 + Math.sin(g) * rad)]);
+      }
+      const wide = (i) => Math.max(1, r * (0.36 - 0.25 * (i / 14)));
+      for (let i = 0; i < 14; i++) line(pts[i], pts[i + 1], INK, wide(i) + 2.5);
+      for (let i = 0; i < 14; i++) line(pts[i], pts[i + 1], i % 3 === 2 ? "#c9b07a" : "#f3e6c2", wide(i));
+    });
+    c.lineCap = "butt";
+    [-1, 1].forEach((side) => {
+      line([X(side * 0.46), Y(-0.36)], [X(side * 0.1), Y(-0.14)], INK, Math.max(1, 0.13 * r));
+      A.ellipse(c, X(side * 0.27), Y(-0.08), 0.11 * r, 0.09 * r, "#2a0d10");
+      A.ellipse(c, X(side * 0.26), Y(-0.08), 0.05 * r, 0.05 * r, "#ff4d3d");
+      A.ellipse(c, X(side * 0.14), Y(0.66), 0.08 * r, 0.11 * r, "#3a1c0c");
+    });
+    line([X(-0.18), Y(0.84)], [X(0.18), Y(0.84)], "#3a1c0c", Math.max(1, 0.07 * r));
   }
 
   function drawSpikes(q) {

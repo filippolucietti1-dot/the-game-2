@@ -573,8 +573,8 @@
     floor(10, 14, 75, 77.8);
     floor(8.5, 15.5, 87.4, 90, "stone");
     // 5. La via delle bighe (si torna a sinistra), con due buchi da saltare
-    floor(3.5, 15.5, 90, 96);
-    floor(-2.5, 2.3, 90, 96);
+    floor(3.3, 15.5, 90, 96);
+    floor(-2.8, 2.3, 90, 96);
     floor(-13, -4, 90, 96);
     // 6. I leoni
     floor(-13, -3, 96, 120);
@@ -648,10 +648,11 @@
       { x: 12, y: 88.6, span: 10, period: 2.1, phase: 0.5 }
     ];
 
+    // In mezzo passa una biga sola; "wide" stretto lascia un filo di spazio tra una corsia e l'altra
     const chariots = [
-      { y: 91, speed: 7.8, n: 2, offset: 0, x0: -20, x1: 20 },
-      { y: 93, speed: 9.6, n: 2, offset: 11, x0: -20, x1: 20 },
-      { y: 95, speed: 7, n: 2, offset: 5, x0: -20, x1: 20 }
+      { y: 91, speed: 6.2, n: 2, offset: 0, x0: -22, x1: 22, wide: 0.7 },
+      { y: 93, speed: 7.4, n: 1, offset: 11, x0: -22, x1: 22, wide: 0.7 },
+      { y: 95, speed: 5.6, n: 2, offset: 5, x0: -22, x1: 22, wide: 0.7 }
     ];
 
     const lions = [
