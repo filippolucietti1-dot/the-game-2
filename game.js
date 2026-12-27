@@ -7,7 +7,8 @@ const ctx = canvas.getContext("2d");
 const TILE_SIZE = 32;
 const VIEW_W = canvas.width;   // 480
 const VIEW_H = canvas.height;  // 288
-const SAVE_KEY = "compagnia_di_nick_save_v10";
+// Diverso dalla versione 1: i due link stanno sullo stesso sito e condividerebbero il salvataggio
+const SAVE_KEY = "compagnia_di_nick_2_save_v1";
 
 let gameStarted = false;
 let menuOpen = false;

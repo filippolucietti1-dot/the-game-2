@@ -5,7 +5,7 @@
   Un gioco fatto in casa per riunire tutta la compagnia.</p>
 
   <p>
-    <a href="https://filippolucietti1-dot.github.io/the-game/">
+    <a href="https://filippolucietti1-dot.github.io/the-game-2/">
       <img src="https://img.shields.io/badge/%E2%96%B6%20GIOCA%20ORA-06d6a0?style=for-the-badge&logoColor=12121d" alt="Gioca Ora" />
     </a>
   </p>
@@ -43,7 +43,7 @@ Esplora le case, parla con chi incontri, supera le sfide di ogni amico, rimetti 
 
 ## Come si gioca
 
-Apri il link **[filippolucietti1-dot.github.io/the-game](https://filippolucietti1-dot.github.io/the-game/)** e sei subito dentro.
+Apri il link **[filippolucietti1-dot.github.io/the-game-2](https://filippolucietti1-dot.github.io/the-game-2/)** e sei subito dentro.
 
 ### 📱 Mettilo sulla Home del telefono (consigliatissimo!)
 Giocarlo a schermo intero come un'app vera è tutta un'altra storia (e spariscono le barre del browser):

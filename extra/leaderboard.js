@@ -5,7 +5,9 @@
 // ==========================================
 (function () {
   // 1. INCOLLA QUI L'URL DEL TUO FIREBASE REALTIME DATABASE (senza "/" finale)
-  const DB_URL = "https://the-game-3bfe9-default-rtdb.europe-west1.firebasedatabase.app/".replace(/\/+$/, "");
+  // VERSIONE 2: classifiche online spente, per non mescolare i punteggi con quelli della versione 1.
+  // Per accenderle, metti qui l'URL di un database separato.
+  const DB_URL = "TUO-PROGETTO".replace(/\/+$/, "");
 
   const NICK_KEY = "the_game_lb_nick_v1";
   const SYNCED_KEY = "the_game_lb_legacy_synced_v1";
@@ -171,7 +173,7 @@
     if (!slot) return [];
 
     if (!isConfigured()) {
-      slot.error = "Configura DB_URL";
+      slot.error = "Spenta nella versione 2";
       return [];
     }
 
@@ -928,10 +930,10 @@
         oc.textAlign = "center";
         oc.fillStyle = "#ef476f";
         oc.font = "bold 12px monospace";
-        oc.fillText(`Impossibile caricare (${slot.error})`, W / 2, 146);
+        oc.fillText(isConfigured() ? `Impossibile caricare (${slot.error})` : slot.error, W / 2, 146);
         oc.fillStyle = "#94a3b8";
         oc.font = "bold 9.5px monospace";
-        oc.fillText("Controlla connessione o DB_URL in extra/leaderboard.js", W / 2, 166);
+        oc.fillText(isConfigured() ? "Controlla connessione o DB_URL in extra/leaderboard.js" : "I tuoi record restano salvati qui", W / 2, 166);
       } else if (slot.entries.length === 0) {
         drawPixelTrophy(oc, W / 2 - 6, 122);
         oc.textAlign = "center";
