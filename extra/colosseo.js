@@ -26,7 +26,7 @@
 
   // Cancelli da sinistra a destra: ognuno ospiterà una sfida
   const GATES = [
-    { id: "cancello_arena_1", num: "I", col: 7 },
+    { id: "cancello_arena_1", num: "I", col: 7, open: true },
     { id: "cancello_arena_2", num: "II", col: 11, open: true },
     { id: "cancello_arena_3", num: "III", col: 15 }
   ];
@@ -526,6 +526,28 @@
     c.fillRect(cx + 2, base - 11, 2, 2);
   }
 
+  // Dietro il Cancello I il buio, due occhi e una criniera che aspettano
+  function paintLionDen(c, cx, base) {
+    c.fillStyle = "#3a1712";
+    c.fillRect(cx - 11, base - 24, 22, 24);
+    c.fillStyle = "#5b2414";
+    c.fillRect(cx - 11, base - 5, 22, 5);
+    c.fillStyle = "#7d421c";
+    c.fillRect(cx - 8, base - 19, 16, 16);
+    c.fillRect(cx - 6, base - 21, 12, 19);
+    c.fillStyle = "#e0a044";
+    c.fillRect(cx - 5, base - 17, 10, 11);
+    c.fillStyle = "#f6ddb0";
+    c.fillRect(cx - 3, base - 10, 6, 5);
+    c.fillStyle = "#ffe08a";
+    c.fillRect(cx - 4, base - 15, 3, 3);
+    c.fillRect(cx + 1, base - 15, 3, 3);
+    c.fillStyle = "#1b1420";
+    c.fillRect(cx - 3, base - 14, 1, 2);
+    c.fillRect(cx + 2, base - 14, 1, 2);
+    c.fillRect(cx - 1, base - 10, 2, 2);
+  }
+
   function paintGate(c, gate) {
     const cx = gate.col * TILE_SIZE + 16;
     const base = Math.round(wallFaceY(cx)) + 3;
@@ -545,7 +567,7 @@
     c.beginPath();
     c.arc(cx, base - 23, 11, Math.PI, 0);
     c.fill();
-    if (gate.open) paintPokerRoom(c, cx, base);
+    if (gate.open) (gate.num === "I" ? paintLionDen : paintPokerRoom)(c, cx, base);
     // Sbarre di ferro (alzate se il gioco è aperto)
     const barH = gate.open ? 7 : 31;
     for (let gx = -9; gx <= 7; gx += 4) {
@@ -1306,7 +1328,7 @@
     });
   });
 
-  // Cancelli dei minigiochi: il II è il poker (minigame_poker.js), gli altri sono chiusi. Quando arriva una sfida basta
+  // Cancelli dei minigiochi: I = Morituri (minigame_morituri.js), II = poker (minigame_poker.js), il III è chiuso. Quando arriva una sfida basta
   // EXTRA.setInteract("colosseo", "cancello_arena_1", (game) => { ... })
   const GATE_LINES = {
     I: "Dietro le sbarre qualcuno sta tirando a lucido qualcosa. O qualcuno.",

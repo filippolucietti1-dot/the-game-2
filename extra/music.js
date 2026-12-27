@@ -216,6 +216,27 @@
       ]
     },
 
+    // Morituri al Colosseo: marcia di trombe e tamburi
+    morituri: {
+      bpm: 126,
+      leadWave: "sawtooth",
+      bassWave: "triangle",
+      leadVol: 0.02,
+      bassVol: 0.075,
+      lead: [
+        "D4", null, "D4", "D4", "A4", null, null, "G4",
+        "F4", null, "E4", null, "D4", null, null, null,
+        "F4", null, "F4", "G4", "A4", null, "C5", null,
+        "Bb4", null, "A4", "G4", "A4", null, null, null
+      ],
+      bass: [
+        "D2", null, "D2", "D2", "D2", null, "A2", null,
+        "Bb2", null, "Bb2", "Bb2", "A2", null, "A2", null,
+        "D2", null, "D2", "D2", "F2", null, "C2", null,
+        "G2", null, "G2", "G2", "A2", null, "A2", "A2"
+      ]
+    },
+
     party: {
       bpm: 132,
       leadWave: "square",
@@ -306,6 +327,7 @@
 
     if (isVisible("reggaeCanvas")) return null;
     if (isVisible("pokerCanvas")) return "poker";
+    if (isVisible("morituriCanvas")) return document.getElementById("morituriCanvas").dataset.quiet === "1" ? null : "morituri";
     const bossEl = document.getElementById("bossFinalBattle");
     if (bossEl) {
       if (bossEl.dataset.state === "credits") return "party";

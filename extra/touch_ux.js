@@ -35,7 +35,7 @@
   }
 
   function isArcadeDirectTouchActive() {
-    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas") || isVisible("pokerCanvas");
+    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas") || isVisible("pokerCanvas") || isVisible("morituriCanvas");
   }
 function isBossDodgeActive() {
     const el = document.getElementById("bossFinalBattle");
@@ -135,6 +135,13 @@ if (
 
     if (isVisible("pokerCanvas")) {
       return { active: ["up", "down", "left", "right", "a", "b"], aLabel: "OK", bLabel: "INDIETRO", focus: ["a"] };
+    }
+
+    // Morituri: ogni sfida dice da sola quali tasti le servono
+    if (isVisible("morituriCanvas")) {
+      const d = document.getElementById("morituriCanvas").dataset;
+      const keys = d.keys ? d.keys.split(",") : [];
+      return { active: keys, aLabel: d.a, bLabel: keys.includes("b") ? "INDIETRO" : "...", focus: keys.includes("b") ? ["a"] : keys };
     }
 
     // Menu di pausa aperto
