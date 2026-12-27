@@ -1617,7 +1617,7 @@
       const x = 240 + (i - (ids.length - 1) / 2) * step;
       const s = A.stride(clock + i * 0.13, 6);
       A.shadow(c, x, 152, 13);
-      A.drawHero(c, id, x, 152, 1.7, id === me ? { ...s } : { dir: "down" });
+      A.drawHero(c, id, x, 152, 1.7, { dir: "down", ...s });
       A.text(c, nameOf(id).toUpperCase(), x, 168, 10, "#fdfcf8", "center", 58);
       A.text(c, id === me ? "TU" : "COMPUTER", x, 178, 8, id === me ? "#06d6a0" : "#b9a9b4", "center", 58);
     });
