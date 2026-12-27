@@ -74,8 +74,7 @@
       arms: [
         { cx: -2.4, cy: 11, len: 3.6, om: 2.5, ph: 0, double: false, kind: "getto" },
         { cx: 2.4, cy: 18, len: 3.8, om: -2.7, ph: 2, double: false, kind: "getto" },
-        { cx: 0, cy: 25, len: 4.6, om: 1.9, ph: 1, double: true, kind: "getto" },
-        { cx: 6, cy: 254.5, len: 4.6, om: -2.2, ph: 0.6, double: true, kind: "getto" }
+        { cx: 0, cy: 25, len: 4.6, om: 1.9, ph: 1, double: true, kind: "getto" }
       ],
       // macchine e trattori
       chariots: [
@@ -118,9 +117,10 @@
       // vasi dai balconi
       boulders: [
         { x0: -5, x1: 5, y0: 7, y1: 29, period: 1, offset: 0.4, seed: 5 },
-        { x0: 1, x1: 11, y0: 159, y1: 180, period: 1.3, offset: 0.9, seed: 13 },
-        { x0: 1, x1: 11, y0: 246, y1: 260, period: 1, offset: 0.2, seed: 29 }
+        { x0: 1, x1: 11, y0: 159, y1: 180, period: 1.3, offset: 0.9, seed: 13 }
       ].map((q) => ({ ...q, kind: "vaso" })),
+      // il gran finale sul sagrato: il Bottiglione che stappa
+      fizz: { x: 6, from: 266, to: 248, period: 0.68, speed: 7.5, waveSpeed: 6.5, hop: 0.62, high: 2.3, every: 3, twin: true, bottle: 268.5 },
       doors: shuffleDoors([doorRow(168.5, 1, 1), doorRow(176, 1, 2)]),
       walls: [
         { y0: -4, y1: 29, x0: -4.75, x1: 4.75 },

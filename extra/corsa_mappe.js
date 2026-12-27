@@ -117,10 +117,48 @@
     return { look: true, warn: false, since: (u - turn - 0.13) * e.period };
   }
 
+  // Il Bottiglione di Vallà: stappa un tappo su una delle tre corsie (in difficile anche due) e ogni
+  // tanto spara un'onda di schiuma larga quanto la strada. Tutto dipende solo dal tempo di gara.
+  const FIZZ_LANES = [-3.1, 0, 3.1];
+  function fizzShot(f, k) {
+    if (k % f.every === f.every - 1) return { k, at: k * f.period, wave: true };
+    const a = Math.floor(hash(k + 11) * 3);
+    const lanes = [a];
+    if (f.twin && hash(k * 5 + 3) < 0.35) lanes.push((a + 1 + Math.floor(hash(k + 17) * 2)) % 3);
+    return { k, at: k * f.period, wave: false, lanes };
+  }
+
+  // Dov'è il colpo al tempo t (null se non è partito o è già finito). I tappi rimbalzano:
+  // quando sono in alto ci si passa sotto
+  function fizzAt(f, shot, t) {
+    const age = t - shot.at;
+    const y = f.from - age * (shot.wave ? f.waveSpeed : f.speed);
+    if (age < 0 || y < f.to) return null;
+    return { y, age, z: shot.wave ? 0 : 0.5 + Math.abs(Math.cos((age * Math.PI) / f.hop)) * f.high };
+  }
+
+  // I colpi in volo adesso
+  function fizzShots(f, t) {
+    const out = [];
+    const life = (f.from - f.to) / Math.min(f.speed, f.waveSpeed);
+    for (let k = Math.max(1, Math.ceil((t - life) / f.period)); k * f.period <= t; k++) {
+      const shot = fizzShot(f, k);
+      const pos = fizzAt(f, shot, t);
+      if (pos) out.push({ ...shot, ...pos });
+    }
+    return out;
+  }
+
+  // Il prossimo colpo e quanto manca: serve per avvisare prima
+  function fizzNext(f, t) {
+    const k = Math.max(1, Math.floor(t / f.period) + 1);
+    return { ...fizzShot(f, k), left: k * f.period - t };
+  }
+
   function build(def) {
     const map = {
       rafts: [], tiles: [], arms: [], lions: [], hammers: [], logs: [], lifts: [], chariots: [], jumpers: [],
-      rams: [], spikes: [], boulders: [], doors: [], walls: [], arrows: [], water: [], emperor: null, forks: [], ...def
+      rams: [], spikes: [], boulders: [], doors: [], walls: [], arrows: [], water: [], emperor: null, fizz: null, forks: [], ...def
     };
 
     // ---- la strada ideale: serve per sapere chi è avanti ----
@@ -266,6 +304,22 @@
         const q = map.spikes[i];
         if (z > 0.55 || x < q.x0 - 0.1 || x > q.x1 + 0.1 || y < q.y0 - 0.1 || y > q.y1 + 0.1) continue;
         if (spikeState(q, t).up) return { vx: -r.vx * 0.4, vy: -r.vy * 0.5 - 2, vz: 7, kind: q.kind || "punte" };
+      }
+      const f = map.fizz;
+      if (f && y > f.to - 1 && y < f.from + 1) {
+        const shots = fizzShots(f, t);
+        for (let i = 0; i < shots.length; i++) {
+          const s = shots[i];
+          if (s.wave) {
+            if (Math.abs(y - s.y) < 0.5 && z < 0.6) return { vx: 0, vy: -8, vz: 5, kind: "schiuma" };
+            continue;
+          }
+          if (Math.abs(y - s.y) > 0.65 || z + 1.2 < s.z - 0.5 || z > s.z + 0.5) continue;
+          for (let k = 0; k < s.lanes.length; k++) {
+            const off = x - (f.x + FIZZ_LANES[s.lanes[k]]);
+            if (Math.abs(off) < 1.1) return { vx: clamp(off * 4, -4, 4), vy: -7, vz: 4.5, kind: "tappo" };
+          }
+        }
       }
       for (let i = 0; i < map.boulders.length; i++) {
         const q = map.boulders[i];
@@ -488,6 +542,13 @@
         }
       });
       if (map.emperor) map.emperor.period /= k;
+      if (map.fizz) {
+        const f = map.fizz;
+        f.period *= (1 + less * 0.25) / k;
+        f.speed *= k;
+        f.waveSpeed *= k;
+        f.twin = false;
+      }
       return map;
     };
 
@@ -731,7 +792,7 @@
   root.CORSA_MAPPE = {
     LIST: [{ id: "colosseo", name: "COLOSSEO", make: colosseo }],
     kit, build, frac,
-    tileState, raftX, lionXs, hammerAt, logYs, ramState, spikeState, boulderAt, boulderHit, liftZ, chariotXs, jumperAt, emperorAt
+    tileState, raftX, lionXs, hammerAt, logYs, ramState, spikeState, boulderAt, boulderHit, liftZ, chariotXs, jumperAt, emperorAt, fizzShots, fizzNext, FIZZ_LANES
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.CORSA_MAPPE;
 })(typeof window !== "undefined" ? window : globalThis);

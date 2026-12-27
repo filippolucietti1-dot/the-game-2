@@ -74,8 +74,11 @@
       const face = profile.map(([dx, z]) => P(x + dx * dir, y, z));
       const back = profile.map(([dx, z]) => P(x + dx * dir, y + deep, z));
       poly(back, shade(color, 0.55));
+      const low = Math.min(...profile.map((q) => q[1]));
       for (let i = 0; i < face.length; i++) {
         const j = (i + 1) % face.length;
+        // il fondo non si vede mai dall'alto, e disegnarlo coprirebbe un fianco
+        if (profile[i][1] === low && profile[j][1] === low) continue;
         const flat = Math.abs(profile[i][1] - profile[j][1]) < Math.abs(profile[i][0] - profile[j][0]);
         poly([face[i], face[j], back[j], back[i]], shade(color, flat ? 1.22 : 0.7));
       }
@@ -224,36 +227,130 @@
       c.save();
       c.translate(head[0], head[1]);
       c.rotate(-p.a);
-      c.fillStyle = INK;
+      // il batacchio che spunta sotto, e l'anello a cui è appesa
+      A.ellipse(c, 0, 0.93 * s, 0.24 * s, 0.24 * s, INK);
+      A.ellipse(c, 0, 0.93 * s, 0.17 * s, 0.17 * s, "#8a6420");
+      A.ellipse(c, -0.05 * s, 0.88 * s, 0.05 * s, 0.05 * s, "#e0b860");
+      c.strokeStyle = INK;
+      c.lineWidth = 0.3 * s;
       c.beginPath();
-      c.moveTo(-1.12 * s, 0.75 * s);
-      c.quadraticCurveTo(-0.7 * s, 0.45 * s, -0.62 * s, -0.35 * s);
-      c.quadraticCurveTo(0, -1.2 * s, 0.62 * s, -0.35 * s);
-      c.quadraticCurveTo(0.7 * s, 0.45 * s, 1.12 * s, 0.75 * s);
+      c.arc(0, -0.88 * s, 0.24 * s, 0, TAU);
+      c.stroke();
+      c.strokeStyle = "#c9962f";
+      c.lineWidth = 0.14 * s;
+      c.stroke();
+      // il corpo di bronzo, più chiaro da una parte
+      const shape = () => {
+        c.beginPath();
+        c.moveTo(-1.05 * s, 0.68 * s);
+        c.bezierCurveTo(-0.62 * s, 0.42 * s, -0.66 * s, -0.12 * s, -0.55 * s, -0.42 * s);
+        c.bezierCurveTo(-0.42 * s, -0.98 * s, 0.42 * s, -0.98 * s, 0.55 * s, -0.42 * s);
+        c.bezierCurveTo(0.66 * s, -0.12 * s, 0.62 * s, 0.42 * s, 1.05 * s, 0.68 * s);
+        c.quadraticCurveTo(0, 0.98 * s, -1.05 * s, 0.68 * s);
+        c.closePath();
+      };
+      const metal = c.createLinearGradient(-s, 0, s, 0);
+      metal.addColorStop(0, "#a87618");
+      metal.addColorStop(0.28, "#f3cd68");
+      metal.addColorStop(0.55, "#cf9b31");
+      metal.addColorStop(1, "#7d540c");
+      shape();
+      c.fillStyle = metal;
       c.fill();
-      c.fillStyle = "#c9962f";
+      // le fasce in rilievo e il bordo
+      c.save();
+      c.clip();
+      [[-0.34, 0.07], [-0.21, 0.04], [0.36, 0.05]].forEach(([y, w]) => {
+        c.strokeStyle = "rgba(90, 56, 4, 0.75)";
+        c.lineWidth = w * s;
+        c.beginPath();
+        c.moveTo(-1.1 * s, y * s);
+        c.quadraticCurveTo(0, (y + 0.17) * s, 1.1 * s, y * s);
+        c.stroke();
+        c.strokeStyle = "rgba(255, 232, 160, 0.7)";
+        c.lineWidth = Math.max(1, 0.025 * s);
+        c.beginPath();
+        c.moveTo(-1.1 * s, (y - w / 2 - 0.02) * s);
+        c.quadraticCurveTo(0, (y + 0.15 - w / 2) * s, 1.1 * s, (y - w / 2 - 0.02) * s);
+        c.stroke();
+      });
+      c.strokeStyle = "#8a5c0e";
+      c.lineWidth = 0.22 * s;
       c.beginPath();
-      c.moveTo(-0.98 * s, 0.66 * s);
-      c.quadraticCurveTo(-0.6 * s, 0.4 * s, -0.53 * s, -0.33 * s);
-      c.quadraticCurveTo(0, -1.03 * s, 0.53 * s, -0.33 * s);
-      c.quadraticCurveTo(0.6 * s, 0.4 * s, 0.98 * s, 0.66 * s);
-      c.fill();
-      c.fillStyle = "#f4d58d";
-      c.fillRect(-0.36 * s, -0.45 * s, 0.14 * s, 0.9 * s);
-      A.ellipse(c, 0, 0.85 * s, 0.2 * s, 0.2 * s, "#6e4a06");
+      c.moveTo(-1.1 * s, 0.68 * s);
+      c.quadraticCurveTo(0, 0.98 * s, 1.1 * s, 0.68 * s);
+      c.stroke();
       c.restore();
+      shape();
+      c.strokeStyle = INK;
+      c.lineWidth = Math.max(1, 0.09 * s);
+      c.stroke();
+      c.strokeStyle = "rgba(255, 244, 200, 0.85)";
+      c.lineWidth = Math.max(1, 0.1 * s);
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(-0.3 * s, -0.56 * s);
+      c.quadraticCurveTo(-0.43 * s, -0.1 * s, -0.47 * s, 0.16 * s);
+      c.stroke();
+      c.lineCap = "butt";
+      c.restore();
+    }
+
+    // Pallone da basket: una sfera vera, con le cuciture che girano mentre rotola
+    function basketball(p, R, spin) {
+      const [px, py] = p;
+      const r = R * p[2];
+      const lit = c.createRadialGradient(px - r * 0.35, py - r * 0.4, r * 0.08, px - r * 0.1, py - r * 0.1, r * 1.15);
+      lit.addColorStop(0, "#ffc06a");
+      lit.addColorStop(0.45, "#ee7b1d");
+      lit.addColorStop(1, "#8f350a");
+      c.fillStyle = lit;
+      c.beginPath();
+      c.arc(px, py, r, 0, TAU);
+      c.fill();
+      const cos = Math.cos(spin);
+      const sin = Math.sin(spin);
+      c.strokeStyle = "#2a1206";
+      c.lineWidth = Math.max(0.8, r * 0.085);
+      // ogni cucitura è un giro di punti sulla sfera: si disegna solo la parte verso di noi
+      const seam = (point) => {
+        c.beginPath();
+        let pen = false;
+        for (let i = 0; i <= 36; i++) {
+          const [x, y, z] = point((i / 36) * TAU);
+          if (y * cos - z * sin > 0.04) {
+            pen = false;
+            continue;
+          }
+          const X = px + x * r;
+          const Y = py - (y * sin + z * cos) * r;
+          if (pen) c.lineTo(X, Y);
+          else c.moveTo(X, Y);
+          pen = true;
+        }
+        c.stroke();
+      };
+      seam((a) => [0, Math.cos(a), Math.sin(a)]);
+      seam((a) => [Math.cos(a), Math.sin(a), 0]);
+      [-1, 1].forEach((side) => seam((a) => {
+        const x = side * (0.56 + 0.24 * Math.cos(2 * a));
+        const k = Math.sqrt(1 - x * x);
+        return [x, Math.cos(a) * k, Math.sin(a) * k];
+      }));
+      c.strokeStyle = INK;
+      c.lineWidth = Math.max(1, r * 0.1);
+      c.beginPath();
+      c.arc(px, py, r, 0, TAU);
+      c.stroke();
+      A.ellipse(c, px - r * 0.38, py - r * 0.46, r * 0.2, r * 0.13, "rgba(255, 244, 220, 0.75)");
     }
 
     function balls(lane, y) {
       const z = K.map().height(lane.x, y);
-      const hop = Math.abs(Math.sin(y * 1.3)) * 0.12;
-      [-0.5, 0.5].forEach((dx) => {
-        const p = P(lane.x + dx, y, z + 0.48 + hop);
-        oval(p, 0.52, 0.52, INK);
-        oval(p, 0.46, 0.46, "#f77f00");
-        const g = y * 2.4 + dx;
-        line([p[0] - 0.44 * p[2], p[1] + Math.sin(g) * 0.2 * p[2]], [p[0] + 0.44 * p[2], p[1] + Math.sin(g) * 0.2 * p[2]], "#3b1f0b", 1);
-        line([p[0] + Math.cos(g) * 0.2 * p[2], p[1] - 0.44 * p[2]], [p[0] + Math.cos(g) * 0.2 * p[2], p[1] + 0.44 * p[2]], "#3b1f0b", 1);
+      [-0.52, 0.52].forEach((dx, i) => {
+        const hop = Math.abs(Math.sin(y * 1.3 + i * 1.4)) * 0.16;
+        ground(lane.x + dx, y, 0.5 - hop * 0.6, "rgba(40, 14, 4, 0.35)");
+        basketball(P(lane.x + dx, y, z + 0.5 + hop), 0.5, -y * 1.7 + i * 2.1);
       });
     }
 
@@ -306,17 +403,35 @@
 
     function house(x, y, i) {
       const wall = ["#e9c46a", "#f1dcc0", "#e8a37a", "#cfe0c3"][i % 4];
-      solid(x, y, 1, [[-1.6, -4], [-1.6, 1.3], [1.6, 1.3], [1.6, -4]], 2, wall);
-      solid(x, y - 0.1, 1, [[-1.9, 1.3], [0, 2.75], [1.9, 1.3]], 2.2, "#b5563a");
-      line(P(x - 0.9, y, 1.95), P(x + 0.9, y, 1.95), "rgba(0, 0, 0, 0.2)", 1);
+      const deep = 2.4;
+      // il fianco che si vede è quello dalla parte della telecamera
+      const cam = K.cam().x;
+      const side = cam > x + 1.6 ? 1 : cam < x - 1.6 ? -1 : 0;
+      const face = (points, fill) => {
+        poly(points, fill);
+        points.forEach((p, k) => line(p, points[(k + 1) % points.length], INK, 1));
+      };
+      // una finestra su un muro: "at" dice dov'è il punto (largo u, alto v) su quel muro
+      const pane = (at, lit) => {
+        face([at(0, 0), at(0, 0.95), at(0.8, 0.95), at(0.8, 0)], "#2a2233");
+        poly([at(0.09, 0.08), at(0.09, 0.87), at(0.71, 0.87), at(0.71, 0.08)], lit ? "#ffd166" : "#5b84a6");
+        line(at(0.4, 0.02), at(0.4, 0.93), "#fdf3d3", 1);
+        line(at(-0.07, -0.05), at(0.87, -0.05), "#2f6b3a", Math.max(1.5, 0.14 * P(x, y, 0)[2]));
+      };
+      const roof = (dir) => face([P(x, y - 0.1, 2.75), P(x, y + deep, 2.75), P(x + dir * 1.9, y + deep, 1.3), P(x + dir * 1.9, y - 0.1, 1.3)], dir === side ? "#cf5f43" : "#a44f36");
+      face([P(x - 1.6, y + deep, -4), P(x - 1.6, y + deep, 1.3), P(x + 1.6, y + deep, 1.3), P(x + 1.6, y + deep, -4)], shade(wall, 0.55));
+      roof(side ? -side : -1);
+      if (side) {
+        const sx = x + side * 1.6;
+        face([P(sx, y, -4), P(sx, y, 1.3), P(sx, y + deep, 1.3), P(sx, y + deep, -4)], shade(wall, 0.76));
+        [-0.2, -2.1].forEach((z, k) => pane((u, v) => P(sx, y + 0.8 + u, z + v), (i + k) % 3 === 1));
+      }
+      roof(side || 1);
+      face([P(x - 1.6, y, -4), P(x - 1.6, y, 1.3), P(x + 1.6, y, 1.3), P(x + 1.6, y, -4)], wall);
+      face([P(x - 1.9, y - 0.1, 1.3), P(x, y - 0.1, 2.75), P(x + 1.9, y - 0.1, 1.3)], "#b5563a");
+      line(P(x - 0.9, y - 0.12, 1.95), P(x + 0.9, y - 0.12, 1.95), "rgba(0, 0, 0, 0.2)", 1);
       solid(x + 0.7, y + 0.6, 1, [[0, 1.9], [0, 3], [0.45, 3], [0.45, 1.9]], 0.4, "#8f3b1f");
-      [[-1.15, -0.2], [0.35, -0.2], [-1.15, -2.1], [0.35, -2.1]].forEach(([dx, z], k) => {
-        const lit = (i + k) % 3 === 0;
-        poly([P(x + dx, y - 0.02, z), P(x + dx, y - 0.02, z + 0.95), P(x + dx + 0.8, y - 0.02, z + 0.95), P(x + dx + 0.8, y - 0.02, z)], INK);
-        poly([P(x + dx + 0.08, y - 0.03, z + 0.08), P(x + dx + 0.08, y - 0.03, z + 0.87), P(x + dx + 0.72, y - 0.03, z + 0.87), P(x + dx + 0.72, y - 0.03, z + 0.08)], lit ? "#ffd166" : "#5b84a6");
-        line(P(x + dx + 0.4, y - 0.04, z), P(x + dx + 0.4, y - 0.04, z + 0.95), "#fdf3d3", 1);
-        line(P(x + dx - 0.06, y - 0.04, z - 0.04), P(x + dx + 0.86, y - 0.04, z - 0.04), "#2f6b3a", Math.max(1.5, 0.14 * P(x, y, 0)[2]));
-      });
+      [[-1.15, -0.2], [0.35, -0.2], [-1.15, -2.1], [0.35, -2.1]].forEach(([dx, z], k) => pane((u, v) => P(x + dx + u, y - 0.02, z + v), (i + k) % 3 === 0));
     }
 
     function lamp(x, y) {
@@ -350,7 +465,201 @@
       });
     }
 
+    // ---- il gran finale: il Bottiglione sul sagrato ----
+    function cork(x, y, z, turn) {
+      const p = P(x, y, z);
+      const u = p[2];
+      c.save();
+      c.translate(p[0], p[1]);
+      c.rotate(turn);
+      const shape = () => {
+        c.beginPath();
+        c.moveTo(-0.55 * u, 0.62 * u);
+        c.lineTo(-0.5 * u, -0.05 * u);
+        c.bezierCurveTo(-1.02 * u, -0.1 * u, -0.86 * u, -0.72 * u, 0, -0.72 * u);
+        c.bezierCurveTo(0.86 * u, -0.72 * u, 1.02 * u, -0.1 * u, 0.5 * u, -0.05 * u);
+        c.lineTo(0.55 * u, 0.62 * u);
+        c.quadraticCurveTo(0, 0.82 * u, -0.55 * u, 0.62 * u);
+        c.closePath();
+      };
+      const lit = c.createLinearGradient(-0.9 * u, 0, 0.9 * u, 0);
+      lit.addColorStop(0, "#c08a4c");
+      lit.addColorStop(0.35, "#f0cc8e");
+      lit.addColorStop(1, "#94602c");
+      shape();
+      c.fillStyle = lit;
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = Math.max(1, 0.1 * u);
+      c.stroke();
+      // i buchetti del sughero e il filo d'oro
+      [[-0.28, 0.2], [0.18, 0.42], [0.3, 0.08], [-0.45, -0.38], [0.42, -0.34], [-0.1, 0.52]].forEach(([dx, dy]) => A.ellipse(c, dx * u, dy * u, 0.07 * u, 0.05 * u, "#8a5a2a"));
+      c.strokeStyle = GOLD;
+      c.lineWidth = Math.max(1, 0.08 * u);
+      c.beginPath();
+      c.moveTo(-0.66 * u, -0.42 * u);
+      c.quadraticCurveTo(0, -0.22 * u, 0.66 * u, -0.42 * u);
+      c.moveTo(-0.22 * u, -0.7 * u);
+      c.lineTo(-0.3 * u, -0.04 * u);
+      c.moveTo(0.22 * u, -0.7 * u);
+      c.lineTo(0.3 * u, -0.04 * u);
+      c.stroke();
+      c.restore();
+    }
+
+    // Onda di schiuma: bolle una vicino all'altra, alte quanto la botta
+    function foam(x0, x1, y, seed) {
+      const t = K.clock();
+      // il velo di vino sotto le bolle
+      if (y - 0.6 > K.near()) poly([P(x0, y - 0.55, 0.02), P(x0, y + 0.6, 0.02), P(x1, y + 0.6, 0.02), P(x1, y - 0.55, 0.02)], "rgba(247, 222, 130, 0.7)");
+      // bolle di tutte le misure, fitte: prima quelle dietro e più alte
+      [[0.35, 0.44, 0.36, "#f3dc9a"], [0.05, 0.26, 0.3, "#fbeebc"], [-0.3, 0.1, 0.22, "#fffaea"]].forEach(([dy, z, size, color], row) => {
+        for (let x = x0 + 0.2 + row * 0.13, i = 0; x < x1 - 0.1; x += size * 1.25, i++) {
+          const n = (i * 13 + row * 7 + seed * 3) % 7;
+          const big = size * (0.7 + n * 0.11);
+          const p = P(x, y + dy, z + Math.sin(t * 11 + i * 2.1 + row) * 0.07 + (n % 3) * 0.04);
+          oval(p, big + 0.035, big * 0.85 + 0.035, "rgba(160, 118, 30, 0.55)");
+          oval(p, big, big * 0.85, color);
+          if (n > 2) oval(P(x - big * 0.3, y + dy, z + big * 0.35), big * 0.26, big * 0.22, "#ffffff");
+        }
+      });
+      // goccioline che schizzano
+      for (let i = 0; i < 9; i++) {
+        const k = (t * 2.3 + i * 0.37 + seed * 0.2) % 1;
+        oval(P(x0 + 0.6 + i * ((x1 - x0 - 1.2) / 8), y, 0.55 + Math.sin(k * Math.PI) * 0.45), 0.09, 0.09, `rgba(255, 250, 225, ${1 - k})`);
+      }
+    }
+
+    const STAND = 2.6;      // quanto è alto il palco della bottiglia
+
+    // La bottiglia gigante: si inclina verso la corsia che sta per colpire e trema prima di stappare
+    function bottle(f, aim, shake) {
+      const base = P(f.x, f.bottle, STAND);
+      const u = base[2];
+      ground(f.x, f.bottle, 2.6, "rgba(30, 15, 10, 0.4)");
+      // il palco di assi che la tiene alta sopra lo striscione d'arrivo
+      const at = (dx, z) => P(f.x + dx, f.bottle, z);
+      [-2, 0, 2].forEach((dx) => line(at(dx, 0), at(dx, STAND), "#5a371a", 0.45 * u));
+      line(at(-2, 0.2), at(0, STAND - 0.3), "#6b431f", 0.22 * u);
+      line(at(0, STAND - 0.3), at(2, 0.2), "#6b431f", 0.22 * u);
+      line(at(-2.4, STAND - 0.15), at(2.4, STAND - 0.15), INK, 0.62 * u);
+      line(at(-2.35, STAND - 0.15), at(2.35, STAND - 0.15), "#a9713c", 0.46 * u);
+      c.save();
+      c.translate(base[0] + Math.sin(K.clock() * 60) * shake * 0.12 * u, base[1]);
+      c.rotate(aim);
+      const body = () => {
+        c.beginPath();
+        c.moveTo(-1.7 * u, 0);
+        c.lineTo(-1.7 * u, -3.6 * u);
+        c.bezierCurveTo(-1.7 * u, -4.7 * u, -0.58 * u, -4.7 * u, -0.56 * u, -5.7 * u);
+        c.lineTo(-0.56 * u, -6.7 * u);
+        c.lineTo(0.56 * u, -6.7 * u);
+        c.lineTo(0.56 * u, -5.7 * u);
+        c.bezierCurveTo(0.58 * u, -4.7 * u, 1.7 * u, -4.7 * u, 1.7 * u, -3.6 * u);
+        c.lineTo(1.7 * u, 0);
+        c.quadraticCurveTo(0, 0.45 * u, -1.7 * u, 0);
+        c.closePath();
+      };
+      const glass = c.createLinearGradient(-1.7 * u, 0, 1.7 * u, 0);
+      glass.addColorStop(0, "#1d4a2a");
+      glass.addColorStop(0.3, "#4f9a58");
+      glass.addColorStop(0.55, "#2f6b3a");
+      glass.addColorStop(1, "#14321d");
+      body();
+      c.fillStyle = glass;
+      c.fill();
+      c.strokeStyle = INK;
+      c.lineWidth = Math.max(1, 0.14 * u);
+      c.stroke();
+      // stagnola d'oro sul collo
+      c.fillStyle = GOLD;
+      c.fillRect(-0.56 * u, -6.7 * u, 1.12 * u, 1.05 * u);
+      c.fillStyle = "#c9962f";
+      c.fillRect(0.2 * u, -6.7 * u, 0.36 * u, 1.05 * u);
+      c.fillRect(-0.56 * u, -5.78 * u, 1.12 * u, 0.13 * u);
+      A.ellipse(c, 0, -6.72 * u, 0.62 * u, 0.2 * u, INK);
+      A.ellipse(c, 0, -6.74 * u, 0.5 * u, 0.13 * u, "#3a2410");
+      // l'etichetta
+      c.fillStyle = "#fdf3d3";
+      c.fillRect(-1.62 * u, -3 * u, 3.24 * u, 1.9 * u);
+      c.fillStyle = "#c1121f";
+      c.fillRect(-1.62 * u, -2.92 * u, 3.24 * u, 0.14 * u);
+      c.fillRect(-1.62 * u, -1.32 * u, 3.24 * u, 0.14 * u);
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillStyle = INK;
+      c.font = `bold ${Math.max(5, 0.62 * u)}px monospace`;
+      c.fillText("PROSECCO", 0, -2.38 * u);
+      c.fillStyle = "#c1121f";
+      c.font = `bold ${Math.max(4, 0.46 * u)}px monospace`;
+      c.fillText("DI VALLÀ", 0, -1.7 * u);
+      // riflesso sul vetro
+      c.fillStyle = "rgba(220, 255, 220, 0.4)";
+      c.fillRect(-1.3 * u, -3.55 * u, 0.22 * u, 0.45 * u);
+      c.fillRect(-1.3 * u, -1.0 * u, 0.22 * u, 0.8 * u);
+      // il tappo nel collo, che si gonfia prima del botto
+      if (shake > 0) {
+        const out = shake * 0.35;
+        A.ellipse(c, 0, -(6.95 + out) * u, 0.55 * u, 0.36 * u, INK);
+        A.ellipse(c, 0, -(6.97 + out) * u, 0.45 * u, 0.28 * u, "#e3bc7c");
+      }
+      c.restore();
+    }
+
+    function fizz(f, add) {
+      const m = K.map();
+      if (K.cam().y + 75 < f.to) return;
+      const t = K.t();
+      const lanes = K.M.FIZZ_LANES;
+      const shots = K.M.fizzShots(f, t);
+      const next = K.M.fizzNext(f, t);
+      const warnFor = Math.min(0.7, f.period * 0.75);
+      const warn = next.left < warnFor ? 1 - next.left / warnFor : 0;
+      // avviso per terra: dove arriva il prossimo colpo
+      add(f.from + 3, () => {
+        if (!warn) return;
+        const strip = (x0, x1, color) => {
+          const y0 = Math.max(f.to, K.near());
+          const y1 = m.finish;
+          if (y1 > y0) poly([P(x0, y0, 0.02), P(x0, y1, 0.02), P(x1, y1, 0.02), P(x1, y0, 0.02)], color);
+        };
+        if (next.wave) {
+          strip(f.x - 4.75, f.x + 4.75, `rgba(255, 209, 102, ${blink(9) ? 0.4 : 0.18})`);
+          return;
+        }
+        next.lanes.forEach((i) => strip(f.x + lanes[i] - 1.2, f.x + lanes[i] + 1.2, `rgba(193, 18, 31, ${0.12 + warn * 0.3})`));
+      });
+      // la bottiglia, dietro l'arrivo
+      const target = next.wave ? 0 : lanes[next.lanes[0]];
+      add(f.bottle, () => {
+        if (f.bottle < K.near()) return;
+        bottle(f, next.wave ? 0 : target * 0.045, warn);
+      });
+      shots.forEach((s) => {
+        if (s.y < K.near()) return;
+        if (s.wave) {
+          add(s.y, () => foam(f.x - 4.75, f.x + 4.75, s.y, s.k));
+          return;
+        }
+        s.lanes.forEach((i) => {
+          const x = f.x + lanes[i];
+          add(s.y, () => {
+            ground(x, s.y, 0.9, "rgba(30, 15, 10, 0.35)");
+            cork(x, s.y, s.z, Math.sin(s.age * 7 + i) * 0.55);
+          });
+          // lo spruzzo dal collo appena stappato
+          if (s.age < 0.35) add(f.bottle - 0.3, () => {
+            for (let n = 0; n < 7; n++) {
+              const a = (n - 3) * 0.45;
+              oval(P(f.x + Math.sin(a) * (1 + s.age * 7), f.bottle - 0.3, STAND + 6.6 + Math.cos(a) * (0.6 + s.age * 5)), 0.3, 0.3, `rgba(255, 244, 200, ${0.9 - s.age * 2.4})`);
+            }
+          });
+        });
+      });
+    }
+
     const valla = {
+      fizz,
       fall: ["NEL FOSSO!", "#4cc9f0"],
       haze: "219, 235, 196",
       splash: "#cfeffb",
@@ -399,7 +708,13 @@
         for (let i = -1; i < 11; i++) {
           const x = i * 52 - shift + ((i * 17) % 11);
           const h = 18 + ((i * 13 + 40) % 17);
-          c.fillStyle = ["#e9c46a", "#f1dcc0", "#e8a37a", "#d9d2c5"][(i + 8) % 4];
+          const wall = ["#e9c46a", "#f1dcc0", "#e8a37a", "#d9d2c5"][(i + 8) % 4];
+          // il fianco guarda verso il centro dello schermo
+          const dir = x + 20 < W / 2 ? 1 : -1;
+          const edge = dir > 0 ? x + 40 : x;
+          poly([[edge, HOR - h], [edge + dir * 8, HOR - h - 4], [edge + dir * 8, HOR], [edge, HOR]], shade(wall, 0.72));
+          poly([[x + 20, HOR - h - 13], [x + 20 + dir * 8, HOR - h - 17], [edge + dir * 11, HOR - h - 4], [edge + dir * 3, HOR - h]], "#cf5f43");
+          c.fillStyle = wall;
           c.fillRect(x, HOR - h, 40, h);
           poly([[x - 3, HOR - h], [x + 20, HOR - h - 13], [x + 43, HOR - h]], "#b5563a");
           c.fillStyle = "#3d5a73";

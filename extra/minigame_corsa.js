@@ -198,7 +198,8 @@
     slash: () => { noise(0.18, 3200, 900, 0.2); beep(1500, 0.05, "sawtooth", 0.03); },
     launch: () => noise(0.35, 500, 2600, 0.2),
     snort: () => noise(0.25, 900, 500, 0.22),
-    step: () => { beep(58, 0.16, "triangle", 0.14); noise(0.12, 200, 80, 0.2); }
+    step: () => { beep(58, 0.16, "triangle", 0.14); noise(0.12, 200, 80, 0.2); },
+    pop: () => { beep(230, 0.07, "square", 0.12); noise(0.16, 1500, 500, 0.16); }
   };
   const sfx = (name) => { if (SFX[name]) SFX[name](); else beep(500, 0.05); };
 
@@ -209,7 +210,8 @@
     cane: ["BAU BAU!"], pecora: ["BEEEE!"], auto: ["CRASH!", "boom"], trattore: ["SBAM!", "boom"], getto: ["SPRUZZ!", "splash"],
     campana: ["DONG!", "gong"], pallone: ["BOING!"], vaso: ["CRASH!", "smash"], portone: ["SBAM!"], tombino: ["FLUSH!", "splash"],
     toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
-    dinamite: ["KABOOM!", "boom"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
+    dinamite: ["KABOOM!", "boom"],
+    tappo: ["STAPPATO!", "boom"], schiuma: ["SPLASH!", "splash"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
     chiodata: ["AHI!", "clank"], onda: ["SCOTTA!", "splash"], brace: ["SCOTTA!", "launch"], meteora: ["BOOM!", "boom"],
     forcone: ["AHI!", "slash"], fiamme: ["SCOTTA!", "launch"], lapillo: ["SCOTTA!", "launch"], fiamma: ["SCOTTA!", "launch"]
   };
@@ -1103,6 +1105,7 @@
     // Trave da arena: tronco con fasce di ferro e spuntoni, mazza chiodata in punta
     const from = a.double ? -a.len : 0.3;
     const parts = a.double ? 8 : 5;
+    const midY = (i) => armPoint(a, from + ((a.len - from) * (i + 0.5)) / parts, 0.36).y;
     for (let i = 0; i < parts; i++) {
       const p0 = armPoint(a, from + ((a.len - from) * i) / parts, 0.36);
       const p1 = armPoint(a, from + ((a.len - from) * (i + 1)) / parts, 0.36);
@@ -1123,19 +1126,30 @@
         line(q0, q1, "#7a4a26", 0.39 * k);
         line([q0[0], q0[1] - 0.09 * k], [q1[0], q1[1] - 0.09 * q1[2]], "#b9804a", 0.12 * k);
         c.lineCap = "butt";
-        if (i === parts - 1) return;
-        // fascia di ferro di traverso, con lo spuntone
+      });
+      // La fascia di ferro con lo spuntone sta sulla giuntura e si disegna dopo tutti e due
+      // i pezzi che unisce: se no, girando, il pezzo davanti la copriva a metà
+      const joint = from + ((a.len - from) * (i + 1)) / parts;
+      if (i === parts - 1 || Math.abs(joint) < 0.6) continue;
+      add(Math.min(mid, midY(i + 1)) - 0.01, () => {
+        if (Math.min(p0.y, p1.y) < near()) return;
+        const q0 = P(p0.x, p0.y, p0.z);
+        const q1 = P(p1.x, p1.y, p1.z);
+        const k = q1[2];
         const d = Math.hypot(q1[0] - q0[0], q1[1] - q0[1]) || 1;
         const nx = (-(q1[1] - q0[1]) / d) * 0.25 * k;
         const ny = ((q1[0] - q0[0]) / d) * 0.25 * k;
+        c.lineCap = "round";
         line([q1[0] - nx, q1[1] - ny], [q1[0] + nx, q1[1] + ny], INK, 0.22 * k);
         line([q1[0] - nx * 0.85, q1[1] - ny * 0.85], [q1[0] + nx * 0.85, q1[1] + ny * 0.85], "#6d7686", 0.13 * k);
+        c.lineCap = "butt";
         spike([q1[0] - 0.11 * k, q1[1] - 0.2 * k], [q1[0], q1[1] - 0.58 * k], [q1[0] + 0.11 * k, q1[1] - 0.2 * k]);
       });
     }
     (a.double ? [-a.len, a.len] : [a.len]).forEach((d) => {
       const e = armPoint(a, d, 0.4);
-      add(e.y - 0.02, () => {
+      // la mazza va sempre sopra la punta della trave, anche quando gira verso il fondo
+      add(Math.min(e.y, midY(d < 0 ? 0 : parts - 1)) - 0.02, () => {
         if (e.y < near()) return;
         const q = P(e.x, e.y, e.z);
         const k = q[2];
@@ -1710,6 +1724,7 @@
       [-wide, wide].forEach((dx) => add(y, () => (theme.column || drawColumn)(mid + dx, y, i)));
     }
     if (theme.extra) theme.extra(add);
+    if (map.fizz && theme.fizz) theme.fizz(map.fizz, add);
     map.arrows.forEach((a) => add(a.y, () => drawArrowMark(a)));
     if (theme.lanes !== false && map.chariots.length) add(Math.max(...map.chariots.map((l) => l.y)) + 0.9, drawLanes);
     map.arms.forEach((a) => { if (visible(a.cy - a.len, a.cy + a.len)) addArm(a, add); });
