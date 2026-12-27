@@ -10,6 +10,8 @@
   const DIVE = 9.6;
   const FALL_OUT = -3.2;  // sotto questa quota sei finito di sotto
   const STEP = 1 / 60;
+  // Lo "scudo" serve solo a non essere ripresi appena ci si rialza: non deve far attraversare gli ostacoli
+  const UP_AGAIN = 0.25;
 
   function newRunner(id, x, y, extra = {}) {
     return {
@@ -33,6 +35,7 @@
     r.state = "run";
     r.air = true;
     r.immune = 1.2;
+    r.spawn = { x: r.x, y: r.y };   // lo scudo di ripartenza vale finché si resta lì
     r.coy = 0;
     r.ox = null;
     r.oy = null;
@@ -84,7 +87,8 @@
     const some = 0.4 + 0.6 * soft;
     r.state = "hit";
     r.timer = 0.85 * some;
-    r.immune = 1.4 + (1 - soft) * 1.2;
+    r.immune = r.timer + UP_AGAIN;
+    r.spawn = null;
     r.vx = hit.vx * soft;
     r.vy = hit.vy * soft;
     r.vz = hit.vz * some;
@@ -98,6 +102,12 @@
   // emit(nome, corridore, dati) serve a suoni ed effetti: nelle prove del computer manca
   function step(r, inp, t, dt, map, emit) {
     if (r.immune > 0) r.immune -= dt;
+    if (r.dazed > 0) r.dazed -= dt;
+    // Ripartito e già in cammino: lo scudo finisce subito
+    if (r.spawn && Math.hypot(r.x - r.spawn.x, r.y - r.spawn.y) > 0.8) {
+      r.immune = 0;
+      r.spawn = null;
+    }
 
     if (r.state === "out") {
       r.timer -= dt;
@@ -161,7 +171,11 @@
       r.vx *= 1 - drag;
       r.vy *= 1 - drag;
       r.timer -= dt;
-      if (r.timer <= 0 && grounded) r.state = "run";
+      if (r.timer <= 0 && grounded) {
+        r.state = "run";
+        r.immune = UP_AGAIN;
+        r.dazed = UP_AGAIN;       // il tempo di fermarsi, se l'Imperatore guarda ancora
+      }
     }
 
     // Dov'era alla fine del passo prima: una spintarella non deve far passare attraverso i muri
@@ -175,6 +189,11 @@
     if (held !== r.x) {
       r.x = held;
       r.vx = 0;
+    }
+    // chi è preso dalla freccia torna indietro, ma non fino a finire sulle lastre
+    if (r.state === "hit" && r.kind === "freccia" && r.y < map.emperor.y0 - 1.6) {
+      r.y = map.emperor.y0 - 1.6;
+      r.vy = 0;
     }
     map.collide(r, x0, y0, t);
     doors(r, map, x0, y0, emit);
@@ -204,9 +223,10 @@
       return;
     }
 
-    if (r.time === null && r.immune <= 0 && r.z > -0.3) {
-      const hit = map.hazard(r, t);
-      if (hit) knock(r, hit, emit, map.soft);
+    if (r.time === null && r.state !== "hit" && r.z > -0.3) {
+      const hit = (r.immune <= 0 && map.hazard(r, t)) || (!(r.dazed > 0) && map.caught(r, t));
+      // la freccia dell'Imperatore è sempre piena: se no converrebbe farsi colpire e tirare dritto
+      if (hit) knock(r, hit, emit, hit.kind === "freccia" ? 1 : map.soft);
     }
 
     const speed = Math.hypot(r.vx, r.vy);

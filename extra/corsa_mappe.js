@@ -298,12 +298,16 @@
         const p = jumperAt(j, t);
         if (p.up && Math.abs(x - p.x) < 1.2 && z + 1.2 > p.z - 0.4 && z < p.z + 0.6) return { vx: p.side * 8, vy: -3, vz: 4.5, kind: j.kind || "coccodrillo" };
       }
-      // Chi si muove mentre l'Imperatore guarda si prende una freccia
+      return null;
+    };
+
+    // Chi si muove mentre l'Imperatore guarda si prende una freccia. Sta a parte dagli altri
+    // ostacoli: lo scudo dopo una botta qui non protegge
+    map.caught = function (r, t) {
       const e = map.emperor;
-      if (e && y > e.y0 && y < e.y1) {
-        const g = emperorAt(e, t);
-        if (g.look && g.since > (map.grace || 0.18) && (Math.hypot(r.vx, r.vy) > 1.2 || r.z > 0.15)) return { vx: 0, vy: -10, vz: 4.5, kind: "freccia" };
-      }
+      if (!e || r.y <= e.y0 || r.y >= e.y1) return null;
+      const g = emperorAt(e, t);
+      if (g.look && g.since > (map.grace || 0.18) && (Math.hypot(r.vx, r.vy) > 1.2 || r.z > 0.15)) return { vx: 0, vy: -10, vz: 4.5, kind: "freccia" };
       return null;
     };
 
@@ -569,8 +573,8 @@
     floor(10, 14, 75, 77.8);
     floor(8.5, 15.5, 87.4, 90, "stone");
     // 5. La via delle bighe (si torna a sinistra), con due buchi da saltare
-    floor(3.8, 15.5, 90, 96);
-    floor(-2.2, 2, 90, 96);
+    floor(3.5, 15.5, 90, 96);
+    floor(-2.5, 2.3, 90, 96);
     floor(-13, -4, 90, 96);
     // 6. I leoni
     floor(-13, -3, 96, 120);
@@ -599,10 +603,10 @@
     floor(-5, 5, 262, 292);
 
     const rafts = [
-      { y0: 66.4, y1: 69.2, w: 2.9, x: 12, amp: 3, om: 1.55, ph: 0 },
-      { y0: 70.8, y1: 73.6, w: 2.9, x: 12, amp: 3.2, om: 1.75, ph: 2.6 },
-      { y0: 79.2, y1: 82, w: 2.8, x: 12, amp: 3.3, om: 1.8, ph: 4.2 },
-      { y0: 83.6, y1: 86.2, w: 2.8, x: 12, amp: 3, om: 2, ph: 1.1 }
+      { y0: 66.4, y1: 69.2, w: 3.3, x: 12, amp: 2.6, om: 1.45, ph: 0 },
+      { y0: 70.8, y1: 73.6, w: 3.3, x: 12, amp: 2.7, om: 1.6, ph: 2.6 },
+      { y0: 79.2, y1: 82, w: 3.2, x: 12, amp: 2.8, om: 1.65, ph: 4.2 },
+      { y0: 83.6, y1: 86.2, w: 3.2, x: 12, amp: 2.6, om: 1.8, ph: 1.1 }
     ];
 
     const tiles = [];
@@ -613,7 +617,7 @@
         const y0 = 40 + row * (21.5 / 7);
         tiles.push({
           x0: x0 + 0.06, x1: x0 + 7 / 3 - 0.06, y0: y0 + 0.06, y1: y0 + 21.5 / 7 - 0.06,
-          phase: frac(col * 0.37 + row * 0.29), period: 2.7, row, col, trap: true, beast: (col + row * 2) % 3 === 0
+          phase: frac(col * 0.37 + row * 0.29), period: 3.1, fall: 0.77, row, col, trap: true, beast: (col + row * 2) % 4 === 0
         });
       }
     }
@@ -645,9 +649,9 @@
     ];
 
     const chariots = [
-      { y: 91, speed: 9, n: 2, offset: 0, x0: -20, x1: 20 },
-      { y: 93, speed: 11.5, n: 2, offset: 11, x0: -20, x1: 20 },
-      { y: 95, speed: 8, n: 2, offset: 5, x0: -20, x1: 20 }
+      { y: 91, speed: 7.8, n: 2, offset: 0, x0: -20, x1: 20 },
+      { y: 93, speed: 9.6, n: 2, offset: 11, x0: -20, x1: 20 },
+      { y: 95, speed: 7, n: 2, offset: 5, x0: -20, x1: 20 }
     ];
 
     const lions = [
