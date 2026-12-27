@@ -23,9 +23,10 @@
   const AFTER_ME = 10;         // quanto si aspettano gli altri quando sono arrivato
   const AFTER_FIRST = 60;     // e quanto ho io dopo il primo arrivato
   const LEVELS = [
-    { name: "FACILE", skill: [0.1, 0.4], pace: [0.74, 0.8] },
-    { name: "NORMALE", skill: [0.3, 0.7], pace: [0.82, 0.9] },
-    { name: "DIFFICILE", skill: [0.65, 0.95], pace: [0.92, 0.99] }
+    // skill e pace = quanto sono bravi i computer; ease e less = quanto è dura la pista
+    { name: "FACILE", skill: [0.1, 0.4], pace: [0.74, 0.8], ease: 0.6, less: 2 },
+    { name: "NORMALE", skill: [0.3, 0.7], pace: [0.82, 0.9], ease: 0.75, less: 1 },
+    { name: "DIFFICILE", skill: [0.65, 0.95], pace: [0.92, 0.99], ease: 1, less: 0 }
   ];
   const EPITAPHS = [
     "Aveva detto: «tanto è facile».",
@@ -108,8 +109,8 @@
     work();
   }
 
-  // Un record per pista
-  const bestKey = (id) => (id === "colosseo" ? BEST_KEY : `${BEST_KEY}_${id}`);
+  // Un record per pista e per livello (quello senza numero è DIFFICILE, la pista intera)
+  const bestKey = (id) => (id === "colosseo" ? BEST_KEY : `${BEST_KEY}_${id}`) + (LEVELS[level].ease < 1 ? `_l${level}` : "");
   const pickName = () => (M.LIST[pick] ? M.LIST[pick].name : "A CASO");
 
   function readBest(id) {
@@ -224,6 +225,7 @@
     theme = THEMES[map.id] || {};
     const ids = lineup();
     const lv = LEVELS[level];
+    map.ease(lv.ease, lv.less);
     // Posti di partenza mescolati, su due file
     const spots = ids.map((id, i) => ({ x: ((i % 4) - (Math.min(4, ids.length) - 1) / 2) * 1.7 + (i >= 4 ? 0.7 : 0), y: i >= 4 ? -1.4 : 0.3 }));
     spots.sort(() => Math.random() - 0.5);
@@ -1691,7 +1693,8 @@
       "Ombre rosse, muri che tremano, botole: occhio.",
       "Certe porte sono finte, certe sono di pietra.",
       "Al Colosseo, se l'Imperatore guarda, stai fermo.",
-      "Chi arriva ultimo non fa una bella fine."
+      "Chi arriva ultimo non fa una bella fine.",
+      "FACILE, NORMALE, DIFFICILE cambiano anche la pista."
     ].forEach((s, i) => A.text(c, s, 240, 76 + i * 19, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
   }
 

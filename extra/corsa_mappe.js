@@ -410,6 +410,47 @@
       return { x: p.x, y: p.y };
     };
 
+    // Livelli più facili: tutto quello che si muove va più piano (k < 1) e ce n'è un po' meno
+    // (less 1 o 2). Il primo tratto, fino alla prima bandierina, è ancora più tranquillo.
+    // Va chiamata subito dopo make(), prima di correre.
+    map.ease = function (k, less) {
+      if (k >= 1) return map;
+      const warm = map.checkpoints[1].y;
+      const at = (y) => (y < warm ? k * 0.8 : k);
+      map.arms.forEach((a) => {
+        a.om *= at(a.cy);
+        if (less > 1 && a.cy < warm) a.double = false;
+      });
+      map.hammers.forEach((h) => { h.om *= at(h.y); });
+      map.rafts.forEach((r) => { r.om *= at(r.y0); });
+      map.lifts.forEach((l) => { l.om *= at(l.y0); });
+      map.lions.forEach((l) => {
+        l.speed *= at(l.y);
+        if (l.n > (less > 1 ? 1 : 2)) l.n--;
+      });
+      map.chariots.forEach((l) => {
+        l.speed *= at(l.y);
+        if (less > 1 && l.n > 1) l.n--;
+      });
+      map.logs.forEach((l) => {
+        l.speed *= at(l.to);
+        l.gap *= 1 + less * 0.3;
+      });
+      map.jumpers.forEach((j) => { j.period /= at(j.y); });
+      map.rams.forEach((a) => {
+        a.period /= at(a.wall);
+        a.reach *= 1 - less * 0.17;     // sporge meno: in fondo resta un corridoio
+      });
+      map.spikes.forEach((q) => { q.period /= at(q.y0); });
+      map.boulders.forEach((q) => { q.period *= (1 + less * 0.3) / at(q.y0); });
+      map.tiles.forEach((q) => {
+        q.period /= at(q.y0);
+        q.fall = (q.fall || 0.72) + (1 - (q.fall || 0.72)) * (1 - k);   // restano su di più
+      });
+      if (map.emperor) map.emperor.period /= k;
+      return map;
+    };
+
     map.corners = segs.slice(1).filter((g, i) => Math.abs(g.dx - segs[i].dx) > 0.5).map((g) => g.s);
     return map;
   }
