@@ -1554,8 +1554,8 @@
   }
 
   addPlazaText("fontana_nick", tileRect(9, 12, 13, 14), "FONTANA DI NICK", [
-    "Targa: «A Nick, che quando la compagnia sparisce va a riprendersela uno per uno».",
-    "La corona è d'oro, il resto è marmo. Sull'altezza lo scultore è stato generoso."
+    "Targa: «NICK, RE DI VALLÀ. Partì da solo, tornò con tutta la compagnia».",
+    "Sguardo fiero, corona in testa, piedi a mollo. Un vero re."
   ]);
   addPlazaText("fontana_ovest", tileRect(2, 7, 4, 8), "FONTANA", [
     "Sul fondo luccicano un po' di monetine. Meglio lasciarle lì: sono desideri di qualcuno."
@@ -1564,21 +1564,9 @@
     "Acqua freschissima. Un cartellino dice: «Non è spritz, abbiamo controllato»."
   ]);
 
+  // Colonne e cipressi: solo decorazione, bloccano il passaggio ma non hanno testo
   DECOR.forEach((d, idx) => {
-    const isTree = d.kind === "cipresso";
-    EXTRA.upsertEntity("piazzale_arena", {
-      id: `${d.kind}_arena_${idx}`,
-      type: "invisible",
-      x: d.x,
-      y: d.y,
-      interact: isTree ? undefined : (game) => {
-        game.say("COLONNA ROMANA", [
-          d.kind === "rotta"
-            ? "Spezzata a metà. Tempo, intemperie o qualcuno in retromarcia: non si saprà mai."
-            : "Marmo vero, sembra. Se bussi suona un po' di cartongesso."
-        ]);
-      }
-    });
+    EXTRA.upsertEntity("piazzale_arena", { id: `${d.kind}_arena_${idx}`, type: "invisible", x: d.x, y: d.y });
   });
 
   // Legionari di guardia al passaggio: personaggi normali con elmo e lancia sopra
