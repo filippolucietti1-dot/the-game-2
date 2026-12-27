@@ -164,7 +164,9 @@
     sending = true;
     try {
       const body = JSON.stringify({ s: sessionId, ...myPosition(), t: { ".sv": "timestamp" } });
-      await request(playersUrl(room, character), { method: "PUT", body });
+      // Scritta come POST "al posto di PUT": così il browser non manda prima la richiesta
+      // di permesso, che raddoppiava l'attesa a ogni passo
+      await request(`${playersUrl(room, character)}?x-http-method-override=PUT`, { method: "POST", body });
     } catch (err) {
       console.warn("[ONLINE] Posizione non inviata:", err);
     } finally {
@@ -377,9 +379,8 @@
   // ----------------------------------------
   function moveOther(o, dt) {
     if (o.queue.length === 0) return;
-    // Con un solo passo in coda va appena più piano, così non cammina a scatti aspettando
-    // il prossimo; se invece è rimasto indietro accelera e recupera il ritardo
-    const catchUp = o.queue.length < 2 ? 0.92 : 1 + (o.queue.length - 2) * 0.4;
+    // Con un passo in coda va alla sua velocità; appena resta indietro accelera e recupera
+    const catchUp = o.queue.length < 2 ? 1 : 1 + (o.queue.length - 1) * 0.3;
     let left = dt;
     while (left > 0 && o.queue.length > 0) {
       const next = o.queue[0];
