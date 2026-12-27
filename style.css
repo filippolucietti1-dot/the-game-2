@@ -713,6 +713,26 @@ html, body {
   }
 }
 
+/* Al computer, se di lato non c'è posto, MENU e audio stanno in una striscia sotto lo schermo:
+   così non coprono i pulsanti dei minigiochi */
+@media (pointer: fine) and (max-aspect-ratio: 23/10) {
+  #console-shell.big-screen {
+    padding-bottom: 48px;
+  }
+
+  #console-shell.big-screen .screen-bezel {
+    width: min(100%, calc((100vh - 54px) * 480 / 288));
+    height: min(calc(100vh - 54px), calc(100vw * 288 / 480));
+  }
+
+  @supports (width: 1cqw) {
+    #console-shell.big-screen .screen-bezel {
+      width: min(100cqw, calc(100cqh * 480 / 288));
+      height: min(100cqh, calc(100cqw * 288 / 480));
+    }
+  }
+}
+
 @media (pointer: coarse) {
   .expand-btn {
     display: none;
