@@ -175,8 +175,8 @@ const MAPS = {
       { x: 35, y: 7,  toMap: "casa_crose",       toX: 2, toY: 6,  toDir: "up" },
 
       // Uscita OVEST verso il Piazzale dell'Arena (stradina di rocce)
-      { x: 0,  y: 14, toMap: "piazzale_arena",   toX: 27, toY: 9,  toDir: "left" },
-      { x: 0,  y: 15, toMap: "piazzale_arena",   toX: 27, toY: 10, toDir: "left" },
+      { x: 0,  y: 14, toMap: "piazzale_arena",   toX: 21, toY: 10, toDir: "left" },
+      { x: 0,  y: 15, toMap: "piazzale_arena",   toX: 21, toY: 11, toDir: "left" },
 
       // (1) Uscita EST verso Vedelago (Far West)
       {
@@ -1188,38 +1188,34 @@ const MAPS = {
   },
 
   // ----------------------------------------
-  // MAPPA 15: PIAZZALE DELL'ARENA (29 x 21 - Colosseo al centro, grafica in extra/colosseo.js)
+  // MAPPA 15: PIAZZALE DELL'ARENA (23 x 17 - Colosseo contro il muro di fondo, grafica in extra/colosseo.js)
   // ----------------------------------------
   piazzale_arena: {
     id: "piazzale_arena",
     name: "Piazzale dell'Arena",
     layout: [
-      "#############################", // 00
-      "####.....................####", // 01
-      "##.........................##", // 02
-      "#.....................EEEE..#", // 03
-      "#.EEEE................EEEE..#", // 04
-      "#.EEEE................EEEE..#", // 05
-      "#.EEEE....111111111..EEEE...#", // 06  Colosseo (10..18, 6..11)
-      "#..EEEE...111111111.........#", // 07
-      "#.........111111111.........#", // 08
-      "#.........111111111..44444444", // 09  Uscita verso Vallà a EST (x=28)
-      "#.........111111111..44444444", // 10
-      "#........51111P11115.44.....#", // 11  Portone (14,11)
-      "#........55555555555.44.....#", // 12  Lastricato attorno al Colosseo
-      "#........55555555544444.....#", // 13
-      "#........55555555544444.....#", // 14
-      "#..EEEE..55555555555........#", // 15
-      "#..EEEE................EEEE.#", // 16
-      "#..EEEE.............EEEEE...#", // 17
-      "##..EEEEE...........EEEEE..##", // 18
-      "####.....................####", // 19
-      "#############################"  // 20
+      "11111111111111111111111", // 00  Muro romano
+      "11111111111111111111111", // 01
+      "11111111111111111111111", // 02
+      "11111111111111111111111", // 03  Colosseo (7..15, 3..8)
+      "1......111111111......1", // 04
+      "1......111111111......1", // 05
+      "1......111111111......1", // 06
+      "1.111..111111111..111.1", // 07  Fontane piccole (2..4 e 18..20, 7..8)
+      "1.111..1111P11111.111.1", // 08  Portone (11,8), macerie (15..16, 8..9)
+      "1..............11.....1", // 09
+      "1......................", // 10  Uscita verso Vallà a EST (x=22)
+      "1......................", // 11
+      "1........11111........1", // 12  Fontana di Nick (9..13, 12..14)
+      "1........11111........1", // 13
+      "1........11111........1", // 14
+      "1.....................1", // 15
+      "11111111111111111111111"  // 16  Balaustra
     ],
     portals: [
-      { x: 14, y: 11, toMap: "colosseo", toX: 11, toY: 15, toDir: "up" },
-      { x: 28, y: 9,  toMap: "valla",    toX: 1,  toY: 14, toDir: "right" },
-      { x: 28, y: 10, toMap: "valla",    toX: 1,  toY: 15, toDir: "right" }
+      { x: 11, y: 8,  toMap: "colosseo", toX: 11, toY: 15, toDir: "up" },
+      { x: 22, y: 10, toMap: "valla",    toX: 1,  toY: 14, toDir: "right" },
+      { x: 22, y: 11, toMap: "valla",    toX: 1,  toY: 15, toDir: "right" }
     ],
     entities: []
   },
@@ -1250,9 +1246,9 @@ const MAPS = {
       "11111111113331111111111"  // 16  Uscita verso il piazzale
     ],
     portals: [
-      { x: 10, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" },
-      { x: 11, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" },
-      { x: 12, y: 16, toMap: "piazzale_arena", toX: 14, toY: 12, toDir: "down" }
+      { x: 10, y: 16, toMap: "piazzale_arena", toX: 11, toY: 9, toDir: "down" },
+      { x: 11, y: 16, toMap: "piazzale_arena", toX: 11, toY: 9, toDir: "down" },
+      { x: 12, y: 16, toMap: "piazzale_arena", toX: 11, toY: 9, toDir: "down" }
     ],
     entities: []
   }

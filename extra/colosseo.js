@@ -9,8 +9,8 @@
   // ----------------------------------------
   // 1. CONFIGURAZIONE E PALETTE
   // ----------------------------------------
-  // Facciata al centro del piazzale: 9x6 caselle (x=10..18, y=6..11), portone al centro in basso
-  const FACADE = { col: 10, row: 6, cols: 9, rows: 6 };
+  // Facciata contro il muro di fondo: 9x6 caselle (x=7..15, y=3..8), portone al centro in basso
+  const FACADE = { col: 7, row: 3, cols: 9, rows: 6 };
 
   // Ovale di sabbia dentro l'arena (in pixel della mappa colosseo, 23x17 caselle)
   const SAND = { cx: 368, cy: 304, rx: 221, ry: 125 };
@@ -251,16 +251,6 @@
     c.fillRect(cx - R - 1, 24, 2, 149);
     c.fillRect(cx + R - 1, 111, 2, 62);
 
-    // Blocchi caduti ai piedi del lato crollato
-    [[236, 181, 11, 7], [250, 176, 14, 10], [266, 181, 9, 6]].forEach(([bx, by, bw, bh]) => {
-      c.fillStyle = INK;
-      c.fillRect(bx - 1, by - 1, bw + 2, bh + 2);
-      c.fillStyle = STONE[2];
-      c.fillRect(bx, by, bw, bh);
-      c.fillStyle = STONE[0];
-      c.fillRect(bx, by, bw, 2);
-    });
-
     // Crepe ed edera
     c.fillStyle = STONE[4];
     [[93, 62], [94, 64], [93, 67], [95, 69], [193, 107], [194, 109], [193, 112]].forEach(([x, y]) => c.fillRect(x, y, 1, 3));
@@ -270,6 +260,34 @@
       c.fillStyle = i % 2 ? "#6abf59" : "#40914c";
       c.fillRect(x + 1, y, 3, 3);
     });
+
+    // Fuochi accesi dentro le arcate a terra
+    for (let bay = -5; bay <= 5; bay++) {
+      if (Math.abs(bay) < 2) continue;
+      const f = Math.cos((bay * Math.PI) / 13);
+      const w = 9.5 * f;
+      box(c, "rgba(255, 150, 50, 0.38)", cx + Math.sin((bay * Math.PI) / 13) * R - w, 149 + 18 * f, w * 2, 20);
+    }
+    // Quel che resta delle dorature sui cornicioni
+    for (let x = -136; x < 58; x++) {
+      const y = 49 + Math.round(Math.sqrt(1 - (x / R) ** 2) * 18);
+      const col = x > 30 ? GOLD_DARK : GOLD;
+      if (hash2D(x >> 3, 9) % 4) box(c, col, cx + x, y, 1, 2);
+      if (hash2D(x >> 3, 4) % 3) box(c, col, cx + x, y + 38, 1, 2);
+    }
+    // Un fico cresciuto sul crollo e l'edera che scende
+    box(c, "#5c3a21", cx + 92, 30, 5, 44);
+    box(c, "#5c3a21", cx + 97, 44, 12, 3);
+    [[94, 24, 24, 17], [78, 34, 15, 11], [114, 34, 17, 12]].forEach(([dx, y, rx, ry]) => {
+      [["#1b3b24", 0, rx + 1, ry + 1], ["#2d6a3e", 0, rx, ry], ["#40914c", 3, rx * 0.7, ry * 0.65]].forEach(([col, off, ew, eh]) => {
+        c.fillStyle = col;
+        c.beginPath();
+        c.ellipse(cx + dx - off, y - off, ew, eh, 0, 0, Math.PI * 2);
+        c.fill();
+      });
+      for (let i = 0; i < 6; i++) box(c, "#6abf59", cx + dx - rx * 0.6 + i * rx * 0.2, y - 6 + (i % 3) * 4, 4, 3);
+    });
+    [[-136, 44, 5, 90], [62, 78, 6, 60], [-60, 44, 3, 44], [112, 108, 4, 62]].forEach(([dx, y, n, len]) => paintIvy(c, cx + dx, y, n, len));
 
     // Stendardi ai lati dell'insegna
     drawBanner(c, cx - 48, 99, 16, 32);
@@ -320,18 +338,119 @@
     return buf;
   }
 
-  // Lastricato antico: lastroni irregolari consumati, col bordo che si perde nell'erba.
-  // Il buffer copre le caselle x=8..20, y=9..16 del piazzale
-  const PAVING = { col: 8, row: 9, cols: 13, rows: 8 };
-  const SLABS = ["#cfc0a0", "#c2b291", "#d8cbb0", "#b8a785", "#c9b697"];
-  const SLAB_W = 30;
-  const SLAB_H = 23;
+  // ----------------------------------------
+  // 2b. PIAZZALE (23x17 caselle): lastricato, muro romano, fontane, leoni e giardini
+  // ----------------------------------------
+  // Tutto ciò che sta fermo si dipinge una volta sola su due fogli grandi come la mappa:
+  // - "sotto": si copia a caselle, prima dei personaggi
+  // - "sopra": solo le parti alte (statua, colonne, cipressi...), davanti a chi ci passa dietro
+  const PLAZA = { w: 23 * TILE_SIZE, h: 17 * TILE_SIZE, cx: 368 };
+  const GOLD_DARK = "#c99a3a";
+  const GOLD_LIGHT = "#fff0b8";
+  const WATER = { deep: "#1f7a9c", base: "#4cc9f0", foam: "#c8f1fc" };
 
-  function paintPaving() {
-    const W = PAVING.cols * TILE_SIZE;
-    const H = PAVING.rows * TILE_SIZE;
-    const buf = makeBuffer(W, H);
-    const c = buf.getContext("2d");
+  // Vasca grande con Nick in mezzo e due fontane piccole nei prati (centro in pixel)
+  const BIG_FOUNTAIN = { x: 368, y: 430, w: 86, h: 38 };
+  const SMALL_FOUNTAINS = [{ x: 112, y: 253 }, { x: 624, y: 253 }];
+  const STATUE = { x: 337, y: 316 };
+  const PLAZA_BRAZIERS = [{ x: 9, y: 9 }, { x: 13, y: 9 }];
+  const GATE_LIONS = [{ x: 718, y: 316, cut: 288 }, { x: 718, y: 428, cut: 384 }];
+  const DECOR = [
+    { kind: "rotta", x: 4, y: 10 }, { kind: "colonna", x: 2, y: 12 }, { kind: "rotta", x: 4, y: 15 },
+    { kind: "colonna", x: 18, y: 13 }, { kind: "rotta", x: 16, y: 6 }, { kind: "colonna", x: 5, y: 7 },
+    { kind: "cipresso", x: 1, y: 5 }, { kind: "cipresso", x: 3, y: 4 }, { kind: "cipresso", x: 5, y: 4 },
+    { kind: "cipresso", x: 17, y: 4 }, { kind: "cipresso", x: 19, y: 4 }, { kind: "cipresso", x: 21, y: 4 },
+    { kind: "cipresso", x: 1, y: 14 }, { kind: "cipresso", x: 20, y: 14 }
+  ];
+
+  function box(c, color, x, y, w, h) {
+    c.fillStyle = color;
+    c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+  }
+
+  function fillPoly(c, color, points) {
+    c.fillStyle = color;
+    c.beginPath();
+    points.forEach(([x, y]) => c.lineTo(x, y));
+    c.closePath();
+    c.fill();
+  }
+
+  // Vasca a otto lati, schiacciata dalla prospettiva
+  function octagon(x, y, w, h, cut) {
+    const s = h * 0.35;
+    return [[x - w + cut, y - h], [x + w - cut, y - h], [x + w, y - s], [x + w, y + s],
+      [x + w - cut, y + h], [x - w + cut, y + h], [x - w, y + s], [x - w, y - s]];
+  }
+
+  // Edera a ciuffi che pende: n rami lunghi al massimo len
+  function paintIvy(c, x, y, n, len) {
+    for (let i = 0; i < n; i++) {
+      const l = len * (0.4 + (hash2D(x + i * 7, y) % 60) / 100);
+      for (let j = 0; j < l; j += 5) {
+        const ox = (hash2D(i * 13 + x, j + y) % 5) - 2;
+        box(c, "#2d6a3e", x + i * 6 + ox, y + j, 6, 5);
+        box(c, (i + j) % 2 ? "#6abf59" : "#40914c", x + i * 6 + ox + 1, y + j, 3, 3);
+      }
+    }
+  }
+
+  // Fregio a greca alto 9px
+  function paintGreca(c, x, y, w, bg, fg) {
+    box(c, bg, x, y, w, 9);
+    for (let i = 0; i + 12 <= w; i += 12) {
+      [[1, 1, 9, 1], [1, 1, 1, 7], [9, 1, 1, 5], [4, 5, 6, 1], [4, 3, 1, 3], [1, 7, 12, 1]]
+        .forEach(([dx, dy, rw, rh]) => box(c, fg, x + i + dx, y + dy, rw, rh));
+    }
+  }
+
+  function paintVase(c, x, y) {
+    [[INK, -8, -21, 16, 22], [GOLD, -7, -20, 14, 3], [GOLD_DARK, -4, -17, 8, 3], [GOLD, -7, -14, 14, 8],
+      [GOLD_LIGHT, -5, -13, 3, 5], [GOLD_DARK, 4, -14, 3, 8], [GOLD_DARK, -3, -6, 6, 3], [GOLD, -5, -3, 10, 3]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+  }
+
+  // Statuetta dorata di un legionario con la lancia
+  function paintGoldSoldier(c, x, y) {
+    [[INK, -4, -28, 8, 9], [INK, -8, -20, 16, 12], [INK, -6, -10, 12, 11], [INK, 8, -30, 3, 31],
+      [GOLD, -3, -27, 6, 7], [GOLD_LIGHT, -3, -27, 2, 4], [GOLD_DARK, 1, -24, 2, 4], [RED, -3, -28, 6, 2],
+      [GOLD_DARK, -1, -20, 2, 1], [GOLD, -7, -19, 14, 4], [GOLD, -5, -15, 10, 7], [GOLD_DARK, 2, -15, 3, 7],
+      [GOLD_LIGHT, -4, -18, 3, 6], [GOLD, -7, -15, 2, 5], [GOLD_DARK, 5, -15, 2, 5], [GOLD_DARK, -5, -8, 10, 2],
+      [GOLD, -5, -6, 4, 6], [GOLD_DARK, 1, -6, 4, 6], [GOLD, 9, -29, 1, 29]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+  }
+
+  // Leone dorato seduto sul suo basamento
+  function paintLion(c, x, y) {
+    [["rgba(0, 0, 0, 0.24)", -15, -3, 32, 5], [INK, -14, -15, 28, 16], [STONE[1], -13, -14, 26, 13],
+      [STONE[0], -13, -14, 26, 3], [STONE[4], -13, -3, 26, 2], [RED, -8, -9, 16, 4],
+      // zampe e petto
+      [INK, -10, -34, 20, 20], [GOLD_DARK, -9, -33, 18, 18], [GOLD, -7, -28, 5, 13], [GOLD, 2, -28, 5, 13],
+      [GOLD_LIGHT, -7, -17, 5, 2], [GOLD_LIGHT, 2, -17, 5, 2],
+      // criniera
+      [INK, -12, -49, 24, 21], [INK, -9, -52, 18, 26], ["#a87a28", -11, -48, 22, 19], ["#a87a28", -8, -51, 16, 24]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+    for (let i = 0; i < 5; i++) {
+      box(c, GOLD_DARK, x - 10 + i * 5, y - 49 + (i % 2) * 2, 2, 5);
+      box(c, GOLD_DARK, x - 10 + i * 5, y - 34, 2, 4);
+    }
+    // muso
+    [[GOLD, -7, -45, 14, 14], [GOLD_LIGHT, -6, -44, 4, 3], [INK, -5, -41, 3, 3], [INK, 2, -41, 3, 3],
+      [GOLD_LIGHT, -4, -37, 8, 5], [INK, -2, -37, 4, 2], [INK, -1, -35, 2, 3]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+  }
+
+  // Lastroni irregolari consumati, col bordo che si perde nell'erba, e la strada verso Vallà
+  function paintPaving(c) {
+    const X0 = 96;
+    const Y0 = 224;
+    const W = PLAZA.w - X0;
+    const H = 288;
+    const SLAB_W = 30;
+    const SLAB_H = 23;
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const slabs = ["#cfc0a0", "#c2b291", "#d8cbb0", "#b8a785", "#c9b697"].map(rgb);
+    const [joint, shade, light, moss] = ["#85754f", "#a08e6c", "#e6dcc3", "#56a142"].map(rgb);
 
     // Una lastra per ogni cella di una griglia storta: centro spostato a caso, sempre uguale
     const cache = {};
@@ -342,82 +461,321 @@
       const h2 = hash2D(i * 3 + 23, j * 7 + 5);
       const x = (i + 0.18 + (h1 / 100) * 0.64) * SLAB_W;
       const y = (j + 0.18 + (h2 / 100) * 0.64) * SLAB_H;
-      // Bordi ondulati e diversi su ogni lato
-      const left = 34 + Math.sin(y / 21) * 13 + (h2 % 17);
-      const right = 362 + Math.sin(y / 17 + 1) * 12 - (h1 % 15);
-      const bottom = 219 + Math.sin(x / 47 + 1) * 9 + Math.sin(x / 19) * 5 - (h2 % 9);
-      const inside = x > left && x < right && y > 58 && y < bottom;
-      const nearEdge = x < left + 24 || x > right - 24 || y > bottom - 18;
-      const lost = (nearEdge && h1 % 5 === 0) || h2 === 37;
-      cache[key] = { key, x, y, h: h1 + h2, on: inside && !lost };
+      const left = 150 + Math.sin(y / 21) * 16 + (h2 % 17);
+      const right = 588 + Math.sin(y / 17) * 14 - (h1 % 15);
+      const bottom = 492 + Math.sin(x / 47) * 10 - (h2 % 9);
+      const road = x > 500 && y > 318 && y < 388;
+      const inside = road || (x > left && x < right && y > 230 && y < bottom);
+      const nearEdge = !road && (x < left + 26 || x > right - 26 || y > bottom - 20);
+      const lost = (nearEdge && h1 % 4 === 0) || h2 === 37 || h2 === 61;
+      cache[key] = { x, y, h: h1 + h2, on: inside && !lost };
       return cache[key];
     };
 
-    const nearest = (px, py) => {
-      const gi = Math.floor(px / SLAB_W);
-      const gj = Math.floor(py / SLAB_H);
-      let first = null;
-      let d1 = Infinity;
-      let d2 = Infinity;
-      for (let j = gj - 1; j <= gj + 1; j++) {
-        for (let i = gi - 1; i <= gi + 1; i++) {
-          const s = slab(i, j);
-          const d = Math.hypot(px - s.x, (py - s.y) * 1.3);
-          if (d < d1) {
-            d2 = d1;
-            d1 = d;
-            first = s;
-          } else if (d < d2) {
-            d2 = d;
-          }
-        }
-      }
-      return { s: first, gap: d2 - d1 };
-    };
-
     // Ogni pixel si calcola una volta sola, poi si confronta coi vicini
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-      for (let x = 0; x < W; x++) grid.push(nearest(x, y));
-    }
-    const at = (x, y) => grid[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))];
-
+    const owner = new Array(W * H);
+    const gaps = new Float32Array(W * H);
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
-        const { s, gap } = at(x, y);
+        const px = x + X0;
+        const py = y + Y0;
+        const gi = Math.floor(px / SLAB_W);
+        const gj = Math.floor(py / SLAB_H);
+        let first = null;
+        let d1 = Infinity;
+        let d2 = Infinity;
+        for (let j = gj - 1; j <= gj + 1; j++) {
+          for (let i = gi - 1; i <= gi + 1; i++) {
+            const s = slab(i, j);
+            const dx = px - s.x;
+            const dy = (py - s.y) * 1.3;
+            const d = Math.sqrt(dx * dx + dy * dy);
+            if (d < d1) {
+              d2 = d1;
+              d1 = d;
+              first = s;
+            } else if (d < d2) {
+              d2 = d;
+            }
+          }
+        }
+        owner[y * W + x] = first;
+        gaps[y * W + x] = d2 - d1;
+      }
+    }
+    const at = (x, y) => Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x));
+    const buf = makeBuffer(W, H);
+    const b = buf.getContext("2d");
+    const img = b.createImageData(W, H);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const k = y * W + x;
+        const s = owner[k];
         if (!s.on) continue;
         const up = at(x - 1, y - 2);
         const down = at(x + 1, y + 2);
-        if (gap < 2.2) c.fillStyle = "#85754f";
-        else if (down.gap < 2.2 || down.s !== s) c.fillStyle = "#a08e6c";
-        else if (up.gap < 2.2 || up.s !== s) c.fillStyle = "#e6dcc3";
-        else c.fillStyle = SLABS[s.h % SLABS.length];
-        c.fillRect(x, y, 1, 1);
+        let col = slabs[s.h % slabs.length];
+        if (gaps[k] < 4 && hash2D(x >> 2, y >> 2) % 9 === 0) col = moss;
+        else if (gaps[k] < 2.2) col = joint;
+        else if (gaps[down] < 2.2 || owner[down] !== s) col = shade;
+        else if (gaps[up] < 2.2 || owner[up] !== s) col = light;
+        img.data.set(col, k * 4);
+        img.data[k * 4 + 3] = 255;
       }
     }
-
-    // Crepe, scheggiature, muschio e ciuffi d'erba cresciuti tra le lastre
-    for (let i = 0; i < 120; i++) {
+    b.putImageData(img, 0, 0);
+    // Crepe
+    b.fillStyle = "#a08e6c";
+    for (let i = 0; i < 90; i++) {
       const x = (i * 97 + 31) % W;
       const y = (i * 53 + 61) % H;
-      const { s, gap } = at(x, y);
-      if (!s.on) continue;
-      if (gap < 5) {
-        c.fillStyle = "#56a142";
-        c.fillRect(x, y, 3, 2);
-        c.fillStyle = "#488f36";
-        c.fillRect(x + 1, y - 2, 1, 3);
-      } else if (i % 3 === 0) {
-        c.fillStyle = "#a08e6c";
-        c.fillRect(x, y, 4, 1);
-        c.fillRect(x + 3, y + 1, 1, 3);
-        c.fillRect(x + 4, y + 3, 3, 1);
-      } else {
-        c.fillStyle = "#ab9a77";
-        c.fillRect(x, y, 2, 1);
+      if (!owner[at(x, y)].on || gaps[at(x, y)] < 9) continue;
+      b.fillRect(x, y, 4, 1);
+      b.fillRect(x + 3, y + 1, 1, 3);
+      b.fillRect(x + 4, y + 3, 3, 1);
+    }
+    c.drawImage(buf, X0, Y0);
+  }
+
+  // Muro di fondo: greca rossa e oro, colonne, nicchie con statue, qualche crollo
+  function paintBackWall(c) {
+    const W = PLAZA.w;
+    const top = 14;
+    const bottom = 112;
+    box(c, "#3f8a35", 0, 0, W, top - 2);
+    for (let x = 0; x < W; x += 13) box(c, "#2d6a3e", x, 2 + (hash2D(x, 1) % 5), 7, 6);
+    box(c, INK, 0, top - 2, W, bottom - top + 4);
+    box(c, STONE[2], 0, top, W, bottom - top);
+    for (let r = 0, y = top + 20; y < bottom - 10; y += 12, r++) {
+      for (let x = -(r % 2) * 14; x < W; x += 28) {
+        box(c, "#cdbd98", x, y, 28, 1);
+        box(c, "#cdbd98", x, y, 1, 12);
       }
     }
-    return buf;
+    box(c, STONE[0], 0, top, W, 4);
+    paintGreca(c, 0, top + 5, W, RED, GOLD);
+    box(c, GOLD_DARK, 0, top + 15, W, 3);
+    box(c, "#8a6a2a", 0, top + 18, W, 1);
+    box(c, STONE[4], 0, bottom - 10, W, 10);
+    box(c, STONE[0], 0, bottom - 10, W, 2);
+    box(c, "rgba(0, 0, 0, 0.2)", 0, bottom + 2, W, 6);
+
+    const arch = (x, r, color, bot) => {
+      c.fillStyle = color;
+      c.beginPath();
+      c.arc(x, 62, r, Math.PI, 0);
+      c.fill();
+      c.fillRect(x - r, 62, r * 2, bot - 62);
+    };
+    [[46, true], [94, false], [142, true], [594, true], [642, false], [690, true]].forEach(([x, soldier]) => {
+      arch(x, 17, INK, 103);
+      arch(x, 16, GOLD, 102);
+      box(c, GOLD_DARK, x - 16, 62, 32, 40);
+      arch(x, 13, "#4a2230", 102);
+      box(c, "#33151f", x - 13, 62, 5, 40);
+      if (soldier) paintGoldSoldier(c, x, 101);
+      else paintVase(c, x, 101);
+    });
+    [22, 70, 118, 166, 570, 618, 666, 714].forEach((x) => {
+      [[INK, -8, 33, 16, 70], [STONE[1], -7, 34, 14, 68], [STONE[0], -6, 40, 3, 56], [STONE[3], 3, 40, 3, 56],
+        [STONE[3], -1, 40, 1, 56], [INK, -10, 32, 20, 8], [GOLD, -9, 33, 18, 5], [GOLD_LIGHT, -9, 33, 18, 1],
+        [INK, -10, 95, 20, 9], [GOLD, -9, 96, 18, 6], [GOLD_DARK, -9, 100, 18, 2]]
+        .forEach(([color, dx, y, w, h]) => box(c, color, x + dx, y, w, h));
+    });
+
+    // Pezzi crollati: si cancella il muro e sotto resta il prato
+    [[196, 60, 45], [544, 70, 36], [700, 46, 36]].forEach(([x, depth, w]) => {
+      for (let i = 0; i < w; i += 9) {
+        const cut = Math.round(depth * (0.4 + (hash2D(x + i, 5) % 60) / 100));
+        c.clearRect(x + i, 0, 9, top + cut);
+        box(c, INK, x + i, top + cut, 9, 2);
+        box(c, STONE[0], x + i, top + cut + 2, 9, 2);
+      }
+    });
+    [[4, 20, 5, 70], [112, 18, 4, 60], [600, 20, 5, 66], [172, 60, 4, 50]].forEach((i) => paintIvy(c, ...i));
+  }
+
+  function paintPost(c, x, y) {
+    [[INK, -14, -30, 28, 31], [STONE[1], -13, -29, 26, 29], [STONE[0], -13, -29, 26, 9],
+      [GOLD, -13, -20, 26, 2], [STONE[3], 6, -18, 7, 18]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+    paintVase(c, x, y - 23);
+  }
+
+  // Muretti ai lati; a destra si aprono dove passa la strada per Vallà
+  function paintSideWalls(c) {
+    const W = PLAZA.w;
+    [[0, 114, 520, 0], [W - 22, 114, 306, 1], [W - 22, 398, 520, 1]].forEach(([x, y0, y1, flip]) => {
+      box(c, INK, x - 1, y0, 24, y1 - y0);
+      box(c, STONE[2], x, y0, 22, y1 - y0);
+      box(c, STONE[0], x + (flip ? 0 : 16), y0, 6, y1 - y0);
+      box(c, "#cdbd98", x + (flip ? 16 : 0), y0, 6, y1 - y0);
+      box(c, GOLD_DARK, x + 10, y0, 2, y1 - y0);
+      for (let y = y0 + 10; y < y1; y += 22) box(c, "#c1b089", x, y, 22, 1);
+    });
+    [180, 260, 340, 420].forEach((y) => paintPost(c, 12, y));
+    [180, 250, 492].forEach((y) => paintPost(c, W - 12, y));
+    [[2, 200, 3, 46], [4, 350, 3, 60], [W - 18, 200, 3, 40]].forEach((i) => paintIvy(c, ...i));
+  }
+
+  function paintBalustrade(c) {
+    const W = PLAZA.w;
+    box(c, INK, 0, 508, W, 36);
+    box(c, STONE[0], 0, 509, W, 6);
+    box(c, GOLD_DARK, 0, 515, W, 2);
+    box(c, "#5d6b46", 0, 517, W, 18);
+    for (let x = 4; x < W; x += 13) {
+      box(c, INK, x - 1, 517, 8, 18);
+      box(c, STONE[1], x, 517, 6, 18);
+      box(c, STONE[0], x - 1, 523, 8, 6);
+      box(c, STONE[3], x + 4, 517, 2, 18);
+    }
+    box(c, STONE[2], 0, 535, W, 9);
+    box(c, STONE[0], 0, 535, W, 2);
+    for (let x = 16; x < W; x += 88) paintPost(c, x, 540);
+  }
+
+  // Bordo di marmo e acqua ferma: gli zampilli si muovono e si disegnano a parte
+  function paintBasin(c, x, y, w, h, cut) {
+    fillPoly(c, "rgba(0, 0, 0, 0.22)", octagon(x + 2, y + 13, w, h, cut));
+    fillPoly(c, INK, octagon(x, y + 10, w, h, cut));
+    fillPoly(c, INK, octagon(x, y, w, h, cut));
+    fillPoly(c, STONE[3], octagon(x, y + 9, w - 2, h - 2, cut - 1));
+    fillPoly(c, STONE[0], octagon(x, y, w - 2, h - 2, cut - 1));
+    fillPoly(c, GOLD_DARK, octagon(x, y, w - 6, h - 5, cut - 2));
+    fillPoly(c, WATER.deep, octagon(x, y, w - 9, h - 7, cut - 3));
+    fillPoly(c, WATER.base, octagon(x, y + 2, w - 10, h - 9, cut - 3));
+  }
+
+  function paintSmallFountain(c, x, y) {
+    paintBasin(c, x, y, 48, 24, 18);
+    // Colonnina, coppa e pigna dorata
+    [[INK, -7, -26, 14, 32], [STONE[1], -6, -25, 12, 30], [STONE[0], -5, -25, 3, 30], [STONE[4], 3, -25, 3, 30],
+      [INK, -23, -34, 46, 11], [INK, -16, -24, 32, 5], [GOLD, -22, -33, 44, 4], [STONE[1], -21, -29, 42, 5],
+      [STONE[3], -15, -24, 30, 4], [WATER.base, -19, -33, 38, 2],
+      [INK, -5, -50, 10, 18], [GOLD, -4, -49, 8, 16], [GOLD_DARK, 1, -49, 3, 16], [GOLD_LIGHT, -3, -48, 2, 8]]
+      .forEach(([color, dx, dy, w, h]) => box(c, color, x + dx, y + dy, w, h));
+    paintIvy(c, x - 45, y + 3, 3, 22);
+  }
+
+  // Getti della fontana grande: da quattro bocchette dorate verso la statua
+  const BIG_JETS = [[-70, -1], [70, -1], [-56, 21], [56, 21]];
+
+  function paintBigFountain(c) {
+    const { x, y, w, h } = BIG_FOUNTAIN;
+    paintBasin(c, x, y, w, h, 30);
+    box(c, WATER.foam, x - 36, y + 1, 72, 14);
+    box(c, WATER.base, x - 34, y + 3, 68, 10);
+    c.drawImage(statueBuf, STATUE.x, STATUE.y);
+    BIG_JETS.forEach(([dx, dy]) => {
+      box(c, INK, x + dx - 4, y + dy - 9, 8, 11);
+      box(c, GOLD, x + dx - 3, y + dy - 8, 6, 9);
+      box(c, GOLD_LIGHT, x + dx - 3, y + dy - 8, 2, 5);
+    });
+    paintIvy(c, x - 82, y + 9, 3, 22);
+    paintIvy(c, x + 63, y + 12, 3, 18);
+  }
+
+  function paintRubble(c) {
+    [[118, 282, 22, 13], [142, 288, 15, 10], [122, 294, 14, 9], [132, 272, 14, 11], [158, 298, 10, 7]].forEach(([dx, y, w, h]) => {
+      const x = PLAZA.cx + dx;
+      box(c, INK, x - 1, y - 1, w + 2, h + 2);
+      box(c, STONE[2], x, y, w, h);
+      box(c, STONE[0], x, y, w, 3);
+      box(c, STONE[4], x, y + h - 2, w, 2);
+    });
+  }
+
+  let plazaUnder = null;
+  let plazaOver = null;
+
+  function paintPlaza() {
+    statueBuf = paintStatue();
+    plazaUnder = makeBuffer(PLAZA.w, PLAZA.h);
+    plazaOver = makeBuffer(PLAZA.w, PLAZA.h);
+    const under = plazaUnder.getContext("2d");
+    const over = plazaOver.getContext("2d");
+    under.imageSmoothingEnabled = false;
+
+    paintPaving(under);
+    paintBackWall(under);
+    under.drawImage(paintFacade(), FACADE.col * TILE_SIZE, FACADE.row * TILE_SIZE);
+    paintRubble(under);
+    paintSideWalls(under);
+
+    // cut = dove comincia la base solida: quello che sta più in alto passa davanti ai personaggi
+    const objects = DECOR.map((d) => ({
+      cut: d.y * TILE_SIZE,
+      paint: (c) => {
+        if (d.kind === "cipresso") drawCypress(c, d.x * TILE_SIZE, d.y * TILE_SIZE);
+        else drawColumn(c, d.x * TILE_SIZE, d.y * TILE_SIZE, d.kind === "rotta");
+      }
+    }));
+    SMALL_FOUNTAINS.forEach((f) => objects.push({ cut: 224, paint: (c) => paintSmallFountain(c, f.x, f.y) }));
+    GATE_LIONS.forEach((l) => objects.push({ cut: l.cut, paint: (c) => paintLion(c, l.x, l.y) }));
+    objects.push({ cut: 384, paint: paintBigFountain });
+    objects.push({ cut: 512, paint: paintBalustrade });
+    objects.sort((a, b) => a.cut - b.cut).forEach((o) => {
+      o.paint(under);
+      over.save();
+      over.beginPath();
+      over.rect(0, 0, PLAZA.w, o.cut);
+      over.clip();
+      o.paint(over);
+      over.restore();
+    });
+  }
+
+  // Getto d'acqua: gocce che scorrono su un arco da (x0, y0) a (x1, y1)
+  function drawJet(c, x0, y0, x1, y1, height, now, seed) {
+    const drops = 14;
+    const shift = ((now / 900 + seed) % 1) / drops;
+    for (let i = 0; i < drops; i++) {
+      const t = i / drops + shift;
+      const x = x0 + (x1 - x0) * t;
+      const y = y0 + (y1 - y0) * t - Math.sin(t * Math.PI) * height;
+      box(c, i % 3 ? WATER.foam : "#ffffff", x - 1, y, 2, 3);
+    }
+    const ring = 4 + Math.round(((now / 300 + seed) % 1) * 4);
+    box(c, "#ffffff", x1 - ring / 2, y1 + 1, ring, 1);
+  }
+
+  function drawRipples(c, x, y, w, h, count, now) {
+    for (let i = 0; i < count; i++) {
+      const drift = Math.sin(now / 700 + i * 1.9) * 3;
+      box(c, WATER.foam, x - w + ((i * 37) % (w * 2 - 8)) + drift, y - h + ((i * 11) % (h * 2)), 8, 1);
+    }
+  }
+
+  // Acqua, fuochi e corona: si muovono, quindi si disegnano a ogni fotogramma
+  function drawPlazaOver(c, camX, camY, now) {
+    if (!plazaOver) return;
+    c.save();
+    c.translate(-camX, -camY);
+    const { x, y } = BIG_FOUNTAIN;
+    [-54, 54].forEach((dx) => drawRipples(c, x + dx, y + 14, 14, 12, 6, now));
+    BIG_JETS.forEach(([dx, dy], i) => {
+      const s = Math.sign(dx);
+      drawJet(c, x + dx - s * 2, y + dy - 9, x + s * 38, y + dy, 18, now, i * 0.3);
+    });
+    SMALL_FOUNTAINS.forEach((f, idx) => {
+      [-1, 1].forEach((s) => {
+        drawRipples(c, f.x + s * 22, f.y + 4, 10, 9, 4, now + idx * 900);
+        drawJet(c, f.x + s * 2, f.y - 50, f.x + s * 34, f.y + 3, 24, now, idx * 0.4 + s * 0.2);
+        drawJet(c, f.x + s * 21, f.y - 31, f.x + s * 27, f.y + 6, 2, now, idx * 0.6 + s * 0.1);
+      });
+    });
+    c.drawImage(plazaOver, camX, camY, VIEW_W, VIEW_H, camX, camY, VIEW_W, VIEW_H);
+    SMALL_FOUNTAINS.forEach((f, idx) => {
+      const h = 9 + Math.round(Math.sin(now / 160 + idx) * 2);
+      box(c, "#ffffff", f.x - 1, f.y - 50 - h, 2, h);
+    });
+
+    // La corona è quella vera del gioco (la Corona d'Oro del 100%), grande il doppio come la statua
+    c.translate(STATUE.x - 1, STATUE.y + 11);
+    c.scale(2, 2);
+    if (typeof drawNickCrown === "function") drawNickCrown(c, 0, 8, true);
+    c.restore();
   }
 
   // Stradina di rocce: lastroni irregolari con terra e muschio nelle fughe
@@ -945,18 +1303,8 @@
   // ----------------------------------------
   // 5. AGGANCIO AL MOTORE: CASELLE, OGGETTI ANIMATI E INTERAZIONI
   // ----------------------------------------
-  let facadeBuf = null;
-  let pavingBuf = null;
   let arenaBuf = null;
   let crowd = null;
-
-  function drawPaving(col, row, sx, sy) {
-    const pc = col - PAVING.col;
-    const pr = row - PAVING.row;
-    if (pc < 0 || pr < 0 || pc >= PAVING.cols || pr >= PAVING.rows) return;
-    if (!pavingBuf) pavingBuf = paintPaving();
-    ctx.drawImage(pavingBuf, pc * TILE_SIZE, pr * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
-  }
 
   const baseDrawTile = drawTile;
   drawTile = function (ch, col, row, sx, sy, map) {
@@ -976,34 +1324,33 @@
       return;
     }
 
-    const fc = col - FACADE.col;
-    const fr = row - FACADE.row;
-    if (map.id === "piazzale_arena" && fc >= 0 && fc < FACADE.cols && fr >= 0 && fr < FACADE.rows) {
-      if (!facadeBuf) facadeBuf = paintFacade();
+    if (map.id === "piazzale_arena") {
+      if (!plazaUnder) paintPlaza();
       drawBiomeBase(col, row, sx, sy, map);
-      drawPaving(col, row, sx, sy);
-      ctx.drawImage(facadeBuf, fc * TILE_SIZE, fr * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
+      ctx.drawImage(plazaUnder, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);
       return;
     }
 
-    if (ch === "4") {
-      drawRockRoad(col, row, sx, sy, map);
-    } else {
-      baseDrawTile(ch, col, row, sx, sy, map);
-    }
-    if (map.id === "piazzale_arena") {
-      drawPaving(col, row, sx, sy);
-      drawTallParts(col, row, sx, sy);
-    }
+    if (ch === "4") drawRockRoad(col, row, sx, sy, map);
+    else baseDrawTile(ch, col, row, sx, sy, map);
   };
 
+  // Le parti alte del piazzale e tutto quello che si muove vanno sopra ai personaggi
+  if (window.VISUALS && typeof VISUALS.renderWorldEffects === "function") {
+    const baseWorldEffects = VISUALS.renderWorldEffects;
+    VISUALS.renderWorldEffects = function (c, map, camX, camY, entities) {
+      if (map.id === "piazzale_arena") drawPlazaOver(c, camX, camY, Date.now());
+      baseWorldEffects.call(VISUALS, c, map, camX, camY, entities);
+    };
+  }
+
   // Torce ai lati del portone
-  [13, 15].forEach((x, idx) => {
+  [10, 12].forEach((x, idx) => {
     EXTRA.upsertEntity("piazzale_arena", {
       id: `torcia_arena_${idx}`,
       type: "prop",
       x,
-      y: 11,
+      y: 8,
       draw(c, sx, sy, now) {
         const cx = sx + (idx === 0 ? 20 : 12);
         c.fillStyle = INK;
@@ -1019,12 +1366,12 @@
   });
 
   // Bandiere al vento in cima alla facciata
-  [{ x: 11, ox: 12, top: 10 }, { x: 14, ox: 16, top: 14 }].forEach((f, idx) => {
+  [{ x: 8, ox: 12, top: 10 }, { x: 11, ox: 16, top: 14 }].forEach((f, idx) => {
     EXTRA.upsertEntity("piazzale_arena", {
       id: `bandiera_arena_${idx}`,
       type: "prop",
       x: f.x,
-      y: 6,
+      y: 3,
       draw(c, sx, sy, now) {
         const px = sx + f.ox;
         const py = sy + f.top - 18;
@@ -1105,38 +1452,7 @@
     [[12, -16], [13, -6], [11, 4]].forEach(([ox, oy]) => c.fillRect(sx + ox, sy + oy, 3, 5));
   }
 
-  const DECOR = [
-    { kind: "colonna", x: 9, y: 12 }, { kind: "colonna", x: 19, y: 12 },
-    { kind: "rotta", x: 9, y: 16 }, { kind: "colonna", x: 19, y: 16 },
-    { kind: "rotta", x: 24, y: 12 }, { kind: "colonna", x: 24, y: 8 }, { kind: "colonna", x: 20, y: 8 },
-    { kind: "rotta", x: 3, y: 9 }, { kind: "colonna", x: 4, y: 13 },
-    { kind: "cipresso", x: 8, y: 8 }, { kind: "cipresso", x: 2, y: 12 },
-    { kind: "cipresso", x: 20, y: 11 }, { kind: "cipresso", x: 26, y: 8 }, { kind: "cipresso", x: 26, y: 13 },
-    { kind: "cipresso", x: 11, y: 17 }, { kind: "cipresso", x: 14, y: 18 }, { kind: "cipresso", x: 17, y: 17 }
-  ];
-
-  // Gli oggetti alti sporgono sulle caselle sopra la base: quella parte si disegna anche
-  // insieme alle caselle, così non sparisce quando la base è fuori dallo schermo
-  const tallParts = {};
-  function addTallPart(x, y, dx, dy, draw) {
-    const key = `${x + dx},${y + dy}`;
-    if (!tallParts[key]) tallParts[key] = [];
-    tallParts[key].push({ dx, dy, draw });
-  }
-
-  function drawTallParts(col, row, sx, sy) {
-    const parts = tallParts[`${col},${row}`];
-    if (!parts) return;
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(sx, sy, TILE_SIZE, TILE_SIZE);
-    ctx.clip();
-    parts.forEach((p) => p.draw(ctx, sx - p.dx * TILE_SIZE, sy - p.dy * TILE_SIZE));
-    ctx.restore();
-  }
-
   // Statua di Nick: lo sprite vero del gioco, raddoppiato e scolpito nel marmo
-  const STATUE = { x: 6, y: 13 };
   const MARBLE = {
     "#10111a": "#857b69",                       // contorni interni
     "#111111": "#5e574b",                       // occhi
@@ -1213,64 +1529,67 @@
       c.drawImage(shape, 0, 0, TILE_SIZE, 40, nx + ox, ny + oy, TILE_SIZE * 2, 80);
     });
     c.drawImage(small, 0, 0, TILE_SIZE, 40, nx, ny, TILE_SIZE * 2, 80);
-    // Corona d'alloro dorata sopra il ciuffo
-    for (let i = 0; i < 6; i++) {
-      c.fillStyle = "#c99a3a";
-      c.fillRect(14 + i * 6, ny + 20 + (i % 2) * 2, 5, 4);
-      c.fillStyle = GOLD;
-      c.fillRect(14 + i * 6, ny + 20 + (i % 2) * 2, 4, 2);
-    }
     return buf;
   }
 
-  function drawStatue(c, sx, sy) {
-    if (!statueBuf) statueBuf = paintStatue();
-    c.drawImage(statueBuf, sx, sy + TILE_SIZE - statueBuf.height);
+  // Fontane e statua occupano più caselle: ognuna risponde allo stesso modo
+  function addPlazaText(id, tiles, speaker, lines) {
+    tiles.forEach(([x, y], idx) => {
+      EXTRA.upsertEntity("piazzale_arena", {
+        id: `${id}_${idx}`,
+        type: "invisible",
+        x,
+        y,
+        interact: (game) => game.say(speaker, lines)
+      });
+    });
   }
 
-  // Occupa 2 caselle: ognuna ridisegna solo la sua metà, sopra a chi ci passa dietro
-  [0, 1].forEach((half) => {
-    EXTRA.upsertEntity("piazzale_arena", {
-      id: `statua_nick_${half}`,
-      type: "prop",
-      x: STATUE.x + half,
-      y: STATUE.y,
-      draw(c, sx, sy) {
-        c.beginPath();
-        c.rect(sx, sy - TILE_SIZE * 3, TILE_SIZE, TILE_SIZE * 4);
-        c.clip();
-        drawStatue(c, sx - half * TILE_SIZE, sy);
-      },
-      interact: (game) => {
-        game.say("STATUA DI NICK", [
-          "Targa: «A Nick, che quando la compagnia sparisce va a riprendersela uno per uno».",
-          "Il ciuffo è venuto identico. Sull'altezza lo scultore è stato generoso."
-        ]);
-      }
-    });
-    for (let dy = -3; dy < 0; dy++) addTallPart(STATUE.x, STATUE.y, half, dy, drawStatue);
+  function tileRect(x0, y0, x1, y1) {
+    const tiles = [];
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) tiles.push([x, y]);
+    }
+    return tiles;
+  }
+
+  addPlazaText("fontana_nick", tileRect(9, 12, 13, 14), "FONTANA DI NICK", [
+    "Targa: «NICK, RE DI VALLÀ. Partì da solo, tornò con tutta la compagnia».",
+    "Sguardo fiero, corona in testa, piedi a mollo. Un vero re."
+  ]);
+  addPlazaText("fontana_ovest", tileRect(2, 7, 4, 8), "FONTANA", [
+    "Sul fondo luccicano un po' di monetine. Meglio lasciarle lì: sono desideri di qualcuno."
+  ]);
+  addPlazaText("fontana_est", tileRect(18, 7, 20, 8), "FONTANA", [
+    "Acqua freschissima. Un cartellino dice: «Non è spritz, abbiamo controllato»."
+  ]);
+
+  // Colonne e cipressi: solo decorazione, bloccano il passaggio ma non hanno testo
+  DECOR.forEach((d, idx) => {
+    EXTRA.upsertEntity("piazzale_arena", { id: `${d.kind}_arena_${idx}`, type: "invisible", x: d.x, y: d.y });
   });
 
-  DECOR.forEach((d, idx) => {
-    const isTree = d.kind === "cipresso";
-    const drawDecor = (c, sx, sy) => {
-      if (isTree) drawCypress(c, sx, sy);
-      else drawColumn(c, sx, sy, d.kind === "rotta");
-    };
-    addTallPart(d.x, d.y, 0, -1, drawDecor);
-    if (isTree) addTallPart(d.x, d.y, 0, -2, drawDecor);
-    EXTRA.upsertEntity("piazzale_arena", {
-      id: `${d.kind}_arena_${idx}`,
-      type: "prop",
-      x: d.x,
-      y: d.y,
-      draw: drawDecor,
-      interact: isTree ? undefined : (game) => {
-        game.say("COLONNA ROMANA", [
-          d.kind === "rotta"
-            ? "Spezzata a metà. Tempo, intemperie o qualcuno in retromarcia: non si saprà mai."
-            : "Marmo vero, sembra. Se bussi suona un po' di cartongesso."
-        ]);
+  // Legionari di guardia al passaggio: personaggi normali con elmo e lancia sopra
+  [
+    { y: 9, lines: ["Alt! Chi va là? ...Ah, siete voi. Passate pure.", "Sto qui in piedi da duemila anni. La pausa caffè, mai vista."] },
+    { y: 12, lines: ["Benvenuti all'Arena. I leoni d'oro non mordono.", "Quelli dentro, invece, non garantisco."] }
+  ].forEach((guard, idx) => {
+    EXTRA.addNpc("piazzale_arena", {
+      id: `legionario_arena_${idx}`,
+      x: 20,
+      y: guard.y,
+      dir: "down",
+      speaker: "LEGIONARIO",
+      shirtColor: RED,
+      hairColor: GOLD_DARK,
+      hairStyle: "parted",
+      lines: guard.lines
+    });
+    EXTRA.patchEntity("piazzale_arena", `legionario_arena_${idx}`, {
+      draw(c, sx, sy) {
+        [[INK, 7, -3, 18, 9], [GOLD, 8, -2, 16, 7], [GOLD_LIGHT, 9, -2, 5, 2], [INK, 9, -9, 14, 7], ["#ef476f", 10, -8, 12, 5],
+          [INK, 27, -10, 3, 40], ["#8a5a36", 28, -6, 1, 36], ["#dfe6ec", 27, -13, 3, 8]]
+          .forEach(([color, dx, dy, w, h]) => box(c, color, sx + dx, sy + dy, w, h));
       }
     });
   });
@@ -1293,7 +1612,7 @@
     id: "cartello_arena",
     type: "sign",
     x: 16,
-    y: 13,
+    y: 12,
     interact: (game) => {
       game.say("ARENA DI VALLÀ", [
         "Un Colosseo in mezzo ai campi di Vallà. Il Comune giura che i permessi ci sono.",
@@ -1302,9 +1621,12 @@
     }
   });
 
-  // Bracieri sulla sabbia (solo decorazione: niente testo da leggere)
-  [{ x: 9, y: 6 }, { x: 13, y: 6 }, { x: 7, y: 11 }, { x: 15, y: 11 }].forEach((b, idx) => {
-    EXTRA.upsertEntity("colosseo", {
+  // Bracieri sulla sabbia e davanti al portone (solo decorazione: niente testo da leggere)
+  [
+    ...[{ x: 9, y: 6 }, { x: 13, y: 6 }, { x: 7, y: 11 }, { x: 15, y: 11 }].map((b) => ({ ...b, map: "colosseo" })),
+    ...PLAZA_BRAZIERS.map((b) => ({ ...b, map: "piazzale_arena" }))
+  ].forEach((b, idx) => {
+    EXTRA.upsertEntity(b.map, {
       id: `braciere_arena_${idx}`,
       type: "prop",
       x: b.x,
