@@ -5,6 +5,7 @@
 // ==========================================
 (function () {
   const START_STACK = 10000;
+  const STACKS = [5000, 10000, 20000];   // fiches a testa che può scegliere chi apre il tavolo
   const FIRST_SMALL_BLIND = 200;
   const CHIP = 100;            // la fiche più piccola: puntate e piatti sono sempre multipli di 100
 
@@ -152,10 +153,10 @@
   // phase: "bet" (tocca a qualcuno), "between" (giro finito, serve advance),
   //        "over" (mano finita), "done" (partita finita)
   // ----------------------------------------
-  function newGame(ids) {
+  function newGame(ids, stack = START_STACK) {
     return {
       players: ids.map((id) => ({
-        id, stack: START_STACK, bet: 0, total: 0, startStack: START_STACK,
+        id, stack, bet: 0, total: 0, startStack: stack,
         folded: true, allIn: false, out: false, place: 0, acted: false, actedAt: 0, last: ""
       })),
       hand: 0,
@@ -558,7 +559,7 @@
   }
 
   window.POKER = {
-    START_STACK, CHIP, CATEGORY,
+    START_STACK, STACKS, CHIP, CATEGORY,
     newGame, startHand, legal, act, advance, voidHand, getPots, lapHands,
     evaluate, bestFive, handName, equity, botMove,
     alive, inHand

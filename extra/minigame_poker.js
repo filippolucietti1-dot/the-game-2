@@ -83,6 +83,7 @@
   function newHost(old, bots) {
     const h = {
       phase: "lobby",           // "lobby" | "play" | "end"
+      stake: POKER.START_STACK, // fiches a testa, le sceglie il mazziere prima di iniziare
       game: null,
       secret: null,
       bots,
@@ -102,6 +103,7 @@
       h.phase = old.f;
       h.game = old.game;
       h.bots = old.bots;
+      h.stake = old.stake || POKER.START_STACK;
       h.wins = old.wins || {};
       if (h.game) POKER.voidHand(h.game);
     }
@@ -132,6 +134,7 @@
       f: host.phase,
       host: me,
       bots: host.bots,
+      stake: host.stake,
       wins: host.wins,
       seats: humans(),
       cpu: host.game && host.phase !== "lobby" ? host.game.players.map((p) => p.id).filter(isCpu) : lobbyBots()
@@ -176,7 +179,7 @@
       const j = Math.floor(Math.random() * (i + 1));
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
-    host.game = POKER.newGame(ids);
+    host.game = POKER.newGame(ids, host.stake);
     host.phase = "play";
     host.auto = {};
     host.misses = {};
@@ -299,6 +302,12 @@
 
   function changeBots(delta) {
     host.bots = Math.max(0, Math.min(botPool().length, Math.min(host.bots, botPool().length) + delta));
+    publish();
+  }
+
+  function setStake(stake) {
+    if (!host || host.phase !== "lobby") return;
+    host.stake = stake;
     publish();
   }
 
@@ -475,7 +484,7 @@
     const key = `${m.g}|${m.a}`;
     if (net.seats[id].lastMove === key) return;
     net.seats[id].lastMove = key;
-    playerMove(id, m.g, m.a, m.v);
+    playerMove(id, m.g, m.a, m.v > 0 && m.v < 1 ? Math.round(m.v * 1e6) : m.v);
   }
 
   function onStreamData(e) {
@@ -601,7 +610,9 @@
     }
     for (let i = 0; i < 4 && net && view && (view.turnId === turnId || type === "back"); i++) {
       try {
-        await put(`mosse/${me}`, { s: net.session, g: type === "back" ? `back${Date.now()}` : turnId, a: type, v: amount || 0 });
+        // Il database accetta fino a 100.000: oltre (tavolo da 20.000) la cifra va in milioni
+        const v = amount > 100000 ? amount / 1e6 : amount || 0;
+        await put(`mosse/${me}`, { s: net.session, g: type === "back" ? `back${Date.now()}` : turnId, a: type, v });
         return;
       } catch (err) {
         await new Promise((ok) => setTimeout(ok, 700));
@@ -854,7 +865,9 @@
     return [
       btn("less", "- COMPUTER", 24, 238, 110, 36, "blue", view.cpu.length > 0 ? () => changeBots(-1) : null),
       btn("more", "+ COMPUTER", 142, 238, 110, 36, "blue", view.cpu.length < pool ? () => changeBots(1) : null),
-      btn("start", "INIZIA", 268, 238, 188, 36, "green", total >= 2 ? startMatch : null)
+      btn("start", "INIZIA", 268, 238, 188, 36, "green", total >= 2 ? startMatch : null),
+      ...POKER.STACKS.map((v, i) =>
+        btn(`stake${v}`, fmt(v), 136 + i * 92, 71, 84, 24, view.stake === v ? "gold" : "dark", () => setStake(v)))
     ];
   }
 
@@ -1310,7 +1323,10 @@
     if (net) ART.pill(c, `STANZA ${net.code}`, 60, 17, 11, GOLD, "rgba(17, 17, 30, 0.9)", "#c9962f");
     ART.text(c, "TEXAS HOLD'EM", W / 2, 60, 20, GOLD);
     [[0, 108], [1, 128], [2, 352], [3, 372]].forEach(([s, x]) => ART.drawSuit(c, s, x, 54, 14, s === 1 || s === 2 ? "#ef476f" : "#fdfcf8"));
-    ART.text(c, "10.000 fiches a testa • bui da 200/400 che raddoppiano", W / 2, 78, 10, "#cfd3e6");
+    // Chi apre il tavolo ha i tre pulsanti, gli altri leggono cosa ha scelto
+    if (host) ART.text(c, "FICHES", 100, 87, 11, "#cfd3e6");
+    else ART.text(c, `${fmt(view.stake || POKER.START_STACK)} fiches a testa`, W / 2, 86, 12, GOLD);
+    ART.text(c, "bui da 200/400 che raddoppiano", W / 2, 192, 8.5, "#cfd3e6");
     const all = [...view.seats, ...view.cpu];
     for (let i = 0; i < 7; i++) {
       const x = 60 + i * 60;
@@ -1335,7 +1351,7 @@
     let hint = "Scegli quanti avversari vuoi e inizia";
     if (net && host) hint = all.length < 2 ? "Aspetta gli amici, o aggiungi il computer" : "Quando ci siete tutti, premi INIZIA";
     if (!host) hint = `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`;
-    ART.text(c, hint, W / 2, 204, 10.5, "#fdfcf8");
+    ART.text(c, hint, W / 2, 209, 10.5, "#fdfcf8");
   }
 
   function drawEnd(t) {
@@ -1574,8 +1590,8 @@
       return;
     }
     const intro = room
-      ? "Sotto il trono c'è un tavolo verde. Chi è nella stanza può sedersi: da 2 a 7 giocatori, 10.000 fiches a testa."
-      : "Sotto il trono c'è un tavolo verde. Texas Hold'em: 10.000 fiches a testa, vince chi resta l'ultimo.";
+      ? "Sotto il trono c'è un tavolo verde. Chi è nella stanza può sedersi: da 2 a 7 giocatori, con 5.000, 10.000 o 20.000 fiches a testa."
+      : "Sotto il trono c'è un tavolo verde. Texas Hold'em: scegli le fiches, vince chi resta l'ultimo.";
     game.ask("CANCELLO II • POKER", intro, [
       { text: "Mi siedo", action: openPoker },
       {
