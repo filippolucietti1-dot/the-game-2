@@ -852,6 +852,49 @@
     return buf;
   }
 
+  // La sagoma tutta bianca di un disegno: fa il contorno del tuo personaggio
+  const outlines = new WeakMap();
+  function outlineOf(img) {
+    let buf = outlines.get(img);
+    if (buf) return buf;
+    buf = document.createElement("canvas");
+    buf.width = img.width;
+    buf.height = img.height;
+    const g = buf.getContext("2d");
+    g.drawImage(img, 0, 0);
+    g.globalCompositeOperation = "source-in";
+    g.fillStyle = "#fdfcf8";
+    g.fillRect(0, 0, buf.width, buf.height);
+    outlines.set(img, buf);
+    return buf;
+  }
+
+  // Il cartellino "TU": si disegna dopo tutto il resto, così non lo copre nessuno
+  function drawYou() {
+    const r = race.me;
+    if (r.state === "out" || r.y < near() - 1) return;
+    const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
+    const label = phase === "race" ? "TU" : `TU SEI ${nameOf(r.id).toUpperCase()}`;
+    const size = phase === "race" ? 9 : 11;
+    c.save();
+    c.font = `bold ${size}px monospace`;
+    const w = c.measureText(label).width + 10;
+    const x = clamp(top[0], w / 2 + 4, W - w / 2 - 4);
+    const y = clamp(top[1] + Math.sin(clock * 6) * 1.5, 46, H - 20);
+    poly([[x - 7, y - 8], [x + 7, y - 8], [x, y + 2]], INK);
+    c.fillStyle = INK;
+    A.roundRect(c, x - w / 2 - 1.5, y - size - 12.5, w + 3, size + 8, 5);
+    c.fill();
+    c.fillStyle = "#06d6a0";
+    A.roundRect(c, x - w / 2, y - size - 11, w, size + 5, 4);
+    c.fill();
+    poly([[x - 4.5, y - 7], [x + 4.5, y - 7], [x, y - 0.5]], "#06d6a0");
+    c.fillStyle = INK;
+    c.textAlign = "center";
+    c.fillText(label, x, y - 9);
+    c.restore();
+  }
+
   function drawRunner(r) {
     const mine = r === race.me;
     // Chi è quasi addosso alla telecamera coprirebbe lo schermo: sfuma e sparisce
@@ -860,15 +903,24 @@
     const p = P(r.x, r.y, Math.max(-6, r.z));
     const s = p[2];
     const k = (1.75 * s) / 28; // pixel dello schermo per pixel del disegno
+    // Chi ti passa davanti diventa trasparente: il tuo personaggio si vede sempre
+    let veil = 1;
+    const you = race.me;
+    if (!mine && r.y < you.y && r.y > you.y - 4) {
+      const q = P(you.x, you.y, you.z);
+      if (Math.abs(q[0] - p[0]) < 0.55 * (s + q[2])) veil = 0.35;
+    }
     const under = map.support(r.x, r.y, race.t);
     if (under && r.z >= under.z - 0.1) {
       ground(r.x, r.y, 0.42 * (1 - clamp((r.z - under.z) / 4, 0, 0.6)), "rgba(30, 15, 10, 0.35)", under.z);
       if (mine) {
         const q = P(r.x, r.y, under.z);
-        c.strokeStyle = "rgba(255, 209, 102, 0.95)";
-        c.lineWidth = 1.5;
         c.beginPath();
-        c.ellipse(q[0], q[1], 0.6 * s, 0.22 * s, 0, 0, TAU);
+        c.ellipse(q[0], q[1], 0.75 * s, 0.28 * s, 0, 0, TAU);
+        c.fillStyle = "rgba(6, 214, 160, 0.4)";
+        c.fill();
+        c.strokeStyle = "#06d6a0";
+        c.lineWidth = 2.5;
         c.stroke();
       }
     }
@@ -877,8 +929,8 @@
     const img = heroImage(r.id, r.state === "hit" ? "down" : r.face, frame);
     c.save();
     c.imageSmoothingEnabled = false;
-    c.globalAlpha = solid;
-    if (r.immune > 0 && r.state !== "hit" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.45 * solid;
+    c.globalAlpha = solid * veil;
+    if (r.immune > 0 && r.state !== "hit" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.45 * solid * veil;
     c.translate(p[0], p[1]);
     const mid = 14 * k;
     if (r.state === "hit") {
@@ -892,15 +944,17 @@
       else c.scale(1.08, 0.62);
       c.translate(0, mid * 0.5);
     } else if (r.state === "out") c.rotate(r.timer * 5);
+    if (mine) {
+      const white = outlineOf(img);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        c.drawImage(white, -20 * k + dx * 1.3, -36 * k + dy * 1.3, 40 * k, 44 * k);
+      }
+    }
     c.drawImage(img, -20 * k, -36 * k, 40 * k, 44 * k);
     c.restore();
     if ((r.state === "out" && r.z <= -3) || solid < 1) return;
     const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
-    if (mine) {
-      const bob = Math.sin(clock * 6) * 1.5;
-      poly([[top[0] - 5, top[1] - 7 + bob], [top[0] + 5, top[1] - 7 + bob], [top[0], top[1] + bob]], INK);
-      poly([[top[0] - 3.4, top[1] - 6 + bob], [top[0] + 3.4, top[1] - 6 + bob], [top[0], top[1] - 1.6 + bob]], GOLD);
-    } else if (s > 17) {
+    if (!mine && s > 17) {
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
       A.text(c, nameOf(r.id).toUpperCase(), top[0], top[1], 7.5, "#fdf3d3");
     }
@@ -1550,6 +1604,7 @@
     haze.addColorStop(1, "rgba(251, 233, 189, 0)");
     c.fillStyle = haze;
     c.fillRect(-10, HOR - 4, W + 20, 34);
+    drawYou();
     c.restore();
   }
 
