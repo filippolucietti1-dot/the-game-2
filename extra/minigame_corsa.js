@@ -17,10 +17,10 @@
   const M = CORSA_MAPPE;
   const { W, H, GOLD, INK, TAU, clamp, ease, between } = A;
   const IDS = ["nick", "pippo", "crose", "albi", "face", "ema", "cri"];
-  const FLY_T = 4;            // volo della telecamera sulla pista
+  const FLY_T = 6;            // volo della telecamera sulla pista
   const COUNT_T = 3.2;        // 3, 2, 1, VIA!
-  const AFTER_ME = 7;         // quanto si aspettano gli altri quando sono arrivato
-  const AFTER_FIRST = 30;     // e quanto ho io dopo il primo arrivato
+  const AFTER_ME = 10;         // quanto si aspettano gli altri quando sono arrivato
+  const AFTER_FIRST = 60;     // e quanto ho io dopo il primo arrivato
   const LEVELS = [
     { name: "FACILE", skill: [0.1, 0.4], pace: [0.74, 0.8] },
     { name: "NORMALE", skill: [0.3, 0.7], pace: [0.82, 0.9] },
@@ -78,7 +78,7 @@
   let map = null;
   let race = null;        // { runners, minds, me, t, acc, first, mine, order }
   let death = null;       // { id, def, line, theme }
-  const cam = { x: 0, y: -8 };
+  const cam = { x: 0, y: -8, z: CAM_Z };
   let shake = 0;
   let excite = 0;
   let toast = null;       // { text, color, until }
@@ -169,6 +169,8 @@
     hit: () => { beep(160, 0.12, "sawtooth", 0.06); noise(0.14, 900, 250, 0.22); },
     bump: () => beep(140, 0.05, "triangle", 0.08),
     splash: () => noise(0.6, 1500, 400, 0.3),
+    smash: () => { noise(0.25, 1800, 300, 0.3); beep(180, 0.1, "square", 0.05); },
+    gong: () => { beep(131, 0.7, "triangle", 0.1); beep(196, 0.5, "sine", 0.06); },
     checkpoint: () => tune([659, 988], 70, "square", 0.04),
     cheer: () => noise(1.3, 700, 1100, 0.16),
     finish: () => tune([523, 659, 784, 1047], 100),
@@ -219,6 +221,7 @@
     excite = 0.2;
     cam.x = 0;
     cam.y = map.finish - 14;
+    cam.z = CAM_Z;
     setPhase("fly");
   }
 
@@ -244,12 +247,22 @@
       burst(r.x, r.y, -3.2, "drop", 14);
       if (near) sfx("splash");
       if (mine) say("SPLASH!", "#4cc9f0");
+    } else if (name === "smash") {
+      burst(r.x, r.y + 0.6, 1.2, "wood", 12);
+      if (near) sfx("smash");
+    } else if (name === "thud") {
+      burst(r.x, r.y + 0.4, 1.2, "star", 3);
+      if (mine) {
+        sfx("bump");
+        shake = 0.2;
+        say("È DI PIETRA!", "#ef476f", 0.9);
+      }
     } else if (name === "hit") {
       burst(r.x, r.y, r.z + 1, "star", 5);
       if (near) sfx(r.kind === "leone" ? "roar" : "hit");
       if (mine) {
         shake = 0.35;
-        say({ clava: "BOOM!", leone: "ROOAR!", martello: "SBAM!", botte: "CRASH!" }[r.kind] || "AHIA!", "#ef476f", 0.9);
+        say({ clava: "BOOM!", leone: "ROOAR!", martello: "SBAM!", botte: "CRASH!", ariete: "STONK!", biga: "TRAVOLTO!", coccodrillo: "GNAM!", punte: "AHI!", masso: "PATAPAM!", freccia: "ZAC!" }[r.kind] || "AHIA!", "#ef476f", 0.9);
       }
       excite = Math.min(1, excite + 0.25);
     } else if (name === "bump") {
@@ -283,7 +296,7 @@
   function ranking() {
     return race.runners.slice().sort((a, b) => {
       if (a.time !== null || b.time !== null) return (a.time === null ? 1e9 : a.time) - (b.time === null ? 1e9 : b.time);
-      return b.y - a.y;
+      return b.prog - a.prog;
     });
   }
 
@@ -627,7 +640,7 @@
   // Dal mondo (metri) allo schermo. s = quanti pixel vale un metro a quella distanza
   function P(x, y, z) {
     const s = FOCAL / Math.max(1.5, y - cam.y);
-    return [W / 2 + (x - cam.x) * s, HOR + (CAM_Z - z) * s, s];
+    return [W / 2 + (x - cam.x) * s, HOR + (cam.z - z) * s, s];
   }
 
   function poly(points, fill) {
@@ -649,49 +662,88 @@
 
   const near = () => cam.y + 3.4;
 
-  // Un blocco di pavimento: faccia sopra, davanti e il fianco che si vede
-  function slab(x0, x1, y0, y1, z, depth, top, front, side) {
-    const ya = Math.max(y0, near());
-    if (y1 <= ya) return;
-    if (x0 > cam.x) poly([P(x0, ya, z), P(x0, y1, z), P(x0, y1, z - depth), P(x0, ya, z - depth)], side);
-    if (x1 < cam.x) poly([P(x1, ya, z), P(x1, y1, z), P(x1, y1, z - depth), P(x1, ya, z - depth)], side);
-    if (y0 > near()) poly([P(x0, y0, z), P(x1, y0, z), P(x1, y0, z - depth), P(x0, y0, z - depth)], front);
-    poly([P(x0, ya, z), P(x1, ya, z), P(x1, y1, z), P(x0, y1, z)], top);
+  // Un blocco di pavimento, anche storto o in salita: faccia sopra, davanti e il fianco che si vede.
+  // f = { y0, y1, a0, a1 (bordi vicini), b0, b1 (bordi lontani), z0, z1 }
+  function block(f, depth, top, front, side) {
+    const ya = Math.max(f.y0, near());
+    if (f.y1 <= ya) return;
+    const k = (ya - f.y0) / (f.y1 - f.y0);
+    const l = f.a0 + (f.b0 - f.a0) * k;
+    const r = f.a1 + (f.b1 - f.a1) * k;
+    const z = f.z0 + (f.z1 - f.z0) * k;
+    const nl = P(l, ya, z);
+    const nr = P(r, ya, z);
+    const fl = P(f.b0, f.y1, f.z1);
+    const fr = P(f.b1, f.y1, f.z1);
+    const lowN = z - depth(z);
+    const lowF = f.z1 - depth(f.z1);
+    if ((l + f.b0) / 2 > cam.x) poly([nl, fl, P(f.b0, f.y1, lowF), P(l, ya, lowN)], side);
+    if ((r + f.b1) / 2 < cam.x) poly([nr, fr, P(f.b1, f.y1, lowF), P(r, ya, lowN)], side);
+    if (f.y0 > near()) poly([nl, nr, P(r, ya, lowN), P(l, ya, lowN)], front);
+    poly([nl, nr, fr, fl], top);
   }
 
-  function ground(x, y, rx, color) {
-    const p = P(x, y, 0);
+  const slab = (x0, x1, y0, y1, z, thick, top, front, side) =>
+    block({ y0, y1, a0: x0, a1: x1, b0: x0, b1: x1, z0: z, z1: z }, () => thick, top, front, side);
+
+  function ground(x, y, rx, color, z = 0) {
+    const p = P(x, y, z);
     A.ellipse(c, p[0], p[1], rx * p[2], rx * p[2] * 0.34, color);
   }
 
+  const FLOORS = {
+    sand: ["#e9c58b", "#e0b577", "#a9713c", "#8a5a30"],
+    stone: ["#d8cfbe", "#cbc1ae", "#8f8672", "#7a725f"],
+    wood: ["#a9713c", "#9c6534", "#6b431f", "#5a371a"],
+    ramp: ["#d9b380", "#c99f6c", "#8a5a30", "#76492a"]
+  };
+
   function drawFloor(f) {
-    const stone = f.y0 >= 129 && f.y0 < 134 || f.y0 < 3;
-    const bridge = f.x1 < 3 && f.y0 > 100;
-    const odd = Math.floor(f.y0 / 4) % 2;
-    const top = bridge ? (odd ? "#a9713c" : "#9c6534") : stone ? (odd ? "#d8cfbe" : "#cbc1ae") : odd ? "#e9c58b" : "#e0b577";
-    slab(f.x0, f.x1, f.y0, f.y1, 0, bridge ? 0.4 : 0.9, top, bridge ? "#6b431f" : "#a9713c", bridge ? "#5a371a" : "#8a5a30");
+    const [even, odd, front, side] = FLOORS[f.kind] || FLOORS.sand;
+    const alt = Math.floor(f.y0 / 3) % 2;
+    // Le salite sono piene fino all'acqua, il resto è una lastra
+    const solid = f.kind === "ramp" || f.z0 > 1;
+    block(f, (z) => (solid ? z + 1 : f.kind === "wood" ? 0.4 : 0.9), alt ? odd : even, front, side);
     const ya = Math.max(f.y0, near());
     if (f.y1 <= ya) return;
-    line(P(f.x0 + 0.12, ya, 0), P(f.x0 + 0.12, f.y1, 0), "#fdf3d3", 1.2);
-    line(P(f.x1 - 0.12, ya, 0), P(f.x1 - 0.12, f.y1, 0), "#fdf3d3", 1.2);
-    if (bridge) for (let y = Math.ceil(ya); y < f.y1; y++) line(P(f.x0, y, 0), P(f.x1, y, 0), "#6b431f", 1);
-    else if (!stone) {
-      // sassolini nella sabbia, sempre negli stessi posti
+    const at = (y) => {
+      const k = (y - f.y0) / (f.y1 - f.y0);
+      return { l: f.a0 + (f.b0 - f.a0) * k, r: f.a1 + (f.b1 - f.a1) * k, z: f.z0 + (f.z1 - f.z0) * k };
+    };
+    const p = at(ya);
+    const q = at(f.y1);
+    line(P(p.l + 0.12, ya, p.z), P(q.l + 0.12, f.y1, q.z), "#fdf3d3", 1.2);
+    line(P(p.r - 0.12, ya, p.z), P(q.r - 0.12, f.y1, q.z), "#fdf3d3", 1.2);
+    if (f.kind === "wood" || f.kind === "ramp") {
+      const gap = f.kind === "ramp" ? 1.5 : 1;
+      for (let y = Math.ceil(ya / gap) * gap; y < f.y1; y += gap) {
+        const m = at(y);
+        line(P(m.l, y, m.z), P(m.r, y, m.z), front, 1);
+      }
+    } else if (f.kind === "sand") {
+      // sassolini, sempre negli stessi posti
       for (let i = 0; i < 6; i++) {
-        const y = f.y0 + ((i * 1.73 + f.y0 * 0.37) % 4);
-        if (y < ya || y > f.y1) continue;
-        ground(((i * 2.91 + f.y0 * 1.13) % (f.x1 - f.x0 - 1)) + f.x0 + 0.5, y, 0.12, "rgba(122, 82, 48, 0.45)");
+        const y = f.y0 + ((i * 1.73 + f.y0 * 0.37) % (f.y1 - f.y0));
+        if (y < ya) continue;
+        const m = at(y);
+        ground(((i * 2.91 + f.y0 * 1.13) % (m.r - m.l - 1)) + m.l + 0.5, y, 0.12, "rgba(122, 82, 48, 0.45)", m.z);
       }
     }
   }
 
-  function drawFence(x, y) {
+  // Frecce dipinte per terra, per capire dove si gira
+  function drawArrowMark(a) {
+    if (a.y < near() + 1) return;
+    const pt = (along, across) => P(a.x + a.dx * along - a.dy * across, a.y + a.dy * along + a.dx * across, 0);
+    poly([pt(1.2, 0), pt(0, 0.9), pt(0, 0.35), pt(-1.1, 0.35), pt(-1.1, -0.35), pt(0, -0.35), pt(0, -0.9)], "rgba(193, 18, 31, 0.8)");
+  }
+
+  function drawFence(x, y, horizontal = false) {
     if (y < near()) return;
     const a = P(x, y, 0);
     const b = P(x, y, 0.75);
     line(a, b, "#4a2f1c", Math.max(1, 0.2 * a[2]));
-    const d = P(x, y + 2, 0.62);
-    line(P(x, y, 0.62), d, "#c1121f", Math.max(0.7, 0.09 * a[2]));
+    if (!horizontal) line(P(x, y, 0.62), P(x, y + 2, 0.62), "#c1121f", Math.max(0.7, 0.09 * a[2]));
     A.ellipse(c, b[0], b[1], 0.13 * a[2], 0.13 * a[2], GOLD);
   }
 
@@ -711,7 +763,7 @@
     const f = P(x, y, 3.6);
     line(top, f, "#4a2f1c", Math.max(1, 0.1 * s));
     const wave = Math.sin(clock * 5 + i) * 0.14 * s;
-    const side = x < 0 ? 1 : -1;
+    const side = x < cam.x ? 1 : -1;
     poly([f, [f[0] + side * 1.3 * s, f[1] + 0.25 * s + wave], [f[0], f[1] + 0.8 * s]], i % 2 ? "#c1121f" : "#ffd166");
   }
 
@@ -724,8 +776,9 @@
     c.fillRect(-10, HOR, W + 20, H - HOR + 10);
     // Increspature
     const first = Math.floor((cam.y + 5) / 2.5);
+    const column = Math.round(cam.x / 4.2);
     for (let i = first; i < first + 20; i++) {
-      for (let k = -3; k <= 3; k++) {
+      for (let k = column - 4; k <= column + 4; k++) {
         const x = k * 4.2 + ((i * 1.9) % 4) + Math.sin(clock * 1.4 + i + k) * 0.6;
         const a = P(x, i * 2.5, -3.4);
         if (a[1] > H + 6) continue;
@@ -733,14 +786,15 @@
         c.fillRect(a[0], a[1], 1.1 * a[2], Math.max(1, 0.07 * a[2]));
       }
     }
+    const t = race ? race.t : clock;
     for (const w of map.water) {
-      for (let i = 0; i < 9; i++) {
+      for (let i = 0; i * 3.1 + 2 < w.y1 - w.y0; i++) {
         const y = w.y0 + 2 + i * 3.1;
         if (y < near() + 1 || y > cam.y + 45) continue;
-        const x = Math.sin((race ? race.t : clock) * (0.6 + (i % 3) * 0.2) + i * 2.1) * 4.4;
-        const dir = Math.cos((race ? race.t : clock) * (0.6 + (i % 3) * 0.2) + i * 2.1) >= 0;
+        const speed = 0.6 + (i % 3) * 0.2;
+        const x = w.x + Math.sin(t * speed + i * 2.1) * 4.4;
         const p = P(x, y, -3.2);
-        A.drawSprite(c, i % 3 === 0 ? "crocOpen" : "crocShut", p[0], p[1] + 0.2 * p[2], (2.6 * p[2]) / 36, { flip: !dir });
+        A.drawSprite(c, i % 3 === 0 ? "crocOpen" : "crocShut", p[0], p[1] + 0.2 * p[2], (2.6 * p[2]) / 36, { flip: Math.cos(t * speed + i * 2.1) < 0 });
       }
     }
   }
@@ -783,10 +837,11 @@
     const p = P(r.x, r.y, Math.max(-6, r.z));
     const s = p[2];
     const k = (1.75 * s) / 28; // pixel dello schermo per pixel del disegno
-    if (r.z >= -0.1 && map.support(r.x, r.y, race.t)) ground(r.x, r.y, 0.42 * (1 - clamp(r.z / 4, 0, 0.6)), "rgba(30, 15, 10, 0.35)");
-    if (mine) {
-      const q = P(r.x, r.y, 0);
-      if (r.z >= -0.1) {
+    const under = map.support(r.x, r.y, race.t);
+    if (under && r.z >= under.z - 0.1) {
+      ground(r.x, r.y, 0.42 * (1 - clamp((r.z - under.z) / 4, 0, 0.6)), "rgba(30, 15, 10, 0.35)", under.z);
+      if (mine) {
+        const q = P(r.x, r.y, under.z);
         c.strokeStyle = "rgba(255, 209, 102, 0.95)";
         c.lineWidth = 1.5;
         c.beginPath();
@@ -842,24 +897,80 @@
     }
   }
 
+  // Lastre che crollano e botole dei sotterranei
   function drawTile(q) {
     const s = M.tileState(q, race.t);
+    const jit = s.warn ? Math.sin(clock * 60 + q.row * 3 + q.col) * 0.05 : 0;
+    const flash = Math.floor(clock * 8) % 2;
+    const mx = (q.x0 + q.x1) / 2;
+    const my = (q.y0 + q.y1) / 2;
+    if (q.trap) {
+      // il buco sotto la botola
+      slab(q.x0, q.x1, q.y0, q.y1, -0.02, 0.8, "#1a0b10", "#3b2a1a", "#2a1a10");
+      if (!s.down) {
+        slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.3, s.warn ? (flash ? "#d96a3c" : "#b97a44") : "#a9713c", "#6b431f", "#5a371a");
+        if (q.y0 > near()) {
+          [0.33, 0.66].forEach((k) => {
+            const x = q.x0 + (q.x1 - q.x0) * k + jit;
+            line(P(x, q.y0, 0), P(x, q.y1, 0), "#6b431f", 1);
+          });
+          const ring = P(mx + jit, my, 0);
+          c.strokeStyle = "#3b3f4a";
+          c.lineWidth = Math.max(1, 0.1 * ring[2]);
+          c.beginPath();
+          c.ellipse(ring[0], ring[1], 0.3 * ring[2], 0.12 * ring[2], 0, 0, TAU);
+          c.stroke();
+        }
+      } else if (q.y0 > near()) {
+        // i due sportelli ribaltati
+        const open = clamp(s.k * 6, 0, 1) * (1 - clamp((s.k - 0.85) * 6.6, 0, 1));
+        line(P(q.x0, q.y0, 0), P(q.x0, q.y0, open * 0.9), "#6b431f", Math.max(1, 0.18 * P(q.x0, q.y0, 0)[2]));
+        line(P(q.x1, q.y0, 0), P(q.x1, q.y0, open * 0.9), "#6b431f", Math.max(1, 0.18 * P(q.x1, q.y0, 0)[2]));
+      }
+      return;
+    }
     if (!s.down) {
-      const jit = s.warn ? Math.sin(clock * 60 + q.row * 3 + q.col) * 0.05 : 0;
       slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.5,
-        s.warn ? (Math.floor(clock * 8) % 2 ? "#ef8a5a" : "#e6a46c") : (q.row + q.col) % 2 ? "#e4dccb" : "#d3c9b4", "#8f8672", "#7a725f");
+        s.warn ? (flash ? "#ef8a5a" : "#e6a46c") : (q.row + q.col) % 2 ? "#e4dccb" : "#d3c9b4", "#8f8672", "#7a725f");
       if (s.warn && q.y0 > near()) {
-        const mx = (q.x0 + q.x1) / 2;
         line(P(mx - 0.7, q.y0 + 0.4, 0), P(mx + 0.1, q.y0 + 1.5, 0), "#5b3220", 1.2);
         line(P(mx + 0.1, q.y0 + 1.5, 0), P(mx - 0.2, q.y0 + 2.4, 0), "#5b3220", 1.2);
       }
     } else if (s.k < 0.55) {
-      const z = -s.k * s.k * 14;
       c.save();
       c.globalAlpha = 1 - s.k / 0.55;
-      slab(q.x0, q.x1, q.y0, q.y1, z, 0.5, "#c2b8a2", "#8f8672", "#7a725f");
+      slab(q.x0, q.x1, q.y0, q.y1, -s.k * s.k * 14, 0.5, "#c2b8a2", "#8f8672", "#7a725f");
       c.restore();
     }
+  }
+
+  // Il leone che salta fuori dalla botola
+  function drawBeast(q) {
+    const s = M.tileState(q, race.t);
+    if (!s.down || s.k > 0.75) return;
+    const y = (q.y0 + q.y1) / 2;
+    if (y < near()) return;
+    const up = Math.sin(clamp(s.k / 0.75, 0, 1) * Math.PI);
+    const x = (q.x0 + q.x1) / 2;
+    const p = P(x, y, -1.3 + up * 1.7);
+    const floor = P(x, y, 0)[1];
+    c.save();
+    c.beginPath();
+    c.rect(-50, -50, W + 100, floor + 50);
+    c.clip();
+    A.drawSprite(c, "roar", p[0], p[1], (2.6 * p[2]) / 30, { frame: 0, flip: q.col > 1 });
+    c.restore();
+  }
+
+  function drawLift(l) {
+    const z = M.liftZ(l, race.t);
+    // funi che salgono fino all'argano
+    if (l.y1 > near()) [l.x0 + 0.25, l.x1 - 0.25].forEach((x) => line(P(x, l.y1, z), P(x, l.y1, z + 4.5), "#8a6238", Math.max(0.8, 0.09 * P(x, l.y1, z)[2])));
+    slab(l.x0, l.x1, l.y0, l.y1, z, 0.55, "#c08a4a", "#6b431f", "#5a371a");
+    if (l.y0 <= near()) return;
+    for (let y = l.y0 + 0.8; y < l.y1; y += 0.8) line(P(l.x0, y, z), P(l.x1, y, z), "#8a5a30", 1);
+    line(P(l.x0 + 0.15, l.y0, z), P(l.x1 - 0.15, l.y0, z), "#59616b", Math.max(1, 0.18 * P(l.x0, l.y0, z)[2]));
+    line(P((l.x0 + l.x1) / 2, l.y0, z - 0.55), P((l.x0 + l.x1) / 2, l.y0, -4), "#3b2a1a", Math.max(1, 0.35 * P(l.x0, l.y0, 0)[2]));
   }
 
   function armPoint(a, d, z) {
@@ -907,6 +1018,131 @@
     });
   }
 
+  // Muro con il buco da cui esce l'ariete
+  function addRam(a, add) {
+    const s = M.ramState(a, race.t);
+    const jit = s.warn ? Math.sin(clock * 55) * 0.08 : 0;
+    add(a.wall + 0.5, () => {
+      const y = a.wall + 0.4;
+      if (y < near()) return;
+      slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, "#d8cfbe", "#a99d86", "#8f8672");
+      const hole = P(a.x, y, 0.75);
+      A.ellipse(c, hole[0], hole[1], 0.85 * hole[2], 0.8 * hole[2], s.warn && Math.floor(clock * 10) % 2 ? "#c1121f" : "#1a0b10");
+    });
+    const tip = a.wall + 0.2 - a.reach * s.ext;
+    const parts = 5;
+    for (let i = 0; i < parts; i++) {
+      const y0 = tip + ((a.wall + 0.3 - tip) * i) / parts;
+      const y1 = tip + ((a.wall + 0.3 - tip) * (i + 1)) / parts;
+      add((y0 + y1) / 2, () => {
+        if (y0 < near()) return;
+        const p = P(a.x + jit, y0, 0.75);
+        const q = P(a.x + jit, y1, 0.75);
+        c.lineCap = "round";
+        line(p, q, INK, 1.05 * p[2]);
+        line(p, q, i % 2 ? "#8a5a30" : "#a9692f", 0.85 * p[2]);
+        c.lineCap = "butt";
+      });
+    }
+    add(tip - 0.05, () => {
+      if (tip < near()) return;
+      const p = P(a.x + jit, tip, 0.75);
+      const r = 0.72 * p[2];
+      A.ellipse(c, p[0], p[1], r + 1.5, r + 1.5, INK);
+      A.ellipse(c, p[0], p[1], r, r, "#7b838f");
+      // testa di montone
+      [-1, 1].forEach((side) => {
+        c.strokeStyle = GOLD;
+        c.lineWidth = Math.max(1, r * 0.22);
+        c.beginPath();
+        c.arc(p[0] + side * r * 0.52, p[1] - r * 0.2, r * 0.34, side < 0 ? 0 : Math.PI, side < 0 ? Math.PI * 1.6 : Math.PI * 2.6);
+        c.stroke();
+        A.ellipse(c, p[0] + side * r * 0.2, p[1] + r * 0.12, r * 0.11, r * 0.11, "#c1121f");
+      });
+    });
+  }
+
+  function drawSpikes(q) {
+    const s = M.spikeState(q, race.t);
+    for (let row = 1; row >= 0; row--) {
+      const y = q.y0 + 0.4 + row * 1.25;
+      if (y < near()) continue;
+      for (let i = 0; i < 4; i++) {
+        const x = q.x0 + 0.32 + (i * (q.x1 - q.x0 - 0.64)) / 3;
+        const p = P(x, y, 0);
+        A.ellipse(c, p[0], p[1], 0.2 * p[2], 0.08 * p[2], s.warn && Math.floor(clock * 9) % 2 ? "#c1121f" : "#3b2a1a");
+        const h = s.up ? 1 : s.warn ? 0.18 : 0;
+        if (!h) continue;
+        poly([[p[0] - 0.17 * p[2], p[1]], P(x, y, h), [p[0] + 0.17 * p[2], p[1]]], "#cfd6de");
+        line(p, P(x, y, h), "#59616b", 1);
+      }
+    }
+  }
+
+  // Massi della catapulta: prima l'ombra che cresce, poi il colpo
+  function addBoulder(q, add) {
+    const b = M.boulderAt(q, race.t);
+    const k = clamp(1 - b.left / q.period, 0, 1);
+    add(b.y + 1.2, () => {
+      if (b.y < near()) return;
+      ground(b.x, b.y, 0.35 + k * 1, `rgba(30, 10, 10, ${0.15 + k * 0.3})`);
+      const p = P(b.x, b.y, 0);
+      c.strokeStyle = `rgba(193, 18, 31, ${0.35 + k * 0.6})`;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.ellipse(p[0], p[1], 1.35 * p[2], 1.35 * p[2] * 0.34, 0, 0, TAU);
+      c.stroke();
+    });
+    const rock = (x, y, z) => {
+      const p = P(x, y, z);
+      A.ellipse(c, p[0], p[1], 0.85 * p[2], 0.8 * p[2], INK);
+      A.ellipse(c, p[0], p[1], 0.74 * p[2], 0.69 * p[2], "#7b7268");
+      A.ellipse(c, p[0] - 0.22 * p[2], p[1] - 0.22 * p[2], 0.26 * p[2], 0.2 * p[2], "#a89d8f");
+    };
+    if (b.left < 0.45) add(b.y - 0.1, () => { if (b.y >= near()) rock(b.x, b.y, 0.6 + (b.left / 0.45) * 13); });
+    const hit = M.boulderHit(q, race.t);
+    if (hit) add(hit.y - 0.1, () => {
+      if (hit.y < near()) return;
+      rock(hit.x, hit.y, 0.35);
+      const p = P(hit.x, hit.y, 0.3);
+      A.drawDust(c, p[0], p[1], 1.6 * p[2], 0.35, q.seed);
+    });
+  }
+
+  function drawDoorRow(row) {
+    if (row.y < near()) return;
+    const s = P(0, row.y, 0)[2];
+    row.list.forEach((d) => {
+      const tl = P(d.x0 + 0.12, row.y, 2.5);
+      const br = P(d.x1 - 0.12, row.y, 0);
+      const w = br[0] - tl[0];
+      const h = br[1] - tl[1];
+      if (!d.broken) {
+        c.fillStyle = INK;
+        c.fillRect(tl[0] - 1, tl[1] - 1, w + 2, h + 1);
+        c.fillStyle = "#a9692f";
+        c.fillRect(tl[0], tl[1], w, h);
+        c.fillStyle = "#8a5a30";
+        for (let i = 1; i < 4; i++) c.fillRect(tl[0] + (w * i) / 4, tl[1], Math.max(1, w * 0.03), h);
+        c.fillStyle = "#59616b";
+        c.fillRect(tl[0], tl[1] + h * 0.18, w, h * 0.09);
+        c.fillRect(tl[0], tl[1] + h * 0.72, w, h * 0.09);
+        A.ellipse(c, tl[0] + w * 0.78, tl[1] + h * 0.48, w * 0.06, w * 0.06, GOLD);
+      } else {
+        // schegge per terra
+        [0.15, 0.4, 0.7, 0.9].forEach((k, i) => {
+          line([tl[0] + w * k, br[1] - 1], [tl[0] + w * k + (i % 2 ? 6 : -6) * (s / 30), br[1] - h * 0.12], "#a9692f", Math.max(1, s * 0.1));
+        });
+      }
+    });
+    for (let i = 0; i <= 4; i++) {
+      const x = -13 + i * 2.5;
+      line(P(x, row.y, 0), P(x, row.y, 2.9), INK, 0.42 * s);
+      line(P(x, row.y, 0), P(x, row.y, 2.9), "#d8cfbe", 0.3 * s);
+    }
+    line(P(-13, row.y, 2.75), P(-3, row.y, 2.75), "#cbc1ae", 0.45 * s);
+  }
+
   function drawLion(l, x, i) {
     if (l.y < near()) return;
     const p = P(x, l.y, 0);
@@ -937,19 +1173,82 @@
     for (let i = -2; i <= 2; i++) line([p[0] + i * w * 0.18, p[1] - h * 0.95], [p[0] + i * w * 0.18, p[1]], "#59616b", Math.max(0.6, 0.07 * s));
   }
 
+  // Biga lanciata di traverso: cavallo davanti, carro e auriga dietro
+  function drawChariot(lane, x) {
+    if (lane.y < near()) return;
+    const s = P(x, lane.y, 0)[2];
+    const dir = Math.sign(lane.speed);
+    const at = (dx, z) => P(x + dx * dir, lane.y, z);
+    ground(x, lane.y, 1.5, "rgba(30, 15, 10, 0.35)");
+    const run = race.t * 14 + lane.offset;
+    // zampe
+    [0.35, 0.65, 1.15, 1.4].forEach((dx, i) => line(at(dx, 0.75), at(dx + Math.sin(run + i * 1.7) * 0.3, 0.02), "#3e2217", Math.max(1, 0.15 * s)));
+    const body = at(0.9, 0.95);
+    A.ellipse(c, body[0], body[1], 0.75 * s, 0.42 * s, "#6b3f26");
+    line(at(1.35, 1.05), at(1.7, 1.75), "#6b3f26", 0.34 * s);
+    const head = at(1.85, 1.72);
+    A.ellipse(c, head[0], head[1], 0.34 * s, 0.22 * s, "#6b3f26");
+    line(at(1.45, 1.55), at(1.68, 1.95), "#1b1420", 0.14 * s);
+    A.ellipse(c, head[0] + dir * 0.1 * s, head[1] - 0.04 * s, 0.05 * s, 0.05 * s, "#ff5a3c");
+    line(at(0.2, 0.85), at(-0.5, 0.75), "#4a2f1c", Math.max(1, 0.08 * s));
+    // auriga
+    line(at(-0.75, 1), at(-0.7, 1.7), "#f3ead2", 0.34 * s);
+    const face = at(-0.7, 1.95);
+    A.ellipse(c, face[0], face[1], 0.22 * s, 0.22 * s, "#e8b08f");
+    line(at(-0.95, 2.14), at(-0.55, 2.2), "#c1121f", 0.14 * s);
+    // carro
+    poly([at(-1.35, 1.25), at(-0.35, 1.45), at(-0.3, 0.5), at(-1.3, 0.5)], "#b3273f");
+    line(at(-1.35, 1.25), at(-0.35, 1.45), GOLD, Math.max(1, 0.1 * s));
+    const wheel = at(-0.85, 0.48);
+    A.ellipse(c, wheel[0], wheel[1], 0.5 * s, 0.5 * s, INK);
+    A.ellipse(c, wheel[0], wheel[1], 0.4 * s, 0.4 * s, "#c9962f");
+    for (let i = 0; i < 4; i++) {
+      const g = race.t * 12 * dir + (i * Math.PI) / 4;
+      line([wheel[0] - Math.cos(g) * 0.4 * s, wheel[1] - Math.sin(g) * 0.4 * s], [wheel[0] + Math.cos(g) * 0.4 * s, wheel[1] + Math.sin(g) * 0.4 * s], INK, 1);
+    }
+    const dust = at(-1.7, 0.2);
+    A.drawDust(c, dust[0], dust[1], 0.8 * s, (race.t * 3 + lane.offset) % 1, 4);
+  }
+
+  // Solchi delle ruote sulla via delle bighe
+  function drawLanes() {
+    map.chariots.forEach((lane) => {
+      if (lane.y < near()) return;
+      [[-13, -4], [-2.2, 2], [3.8, 9]].forEach(([x0, x1]) => {
+        [-0.5, 0.5].forEach((d) => line(P(x0, lane.y + d, 0), P(x1, lane.y + d, 0), "rgba(122, 72, 40, 0.55)", Math.max(1, 0.12 * P(x0, lane.y, 0)[2])));
+      });
+    });
+  }
+
+  function drawJumper(j) {
+    const s = M.jumperAt(j, race.t);
+    if (j.y < near()) return;
+    if (s.up) {
+      const p = P(s.x, j.y, s.z);
+      const tilt = (s.u - 0.5) * 1.6 * s.side;
+      A.drawSprite(c, s.u < 0.7 ? "crocOpen" : "crocShut", p[0], p[1], (2.9 * p[2]) / 36, { flip: s.side < 0, angle: tilt });
+    } else if (s.warn) {
+      // schizzi dove sta per saltare fuori
+      const side = Math.floor(race.t / j.period + j.phase + 1) % 2 ? -1 : 1;
+      for (let i = 0; i < 4; i++) {
+        const p = P(j.x - side * j.span * 0.5 + (i - 1.5) * 0.4, j.y, -2.4 + Math.abs(Math.sin(clock * 9 + i)) * 1.6);
+        A.ellipse(c, p[0], p[1], 0.14 * p[2], 0.2 * p[2], "#d9f6ff");
+      }
+    }
+  }
+
   function drawHammer(h) {
     if (h.y < near()) return;
     const p = M.hammerAt(h, race.t);
-    const s = P(0, h.y, 0)[2];
+    const s = P(h.x, h.y, 0)[2];
     const top = h.top;
     // telaio
-    [-3.9, 3.9].forEach((x) => line(P(x, h.y, -4), P(x, h.y, top + 0.3), "#5a371a", 0.5 * s));
-    line(P(-4.3, h.y, top), P(4.3, h.y, top), "#6b431f", 0.55 * s);
+    [-3.9, 3.9].forEach((x) => line(P(h.x + x, h.y, -4), P(h.x + x, h.y, top + 0.3), "#5a371a", 0.5 * s));
+    line(P(h.x - 4.3, h.y, top), P(h.x + 4.3, h.y, top), "#6b431f", 0.55 * s);
     // ombra sul ponte: avvisa dov'è il martello
-    if (Math.abs(p.x) < 2.3) ground(p.x, h.y, 0.9, "rgba(30, 15, 10, 0.4)");
-    const pivot = P(0, h.y, top);
+    if (map.support(p.x, h.y, race.t)) ground(p.x, h.y, 0.9, "rgba(30, 15, 10, 0.4)");
     const head = P(p.x, h.y, p.z);
-    line(pivot, head, "#3b2a1a", Math.max(1, 0.2 * s));
+    line(P(h.x, h.y, top), head, "#3b2a1a", Math.max(1, 0.2 * s));
     c.save();
     c.translate(head[0], head[1]);
     c.rotate(-p.a);
@@ -967,13 +1266,12 @@
 
   function drawLog(lane, y) {
     if (y < near()) return;
-    const x0 = lane.x - lane.w / 2 + 0.15;
-    const x1 = lane.x + lane.w / 2 - 0.15;
-    const a = P(x0, y, 0.45);
-    const b = P(x1, y, 0.45);
+    const z = map.height(lane.x, y);
+    const a = P(lane.x - lane.w / 2 + 0.1, y, z + 0.45);
+    const b = P(lane.x + lane.w / 2 - 0.1, y, z + 0.45);
     const r = 0.48 * a[2];
     c.fillStyle = "rgba(30, 15, 10, 0.3)";
-    c.fillRect(a[0], P(x0, y, 0)[1] - 0.12 * a[2], b[0] - a[0], 0.3 * a[2]);
+    c.fillRect(a[0], a[1] + 0.33 * a[2], b[0] - a[0], 0.3 * a[2]);
     c.fillStyle = INK;
     A.roundRect(c, a[0] - 1, a[1] - r - 1, b[0] - a[0] + 2, r * 2 + 2, r * 0.6);
     c.fill();
@@ -992,6 +1290,58 @@
     [0.14, 0.82].forEach((k) => c.fillRect(a[0] + (b[0] - a[0]) * k, a[1] - r, Math.max(1.5, (b[0] - a[0]) * 0.05), r * 2));
     c.fillStyle = "rgba(255, 235, 190, 0.35)";
     c.fillRect(a[0] + 2, a[1] - r * 0.6, b[0] - a[0] - 4, Math.max(1, r * 0.18));
+  }
+
+  // L'Imperatore sulla tribuna in fondo: di spalle si corre, di faccia si sta fermi
+  function drawEmperor() {
+    const y = map.finish + 6;
+    if (y < near()) return;
+    const g = M.emperorAt(map.emperor, race.t);
+    // tribuna alta: deve spuntare sopra l'arco d'arrivo
+    slab(-3.4, 3.4, y - 0.6, y + 1, 4.4, 6, "#d8cfbe", "#a99d86", "#8f8672");
+    const p = P(0, y, 4.4);
+    const s = p[2] * 1.25;
+    const X = (dx) => p[0] + dx * s;
+    const Y = (z) => p[1] - z * s;
+    const look = g.look;
+    const half = g.warn;
+    // drappo e toga
+    c.fillStyle = "#7a1423";
+    c.fillRect(X(-2.6), p[1], 5.2 * s, 1.6 * s);
+    A.text(c, "S P Q R", p[0], p[1] + 1.05 * s, Math.max(5, 0.75 * s), GOLD);
+    poly([[X(-1.5), Y(0)], [X(-0.9), Y(2.7)], [X(0.9), Y(2.7)], [X(1.5), Y(0)]], look ? "#fdfcf8" : "#e9e1cf");
+    poly([[X(-0.9), Y(2.7)], [X(-0.3), Y(2.7)], [X(1.3), Y(0)], [X(0.5), Y(0)]], "#c1121f");
+    // testa
+    A.ellipse(c, X(0), Y(3.55), 0.9 * s, 0.95 * s, look || half ? "#e8b08f" : "#6b4e37");
+    if (look) {
+      A.ellipse(c, X(0), Y(4.2), 0.85 * s, 0.35 * s, "#6b4e37");
+      [-0.34, 0.34].forEach((dx) => A.ellipse(c, X(dx), Y(3.6), 0.14 * s, 0.14 * s, "#c1121f"));
+      line([X(-0.6), Y(3.95)], [X(-0.12), Y(3.75)], INK, Math.max(1, 0.12 * s));
+      line([X(0.6), Y(3.95)], [X(0.12), Y(3.75)], INK, Math.max(1, 0.12 * s));
+      line([X(-0.3), Y(3.05)], [X(0.3), Y(3.05)], INK, Math.max(1, 0.12 * s));
+    } else if (half) {
+      A.ellipse(c, X(-0.35), Y(3.65), 0.6 * s, 0.85 * s, "#6b4e37");
+      A.ellipse(c, X(0.45), Y(3.6), 0.13 * s, 0.13 * s, INK);
+    }
+    A.drawLaurel(c, X(0), Y(4.1), s / 17, 0.6);
+    A.text(c, look ? "TI GUARDO" : half ? "..." : "", p[0], Y(5.1), Math.max(6, 0.8 * s), "#ef476f");
+    // gli arcieri tirano mentre guarda
+    if (look) {
+      for (let i = 0; i < 9; i++) {
+        const fall = (g.since * 2.4 + i * 0.37) % 1;
+        const ay = map.emperor.y0 + 2 + ((i * 7.3) % (map.emperor.y1 - map.emperor.y0 - 3));
+        const ax = ((i * 3.7) % 9) - 4.5;
+        if (ay < near()) continue;
+        line(P(ax + 0.3, ay, 6.5 - fall * 6), P(ax, ay, 5.3 - fall * 5.3), "#3b2a1a", Math.max(1, 0.07 * P(ax, ay, 0)[2]));
+      }
+    }
+  }
+
+  // Strisce a terra che segnano da dove comincia lo sguardo dell'Imperatore
+  function drawEmperorZone() {
+    const y = map.emperor.y0;
+    if (y < near()) return;
+    for (let i = 0; i < 10; i++) slab(-5 + i, -4 + i, y, y + 0.7, 0.01, 0.01, i % 2 ? "#c1121f" : "#fdf3d3", "#c1121f", "#c1121f");
   }
 
   // Archi di partenza e arrivo
@@ -1013,13 +1363,13 @@
     A.text(c, label, (a[0] + b[0]) / 2, a[1] + (b[1] - a[1]) * 0.78, Math.max(5, 0.85 * s), "#fdf3d3");
   }
 
-  function drawFlag(x, y, on) {
+  function drawFlag(x, y, z, on) {
     if (y < near()) return;
-    const a = P(x, y, 0);
-    const b = P(x, y, 2);
+    const a = P(x, y, z);
+    const b = P(x, y, z + 2);
     line(a, b, "#4a2f1c", Math.max(1, 0.13 * a[2]));
     const s = a[2];
-    const side = x < 0 ? 1 : -1;
+    const side = x < cam.x ? 1 : -1;
     poly([b, [b[0] + side * 0.95 * s, b[1] + 0.3 * s + Math.sin(clock * 6 + y) * 0.08 * s], [b[0], b[1] + 0.65 * s]], on ? "#06d6a0" : "#ef476f");
   }
 
@@ -1030,28 +1380,52 @@
     const hi = cam.y + FAR;
     const add = (key, fn) => { if (key > lo && key < hi) items.push({ key, fn }); };
     const visible = (a, b) => b > lo && a < hi;
+    const put = (list, key, fn) => list.forEach((q) => { if (visible(q.y0, q.y1)) items.push({ key: key(q), fn: () => fn(q) }); });
 
-    map.floors.forEach((f) => { if (visible(f.y0, f.y1)) items.push({ key: f.y1, fn: () => drawFloor(f) }); });
-    map.rafts.forEach((q) => { if (visible(q.y0, q.y1)) items.push({ key: q.y1, fn: () => drawRaft(q) }); });
-    map.tiles.forEach((q) => { if (visible(q.y0, q.y1)) items.push({ key: q.y1 + 0.001, fn: () => drawTile(q) }); });
+    put(map.floors, (f) => f.y1, drawFloor);
+    put(map.rafts, (q) => q.y1, drawRaft);
+    put(map.tiles, (q) => q.y1 + 0.001, drawTile);
+    put(map.lifts, (l) => l.y1, drawLift);
+    map.tiles.forEach((q) => { if (q.beast) add((q.y0 + q.y1) / 2, () => drawBeast(q)); });
     map.walls.forEach((w) => {
-      for (let y = w.y0; y < w.y1; y += 2) [-4.9, 4.9].forEach((x) => add(y, () => drawFence(x, y)));
+      for (let y = w.y0; y < w.y1; y += 2) [w.x0 - 0.15, w.x1 + 0.15].forEach((x) => add(y, () => drawFence(x, y)));
     });
-    for (let y = 4, i = 0; y < 204; y += 9, i++) [-7.6, 7.6].forEach((x) => add(y, () => drawColumn(x, y, i)));
+    // Colonne lungo la strada, tranne nei corridoi di traverso
+    for (let y = 4, i = 0; y < 296; y += 9, i++) {
+      if ((y > 28 && y < 46) || (y > 82 && y < 102)) continue;
+      const mid = map.pathX(y);
+      const wide = y > 116 && y < 156 ? 9 : 8;
+      [-wide, wide].forEach((dx) => add(y, () => drawColumn(mid + dx, y, i)));
+    }
+    map.arrows.forEach((a) => add(a.y, () => drawArrowMark(a)));
+    add(95.9, drawLanes);
     map.arms.forEach((a) => { if (visible(a.cy - a.len, a.cy + a.len)) addArm(a, add); });
+    map.rams.forEach((a) => { if (visible(a.wall - a.reach, a.wall + 1)) addRam(a, add); });
+    map.spikes.forEach((q) => add(q.y0 + 0.2, () => drawSpikes(q)));
+    map.boulders.forEach((q) => { if (visible(q.y0, q.y1)) addBoulder(q, add); });
+    map.doors.forEach((row) => add(row.y, () => drawDoorRow(row)));
     map.lions.forEach((l) => {
-      [-6, 6].forEach((x) => add(l.y + 0.9, () => drawDen(x, l.y + 0.9)));
-      M.lionXs(l, race.t).forEach((x, i) => { if (Math.abs(x) < 6) add(l.y, () => drawLion(l, x, i)); });
+      [-6, 6].forEach((dx) => add(l.y + 0.9, () => drawDen(l.x + dx, l.y + 0.9)));
+      M.lionXs(l, race.t).forEach((x, i) => { if (Math.abs(x - l.x) < 6) add(l.y, () => drawLion(l, x, i)); });
     });
+    map.chariots.forEach((lane) => M.chariotXs(lane, race.t).forEach((x) => add(lane.y, () => drawChariot(lane, x))));
+    map.jumpers.forEach((j) => add(j.y, () => drawJumper(j)));
     map.hammers.forEach((h) => add(h.y, () => drawHammer(h)));
     map.logs.forEach((lane) => M.logYs(lane, race.t).forEach((y) => add(y, () => drawLog(lane, y))));
-    map.checkpoints.forEach((y, i) => {
+    map.checkpoints.forEach((q, i) => {
       if (i === 0) return;
-      const half = y > 60 && y < 70 ? 2.8 : y > 140 && y < 159 ? 2 : 4.6;
-      [-half, half].forEach((x) => add(y, () => drawFlag(x, y, race.me.cp >= i)));
+      // una bandierina per lato, sul bordo del pavimento
+      let left = q.x;
+      let right = q.x;
+      while (right - q.x < 5 && map.support(right + 0.5, q.y, 0)) right += 0.5;
+      while (q.x - left < 5 && map.support(left - 0.5, q.y, 0)) left -= 0.5;
+      [left, right].forEach((x) => add(q.y, () => drawFlag(x, q.y, q.z, race.me.cp >= i)));
     });
     add(1.8, () => drawArch(1.8, "PARTENZA", "#22618f"));
+    add(map.emperor.y0 + 0.7, drawEmperorZone);
     add(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f"));
+    // si vede da lontano, anche oltre il resto
+    if (map.finish + 6 - cam.y < 100) items.push({ key: map.finish + 6, fn: drawEmperor });
     race.runners.forEach((r) => add(r.y - 0.05, () => drawRunner(r)));
     fx.forEach((q) => add(q.y - 0.1, () => {
       if (q.y < near()) return;
@@ -1059,7 +1433,10 @@
       const k = q.age / q.life;
       c.globalAlpha = 1 - k;
       if (q.kind === "star") A.drawStar(c, p[0], p[1], 0.3 * p[2], GOLD);
-      else A.ellipse(c, p[0], p[1], (q.kind === "drop" ? 0.13 : 0.24) * p[2], (q.kind === "drop" ? 0.18 : 0.16) * p[2], q.kind === "drop" ? "#d9f6ff" : "#fbeccb");
+      else if (q.kind === "wood") {
+        c.fillStyle = "#a9692f";
+        c.fillRect(p[0], p[1], 0.35 * p[2], 0.14 * p[2]);
+      } else A.ellipse(c, p[0], p[1], (q.kind === "drop" ? 0.13 : 0.24) * p[2], (q.kind === "drop" ? 0.18 : 0.16) * p[2], q.kind === "drop" ? "#d9f6ff" : "#fbeccb");
       c.globalAlpha = 1;
     }));
 
@@ -1081,10 +1458,10 @@
 
     c.save();
     if (shake > 0) c.translate(rand(-4, 4) * shake, rand(-4, 4) * shake);
-    // Spalti in lontananza
+    // Spalti in lontananza: scorrono poco quando la strada gira
     c.save();
-    c.translate(240 - cam.x * 4, HOR);
-    c.scale(1.12, 1);
+    c.translate(240 - cam.x * 1.6, HOR);
+    c.scale(1.2, 1);
     c.translate(-240, -152);
     A.drawArena(c, "giorno", clock, excite);
     c.restore();
@@ -1174,10 +1551,10 @@
       "MUOVITI: croce, frecce, o trascina il dito",
       "SALTA: tasto A, spazio, o il bottone giallo",
       "TUFFO: tasto B, X, o il bottone azzurro",
-      "Il tuffo serve per arrivare più lontano.",
       "Se cadi riparti dall'ultima bandierina.",
-      "Le clave e le botti si saltano.",
-      "Le lastre che tremano stanno per cadere.",
+      "Ombre rosse, muri che tremano, botole: occhio.",
+      "Certe porte sono finte, certe sono di pietra.",
+      "Quando l'Imperatore ti guarda, stai fermo.",
       "Chi arriva ultimo non fa una bella fine."
     ].forEach((s, i) => A.text(c, s, 240, 76 + i * 19, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
   }
@@ -1197,13 +1574,15 @@
     c.fill();
     c.fillStyle = "#59616b";
     c.fillRect(x0, 16, x1 - x0, 2);
-    map.checkpoints.slice(1).forEach((y) => c.fillRect(x0 + ((x1 - x0) * y) / map.finish - 0.5, 13, 1.5, 8));
+    const along = (prog) => x0 + (x1 - x0) * clamp(prog / goal, 0, 1);
+    const goal = map.progress(map.pathX(map.finish), map.finish);
+    map.checkpoints.slice(1).forEach((q) => c.fillRect(along(map.progress(q.x, q.y)) - 0.5, 13, 1.5, 8));
     A.drawStar(c, x1, 17, 6, GOLD);
     order.slice().reverse().forEach((r) => {
       if (r === race.me) return;
-      A.drawPortrait(c, r.id, x0 + (x1 - x0) * clamp(r.y / map.finish, 0, 1), 17, 6.5, { ring: "#c9962f" });
+      A.drawPortrait(c, r.id, along(r.prog), 17, 6.5, { ring: "#c9962f" });
     });
-    A.drawPortrait(c, me, x0 + (x1 - x0) * clamp(race.me.y / map.finish, 0, 1), 17, 9, { ring: "#06d6a0" });
+    A.drawPortrait(c, me, along(race.me.prog), 17, 9, { ring: "#06d6a0" });
     // tempo
     drawPanel(356, 6, 66, 20);
     A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
@@ -1223,6 +1602,25 @@
     };
     round(TOUCH.jump, "rgba(196, 133, 26, 0.8)", "SALTA", 11);
     round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", "TUFFO", 9);
+  }
+
+  // Quando sei nel suo campo di vista, l'avviso è grande
+  function drawEmperorCall() {
+    const e = map.emperor;
+    const r = race.me;
+    if (r.time !== null || r.y < e.y0 - 6 || r.y > e.y1) return;
+    const g = M.emperorAt(e, race.t);
+    once(`gong${Math.floor(race.t / e.period)}`, 0, () => {});
+    const k = Math.floor(race.t / e.period);
+    if (g.warn) once(`w${k}`, 0, () => sfx("tick"));
+    if (g.look) once(`l${k}`, 0, () => sfx("gong"));
+    if (g.look) {
+      c.strokeStyle = "rgba(193, 18, 31, 0.85)";
+      c.lineWidth = 8;
+      c.strokeRect(0, 0, W, H);
+      A.title(c, "FERMO!", 240, 112, 32, "#ef476f");
+    } else if (g.warn) A.title(c, "SI STA GIRANDO...", 240, 110, 18, GOLD);
+    else A.title(c, "CORRI!", 240, 110, 18, "#06d6a0");
   }
 
   function drawToast() {
@@ -1275,7 +1673,7 @@
       A.text(c, `${i + 1}°`, 258, y, 12, i === 0 ? GOLD : "#fdf3d3");
       A.drawPortrait(c, r.id, 286, y - 4, 9, { ring: "#c9962f" });
       A.text(c, nameOf(r.id).toUpperCase(), 302, y, 11.5, "#fdfcf8", "left", 70);
-      A.text(c, r.time !== null ? clockText(r.time) : `al ${Math.round(clamp(r.y / map.finish, 0, 1) * 100)}%`, 460, y, 11.5, "#fdf3d3", "right");
+      A.text(c, r.time !== null ? clockText(r.time) : `al ${Math.round(clamp(r.prog / map.total, 0, 1) * 100)}%`, 460, y, 11.5, "#fdf3d3", "right");
     });
     const mine = race.me;
     const note = race.record ? "NUOVO RECORD!" : `${mine.falls} ${mine.falls === 1 ? "caduta" : "cadute"}, ${mine.hits} ${mine.hits === 1 ? "botta" : "botte"}`;
@@ -1316,16 +1714,22 @@
       if (phase === "fly") {
         const k = ease(t / FLY_T);
         cam.y = (map.finish - 14) * (1 - k) + (race.me.y - BACK) * k;
-        cam.x = 0;
+        cam.x = map.pathX(cam.y + BACK) * (1 - k) + race.me.x * 0.6 * k;
+        cam.z = CAM_Z + map.height(map.pathX(cam.y + BACK), cam.y + BACK);
       } else if (phase === "count") {
         cam.y = race.me.y - BACK;
         cam.x += (race.me.x * 0.6 - cam.x) * Math.min(1, dt * 4);
+        cam.z = CAM_Z;
       } else {
         let who = race.me;
         if (who.time !== null) who = ranking().find((r) => r.time === null) || who;
         if (who.state !== "out") {
+          // Guarda un po' avanti lungo la strada: così si vede dove gira
+          const ahead = map.pointAt(who.prog + 8);
+          const under = map.support(who.x, who.y, race.t);
           cam.y += (who.y - BACK - cam.y) * Math.min(1, dt * 9);
-          cam.x += (who.x * 0.6 - cam.x) * Math.min(1, dt * 5);
+          cam.x += (who.x * 0.62 + ahead.x * 0.38 - cam.x) * Math.min(1, dt * 5);
+          if (under) cam.z += (CAM_Z + under.z - cam.z) * Math.min(1, dt * 3.5);
         }
       }
       drawScene(dt);
@@ -1334,6 +1738,7 @@
         A.title(c, "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
       } else {
         drawHud();
+        drawEmperorCall();
         if (phase === "count") {
           const n = 3 - Math.floor(t / 0.8);
           once(`n${n}`, (3 - n) * 0.8, () => sfx("tick"));
