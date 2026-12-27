@@ -227,7 +227,7 @@
         const reach = a.double ? Math.abs(along) : along;
         if (reach > 0.25 && reach < a.len + 0.25 && Math.abs(off) < 0.5) {
           const s = Math.sign(a.om) * Math.sign(along || 1);
-          return { vx: -uy * s * 9, vy: ux * s * 9, vz: 5.4, kind: "clava" };
+          return { vx: -uy * s * 9, vy: ux * s * 9, vz: 5.4, kind: a.kind || "clava" };
         }
       }
       for (let i = 0; i < map.lions.length; i++) {
@@ -235,62 +235,62 @@
         if (Math.abs(y - l.y) > 0.66 || z > 0.95) continue;
         const xs = lionXs(l, t);
         for (let k = 0; k < xs.length; k++) {
-          if (Math.abs(x - xs[k]) < 1.2) return { vx: l.dir * 9, vy: -3, vz: 5.2, kind: "leone" };
+          if (Math.abs(x - xs[k]) < 1.2) return { vx: l.dir * 9, vy: -3, vz: 5.2, kind: l.kind || "leone" };
         }
       }
       for (let i = 0; i < map.hammers.length; i++) {
         const h = map.hammers[i];
         if (Math.abs(y - h.y) > 0.75) continue;
         const p = hammerAt(h, t);
-        if (Math.abs(x - p.x) < 1 && z + 1.2 > p.z - 0.65 && z < p.z + 0.65) return { vx: p.way * 10, vy: -1.5, vz: 4.8, kind: "martello" };
+        if (Math.abs(x - p.x) < 1 && z + 1.2 > p.z - 0.65 && z < p.z + 0.65) return { vx: p.way * 10, vy: -1.5, vz: 4.8, kind: h.kind || "martello" };
       }
       for (let i = 0; i < map.logs.length; i++) {
         const lane = map.logs[i];
         if (y > lane.from + 1 || y < lane.to - 1 || Math.abs(x - lane.x) > lane.w / 2 + 0.2) continue;
         const ys = logYs(lane, t);
         for (let k = 0; k < ys.length; k++) {
-          if (Math.abs(y - ys[k]) < 0.65 && z - map.height(lane.x, ys[k]) < 0.75) return { vx: (x - lane.x) * 2, vy: -6.5, vz: 4.5, kind: "botte" };
+          if (Math.abs(y - ys[k]) < 0.65 && z - map.height(lane.x, ys[k]) < 0.75) return { vx: clamp((x - lane.x) * 2, -3, 3), vy: -6.5, vz: 4.5, kind: lane.kind || "botte" };
         }
       }
       for (let i = 0; i < map.rams.length; i++) {
         const a = map.rams[i];
         if (Math.abs(x - a.x) > a.w / 2 + 0.25 || y > a.wall + 0.3 || y < a.wall - a.reach - 1 || z > 1.4) continue;
         const s = ramState(a, t);
-        if (s.hot && y > a.wall - a.reach * s.ext - 0.4) return { vx: 0, vy: -11, vz: 4.5, kind: "ariete" };
+        if (s.hot && y > a.wall - a.reach * s.ext - 0.4) return { vx: 0, vy: -11, vz: 4.5, kind: a.kind || "ariete" };
       }
       for (let i = 0; i < map.spikes.length; i++) {
         const q = map.spikes[i];
         if (z > 0.55 || x < q.x0 - 0.1 || x > q.x1 + 0.1 || y < q.y0 - 0.1 || y > q.y1 + 0.1) continue;
-        if (spikeState(q, t).up) return { vx: -r.vx * 0.4, vy: -r.vy * 0.5 - 2, vz: 7, kind: "punte" };
+        if (spikeState(q, t).up) return { vx: -r.vx * 0.4, vy: -r.vy * 0.5 - 2, vz: 7, kind: q.kind || "punte" };
       }
       for (let i = 0; i < map.boulders.length; i++) {
         const q = map.boulders[i];
         if (y < q.y0 - 2 || y > q.y1 + 2 || z > 1.6) continue;
         const b = boulderHit(q, t);
-        if (b && Math.hypot(x - b.x, y - b.y) < 1.35) {
+        if (b && Math.hypot(x - b.x, y - b.y) < (q.r || 1.35)) {
           const d = Math.hypot(x - b.x, y - b.y) || 1;
-          return { vx: ((x - b.x) / d) * 7, vy: ((y - b.y) / d) * 7, vz: 6, kind: "masso" };
+          return { vx: ((x - b.x) / d) * 7, vy: ((y - b.y) / d) * 7, vz: 6, kind: q.kind || "masso" };
         }
       }
       for (let i = 0; i < map.tiles.length; i++) {
         const q = map.tiles[i];
         if (!q.beast || z > 1.1 || x < q.x0 || x > q.x1 || y < q.y0 || y > q.y1) continue;
         const s = tileState(q, t);
-        if (s.down && s.k < 0.6) return { vx: x < (q.x0 + q.x1) / 2 ? -6 : 6, vy: -5, vz: 6.5, kind: "leone" };
+        if (s.down && s.k < 0.6) return { vx: x < (q.x0 + q.x1) / 2 ? -6 : 6, vy: -5, vz: 6.5, kind: q.kind || "leone" };
       }
       for (let i = 0; i < map.chariots.length; i++) {
         const l = map.chariots[i];
-        if (Math.abs(y - l.y) > 0.82 || z > 1.1) continue;
+        if (Math.abs(y - l.y) > (l.wide || 0.82) || z > (l.tall || 1.1)) continue;
         const xs = chariotXs(l, t);
         for (let k = 0; k < xs.length; k++) {
-          if (Math.abs(x - xs[k]) < 1.3) return { vx: Math.sign(l.speed) * 9, vy: (y - l.y) * 4, vz: 6, kind: "biga" };
+          if (Math.abs(x - xs[k]) < (l.len || 1.3)) return { vx: Math.sign(l.speed) * 9, vy: (y - l.y) * 4, vz: 6, kind: l.kind || "biga" };
         }
       }
       for (let i = 0; i < map.jumpers.length; i++) {
         const j = map.jumpers[i];
         if (Math.abs(y - j.y) > 0.85) continue;
         const p = jumperAt(j, t);
-        if (p.up && Math.abs(x - p.x) < 1.2 && z + 1.2 > p.z - 0.4 && z < p.z + 0.6) return { vx: p.side * 8, vy: -3, vz: 4.5, kind: "coccodrillo" };
+        if (p.up && Math.abs(x - p.x) < 1.2 && z + 1.2 > p.z - 0.4 && z < p.z + 0.6) return { vx: p.side * 8, vy: -3, vz: 4.5, kind: j.kind || "coccodrillo" };
       }
       // Chi si muove mentre l'Imperatore guarda si prende una freccia
       const e = map.emperor;
@@ -358,28 +358,72 @@
     return map;
   }
 
-  function colosseo() {
+  // Pezzi con cui si montano le piste
+  function kit() {
     const floors = [];
+    const mix = (a, b, k) => a + (b - a) * k;
     // Un pezzo di pavimento, anche storto (a0-a1 vicino, b0-b1 in fondo) e in salita.
     // Quelli lunghi sono spezzati in tratti di 3 m: si disegnano nell'ordine giusto
     const quad = (y0, y1, a0, a1, b0, b1, kind, extra = {}) => {
       const n = Math.max(1, Math.ceil((y1 - y0) / 3.01));
       const z0 = extra.z0 || 0;
       const z1 = extra.z1 === undefined ? z0 : extra.z1;
-      const mix = (a, b, k) => a + (b - a) * k;
       for (let i = 0; i < n; i++) {
         const k = i / n;
         const j = (i + 1) / n;
         floors.push({
-          ...extra, kind,
+          kind,
           y0: mix(y0, y1, k), y1: mix(y0, y1, j),
           a0: mix(a0, b0, k), a1: mix(a1, b1, k), b0: mix(a0, b0, j), b1: mix(a1, b1, j),
-          z0: mix(z0, z1, k), z1: mix(z0, z1, j),
-          kick: i === n - 1 ? extra.kick || 0 : 0
+          z0: mix(z0, z1, k), z1: mix(z0, z1, j)
         });
       }
     };
     const floor = (x0, x1, y0, y1, kind = "sand", extra) => quad(y0, y1, x0, x1, x0, x1, kind, extra);
+
+    // Ripiano che va su e giù, centrato in x
+    const lift = (x, y0, base, ph, extra = {}) => ({ x0: x - 1.8, x1: x + 1.8, y0, y1: y0 + 3.2, base, amp: 1, om: 2, ph, ...extra });
+
+    // Quattro porte affiancate da x0; "finte" dice quante si sfondano
+    const doorRow = (y, x0, fakes) => ({
+      y,
+      list: [0, 1, 2, 3].map((k) => ({ x0: x0 + k * 2.5, x1: x0 + (k + 1) * 2.5, fake: k < fakes, broken: false }))
+    });
+    // Ogni gara le porte buone cambiano posto
+    const shuffleDoors = (rows) => {
+      rows.forEach((row) => {
+        const flags = row.list.map((d) => d.fake);
+        for (let i = flags.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [flags[i], flags[j]] = [flags[j], flags[i]];
+        }
+        row.list.forEach((d, i) => { d.fake = flags[i]; });
+      });
+      return rows;
+    };
+
+    // Griglia di lastre che crollano (o di botole, con trap e beast)
+    const grid = (x0, y0, cols, rows, w, h, opts = {}) => {
+      const out = [];
+      for (let row = 0; row < rows; row++) {
+        for (let col = 0; col < cols; col++) {
+          const x = x0 + col * w;
+          const y = y0 + row * h;
+          out.push({
+            x0: x + 0.07, x1: x + w - 0.07, y0: y + 0.07, y1: y + h - 0.07,
+            phase: frac(col * (opts.a || 0.27) + row * (opts.b || 0.41)), period: opts.period || 3, fall: opts.fall || 0.68,
+            row, col, trap: Boolean(opts.trap), beast: Boolean(opts.beasts) && (col + row * 2) % 3 === 0, kind: opts.kind
+          });
+        }
+      }
+      return out;
+    };
+
+    return { floors, quad, floor, lift, doorRow, shuffleDoors, grid };
+  }
+
+  function colosseo() {
+    const { floors, quad, floor, lift, doorRow, shuffleDoors } = kit();
 
     // 1. Piazzale, clave e massi
     floor(-5, 5, -4, 6, "stone");
@@ -489,7 +533,6 @@
       { x: -5.3, w: 2.2, from: 183, to: 168.8, speed: 5.2, gap: 11, offset: 3 }
     ];
 
-    const lift = (x, y0, base, ph) => ({ x0: x - 1.8, x1: x + 1.8, y0, y1: y0 + 3.2, base, amp: 1, om: 2, ph });
     const lifts = [lift(-7.2, 187.4, 4.6, 0), lift(-5.2, 193, 4, 2.1), lift(-3.2, 198.6, 3.5, 4.2), lift(0.5, 208.8, 2, 1), lift(2.6, 214.4, 1.2, 3.3)];
 
     const hammers = [
@@ -505,20 +548,8 @@
     ];
 
     // Tre file di porte: quasi tutte sono solo dipinte, sotto c'è il muro
-    const doorRow = (y, open) => ({
-      y,
-      list: [0, 1, 2, 3].map((k) => ({ x0: -13 + k * 2.5, x1: -10.5 + k * 2.5, fake: k < open, broken: false }))
-    });
-    const doors = [doorRow(156.5, 2), doorRow(161, 1), doorRow(165.5, 1)];
-    // Ogni gara le porte buone cambiano posto
-    doors.forEach((row) => {
-      const flags = row.list.map((d) => d.fake);
-      for (let i = flags.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [flags[i], flags[j]] = [flags[j], flags[i]];
-      }
-      row.list.forEach((d, i) => { d.fake = flags[i]; });
-    });
+    const doors = shuffleDoors([doorRow(156.5, -13, 2), doorRow(161, -13, 1), doorRow(165.5, -13, 1)]);
+    lifts.forEach((l) => { l.amp = 1; l.om = 2; });
 
     return build({
       id: "colosseo", name: "COLOSSEO", finish: 284, end: 290,
@@ -539,8 +570,11 @@
       ],
       floors, rafts, tiles, arms, rams, jumpers, chariots, lions, spikes, logs, lifts, hammers, boulders, doors,
       liftZone: [183, 219.5],
+      // tratti senza colonne, e dove disegnare i solchi delle ruote
+      bare: [[28, 46], [82, 102]],
+      ruts: [[-13, -4], [-2.2, 2], [3.8, 9]],
       stairs: [...lifts, { x0: -3.6, x1: 0.6, y0: 204.2, y1: 206.6 }, { x0: 2, x1: 6, y0: 220, y1: 224 }].sort((a, b) => a.y0 - b.y0),
-      emperor: { y0: 265, y1: 283, period: 4.4 },
+      emperor: { x: 0, y0: 265, y1: 283, period: 4.4 },
       walls: [
         { y0: -4, y1: 29, x0: -4.75, x1: 4.75 },
         { y0: 96.5, y1: 119.5, x0: -12.75, x1: -3.25 },
@@ -558,6 +592,7 @@
 
   root.CORSA_MAPPE = {
     LIST: [{ id: "colosseo", name: "COLOSSEO", make: colosseo }],
+    kit, build, frac,
     tileState, raftX, lionXs, hammerAt, logYs, ramState, spikeState, boulderAt, boulderHit, liftZ, chariotXs, jumperAt, emperorAt
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.CORSA_MAPPE;

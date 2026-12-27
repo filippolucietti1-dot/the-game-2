@@ -1,11 +1,12 @@
 // ==========================================
-// EXTRA/MINIGAME_CORSA.JS - "Ai Leoni!", la corsa a ostacoli nel Colosseo (Cancello I)
+// EXTRA/MINIGAME_CORSA.JS - "Ai Leoni!", la corsa a ostacoli (Cancello I del Colosseo)
 // Si parte in gruppo, si corre, si salta e ci si tuffa. Chi arriva primo vince l'alloro,
 // chi arriva ultimo finisce male. Per adesso si gioca contro il computer.
-// Le piste stanno in corsa_mappe.js, la fisica e il computer in corsa_motore.js.
+// Le piste stanno in corsa_mappe.js e corsa_piste.js, il loro vestito in corsa_temi.js,
+// la fisica e il computer in corsa_motore.js.
 // ==========================================
 (function () {
-  if (typeof state === "undefined" || !window.EXTRA || !window.ARENA_ART || !window.CORSA_MOTORE || !window.CORSA_MAPPE) return;
+  if (typeof state === "undefined" || !window.EXTRA || !window.ARENA_ART || !window.CORSA_MOTORE || !window.CORSA_MAPPE || !window.CORSA_TEMI) return;
   const bezel = document.querySelector(".screen-bezel");
   if (!bezel) return;
 
@@ -76,6 +77,8 @@
   let overlay = "";       // "" | "help" | "quit"
   let focusId = "";
   let map = null;
+  let theme = {};
+  let pick = 0;           // pista scelta nel menu; una in più = a caso
   let race = null;        // { runners, minds, me, t, acc, first, mine, order }
   let death = null;       // { id, def, line, theme }
   const cam = { x: 0, y: -8, z: CAM_Z };
@@ -105,9 +108,13 @@
     work();
   }
 
-  function readBest() {
+  // Un record per pista
+  const bestKey = (id) => (id === "colosseo" ? BEST_KEY : `${BEST_KEY}_${id}`);
+  const pickName = () => (M.LIST[pick] ? M.LIST[pick].name : "A CASO");
+
+  function readBest(id) {
     try {
-      return Number(localStorage.getItem(BEST_KEY)) || 0;
+      return Number(localStorage.getItem(bestKey(id))) || 0;
     } catch (e) {
       return 0;
     }
@@ -115,10 +122,10 @@
 
   function saveBest(time) {
     if (isOnline()) return false;
-    const best = readBest();
+    const best = readBest(map.id);
     if (best && best <= time) return false;
     try {
-      localStorage.setItem(BEST_KEY, time.toFixed(2));
+      localStorage.setItem(bestKey(map.id), time.toFixed(2));
     } catch (e) {}
     return true;
   }
@@ -188,6 +195,18 @@
   };
   const sfx = (name) => { if (SFX[name]) SFX[name](); else beep(500, 0.05); };
 
+  // Per ogni colpo: la scritta e il suono
+  const HITS = {
+    clava: ["BOOM!"], leone: ["ROOAR!", "roar"], martello: ["SBAM!"], botte: ["CRASH!"], ariete: ["STONK!"],
+    biga: ["TRAVOLTO!"], coccodrillo: ["GNAM!"], punte: ["AHI!"], masso: ["PATAPAM!", "boom"], freccia: ["ZAC!", "slash"],
+    cane: ["BAU BAU!"], pecora: ["BEEEE!"], auto: ["CRASH!", "boom"], trattore: ["SBAM!", "boom"], getto: ["SPRUZZ!", "splash"],
+    campana: ["DONG!", "gong"], pallone: ["BOING!"], vaso: ["CRASH!", "smash"], portone: ["SBAM!"], tombino: ["FLUSH!", "splash"],
+    toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
+    dinamite: ["KABOOM!", "boom"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
+    chiodata: ["AHI!", "clank"], onda: ["SCOTTA!", "splash"], brace: ["SCOTTA!", "launch"], meteora: ["BOOM!", "boom"],
+    forcone: ["AHI!", "slash"], fiamme: ["SCOTTA!", "launch"], lapillo: ["SCOTTA!", "launch"], fiamma: ["SCOTTA!", "launch"]
+  };
+
   // ----------------------------------------
   // 3. GARA
   // ----------------------------------------
@@ -201,7 +220,8 @@
   }
 
   function startRace() {
-    map = M.LIST[0].make();
+    map = (M.LIST[pick] || M.LIST[Math.floor(Math.random() * M.LIST.length)]).make();
+    theme = THEMES[map.id] || {};
     const ids = lineup();
     const lv = LEVELS[level];
     // Posti di partenza mescolati, su due file
@@ -246,7 +266,7 @@
     if (name === "fall") {
       burst(r.x, r.y, -3.2, "drop", 14);
       if (near) sfx("splash");
-      if (mine) say("SPLASH!", "#4cc9f0");
+      if (mine) say(...(theme.fall || ["SPLASH!", "#4cc9f0"]));
     } else if (name === "smash") {
       burst(r.x, r.y + 0.6, 1.2, "wood", 12);
       if (near) sfx("smash");
@@ -259,10 +279,11 @@
       }
     } else if (name === "hit") {
       burst(r.x, r.y, r.z + 1, "star", 5);
-      if (near) sfx(r.kind === "leone" ? "roar" : "hit");
+      const info = HITS[r.kind] || ["AHIA!"];
+      if (near) sfx(info[1] || "hit");
       if (mine) {
         shake = 0.35;
-        say({ clava: "BOOM!", leone: "ROOAR!", martello: "SBAM!", botte: "CRASH!", ariete: "STONK!", biga: "TRAVOLTO!", coccodrillo: "GNAM!", punte: "AHI!", masso: "PATAPAM!", freccia: "ZAC!" }[r.kind] || "AHIA!", "#ef476f", 0.9);
+        say(info[0], "#ef476f", 0.9);
       }
       excite = Math.min(1, excite + 0.25);
     } else if (name === "bump") {
@@ -411,7 +432,8 @@
         btn("help", "?", 8, 8, 28, 24, "blue", () => { overlay = "help"; }),
         btn("less", "− COMPUTER", 16, 206, 108, 30, "blue", () => { bots--; }, { disabled: bots <= 1 }),
         btn("more", "+ COMPUTER", 130, 206, 108, 30, "blue", () => { bots++; }, { disabled: bots >= pool }),
-        btn("level", LEVELS[level].name, 16, 244, 222, 34, "gold", () => { level = (level + 1) % LEVELS.length; }),
+        btn("level", LEVELS[level].name, 16, 244, 92, 34, "gold", () => { level = (level + 1) % LEVELS.length; }),
+        btn("map", `PISTA: ${pickName()}`, 114, 244, 124, 34, "blue", () => { pick = (pick + 1) % (M.LIST.length + 1); }),
         btn("start", "CORRI!", 250, 206, 214, 72, "green", startRace)
       ];
     }
@@ -699,7 +721,7 @@
   };
 
   function drawFloor(f) {
-    const [even, odd, front, side] = FLOORS[f.kind] || FLOORS.sand;
+    const [even, odd, front, side] = (theme.floors && theme.floors[f.kind]) || FLOORS[f.kind] || FLOORS.sand;
     const alt = Math.floor(f.y0 / 3) % 2;
     // Le salite sono piene fino all'acqua, il resto è una lastra
     const solid = f.kind === "ramp" || f.z0 > 1;
@@ -714,6 +736,7 @@
     const q = at(f.y1);
     line(P(p.l + 0.12, ya, p.z), P(q.l + 0.12, f.y1, q.z), "#fdf3d3", 1.2);
     line(P(p.r - 0.12, ya, p.z), P(q.r - 0.12, f.y1, q.z), "#fdf3d3", 1.2);
+    if (theme.detail) theme.detail(f, at, ya);
     if (f.kind === "wood" || f.kind === "ramp") {
       const gap = f.kind === "ramp" ? 1.5 : 1;
       for (let y = Math.ceil(ya / gap) * gap; y < f.y1; y += gap) {
@@ -885,7 +908,8 @@
 
   function drawRaft(q) {
     const x = M.raftX(q, race.t);
-    slab(x - q.w / 2, x + q.w / 2, q.y0, q.y1, 0, 0.55, "#b98142", "#6b431f", "#5a371a");
+    const [top, front, side] = theme.raft || ["#b98142", "#6b431f", "#5a371a"];
+    slab(x - q.w / 2, x + q.w / 2, q.y0, q.y1, 0, 0.55, top, front, side);
     for (let y = q.y0 + 0.55; y < q.y1 - 0.2; y += 0.6) {
       if (y < near()) continue;
       line(P(x - q.w / 2, y, 0), P(x + q.w / 2, y, 0), "#7a4a22", 1);
@@ -908,7 +932,8 @@
       // il buco sotto la botola
       slab(q.x0, q.x1, q.y0, q.y1, -0.02, 0.8, "#1a0b10", "#3b2a1a", "#2a1a10");
       if (!s.down) {
-        slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.3, s.warn ? (flash ? "#d96a3c" : "#b97a44") : "#a9713c", "#6b431f", "#5a371a");
+        const [lid, lidF, lidS] = theme.trap || ["#a9713c", "#6b431f", "#5a371a"];
+        slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.3, s.warn ? (flash ? "#d96a3c" : "#b97a44") : lid, lidF, lidS);
         if (q.y0 > near()) {
           [0.33, 0.66].forEach((k) => {
             const x = q.x0 + (q.x1 - q.x0) * k + jit;
@@ -930,8 +955,8 @@
       return;
     }
     if (!s.down) {
-      slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.5,
-        s.warn ? (flash ? "#ef8a5a" : "#e6a46c") : (q.row + q.col) % 2 ? "#e4dccb" : "#d3c9b4", "#8f8672", "#7a725f");
+      const [ta, tb, tf, ts] = theme.tile || ["#e4dccb", "#d3c9b4", "#8f8672", "#7a725f"];
+      slab(q.x0 + jit, q.x1 + jit, q.y0, q.y1, 0, 0.5, s.warn ? (flash ? "#ef8a5a" : "#e6a46c") : (q.row + q.col) % 2 ? ta : tb, tf, ts);
       if (s.warn && q.y0 > near()) {
         line(P(mx - 0.7, q.y0 + 0.4, 0), P(mx + 0.1, q.y0 + 1.5, 0), "#5b3220", 1.2);
         line(P(mx + 0.1, q.y0 + 1.5, 0), P(mx - 0.2, q.y0 + 2.4, 0), "#5b3220", 1.2);
@@ -948,6 +973,10 @@
   function drawBeast(q) {
     const s = M.tileState(q, race.t);
     if (!s.down || s.k > 0.75) return;
+    if (theme.beast) {
+      theme.beast(q, s);
+      return;
+    }
     const y = (q.y0 + q.y1) / 2;
     if (y < near()) return;
     const up = Math.sin(clamp(s.k / 0.75, 0, 1) * Math.PI);
@@ -979,6 +1008,10 @@
   }
 
   function addArm(a, add) {
+    if (theme.arm) {
+      theme.arm(a, add, a.om * race.t + a.ph);
+      return;
+    }
     const from = a.double ? -a.len : 0.3;
     const parts = a.double ? 8 : 5;
     for (let i = 0; i < parts; i++) {
@@ -1025,7 +1058,8 @@
     add(a.wall + 0.5, () => {
       const y = a.wall + 0.4;
       if (y < near()) return;
-      slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, "#d8cfbe", "#a99d86", "#8f8672");
+      const [wt, wf, ws] = theme.ramWall || ["#d8cfbe", "#a99d86", "#8f8672"];
+      slab(a.x - 1.4, a.x + 1.4, y, y + 0.8, 2.2, 3.2, wt, wf, ws);
       const hole = P(a.x, y, 0.75);
       A.ellipse(c, hole[0], hole[1], 0.85 * hole[2], 0.8 * hole[2], s.warn && Math.floor(clock * 10) % 2 ? "#c1121f" : "#1a0b10");
     });
@@ -1040,7 +1074,8 @@
         const q = P(a.x + jit, y1, 0.75);
         c.lineCap = "round";
         line(p, q, INK, 1.05 * p[2]);
-        line(p, q, i % 2 ? "#8a5a30" : "#a9692f", 0.85 * p[2]);
+        const [ba, bb] = theme.ramBody || ["#8a5a30", "#a9692f"];
+        line(p, q, i % 2 ? ba : bb, 0.85 * p[2]);
         c.lineCap = "butt";
       });
     }
@@ -1048,6 +1083,10 @@
       if (tip < near()) return;
       const p = P(a.x + jit, tip, 0.75);
       const r = 0.72 * p[2];
+      if (theme.ramHead) {
+        theme.ramHead(p, r);
+        return;
+      }
       A.ellipse(c, p[0], p[1], r + 1.5, r + 1.5, INK);
       A.ellipse(c, p[0], p[1], r, r, "#7b838f");
       // testa di montone
@@ -1064,6 +1103,10 @@
 
   function drawSpikes(q) {
     const s = M.spikeState(q, race.t);
+    if (theme.spikes) {
+      theme.spikes(q, s);
+      return;
+    }
     for (let row = 1; row >= 0; row--) {
       const y = q.y0 + 0.4 + row * 1.25;
       if (y < near()) continue;
@@ -1094,6 +1137,10 @@
       c.stroke();
     });
     const rock = (x, y, z) => {
+      if (theme.rock) {
+        theme.rock(x, y, z);
+        return;
+      }
       const p = P(x, y, z);
       A.ellipse(c, p[0], p[1], 0.85 * p[2], 0.8 * p[2], INK);
       A.ellipse(c, p[0], p[1], 0.74 * p[2], 0.69 * p[2], "#7b7268");
@@ -1105,7 +1152,8 @@
       if (hit.y < near()) return;
       rock(hit.x, hit.y, 0.35);
       const p = P(hit.x, hit.y, 0.3);
-      A.drawDust(c, p[0], p[1], 1.6 * p[2], 0.35, q.seed);
+      if (theme.blast) theme.blast(p);
+      else A.drawDust(c, p[0], p[1], 1.6 * p[2], 0.35, q.seed);
     });
   }
 
@@ -1135,16 +1183,21 @@
         });
       }
     });
+    const x0 = row.list[0].x0;
     for (let i = 0; i <= 4; i++) {
-      const x = -13 + i * 2.5;
+      const x = x0 + i * 2.5;
       line(P(x, row.y, 0), P(x, row.y, 2.9), INK, 0.42 * s);
       line(P(x, row.y, 0), P(x, row.y, 2.9), "#d8cfbe", 0.3 * s);
     }
-    line(P(-13, row.y, 2.75), P(-3, row.y, 2.75), "#cbc1ae", 0.45 * s);
+    line(P(x0, row.y, 2.75), P(x0 + 10, row.y, 2.75), "#cbc1ae", 0.45 * s);
   }
 
   function drawLion(l, x, i) {
     if (l.y < near()) return;
+    if (theme.lion) {
+      theme.lion(l, x, i);
+      return;
+    }
     const p = P(x, l.y, 0);
     ground(x, l.y, 1.1, "rgba(30, 15, 10, 0.3)");
     const close = race.me.y > l.y - 9 && race.me.y < l.y + 2;
@@ -1176,6 +1229,10 @@
   // Biga lanciata di traverso: cavallo davanti, carro e auriga dietro
   function drawChariot(lane, x) {
     if (lane.y < near()) return;
+    if (theme.chariot) {
+      theme.chariot(lane, x);
+      return;
+    }
     const s = P(x, lane.y, 0)[2];
     const dir = Math.sign(lane.speed);
     const at = (dx, z) => P(x + dx * dir, lane.y, z);
@@ -1214,7 +1271,7 @@
   function drawLanes() {
     map.chariots.forEach((lane) => {
       if (lane.y < near()) return;
-      [[-13, -4], [-2.2, 2], [3.8, 9]].forEach(([x0, x1]) => {
+      (map.ruts || []).forEach(([x0, x1]) => {
         [-0.5, 0.5].forEach((d) => line(P(x0, lane.y + d, 0), P(x1, lane.y + d, 0), "rgba(122, 72, 40, 0.55)", Math.max(1, 0.12 * P(x0, lane.y, 0)[2])));
       });
     });
@@ -1223,6 +1280,10 @@
   function drawJumper(j) {
     const s = M.jumperAt(j, race.t);
     if (j.y < near()) return;
+    if (theme.jumper) {
+      theme.jumper(j, s);
+      return;
+    }
     if (s.up) {
       const p = P(s.x, j.y, s.z);
       const tilt = (s.u - 0.5) * 1.6 * s.side;
@@ -1249,6 +1310,10 @@
     if (map.support(p.x, h.y, race.t)) ground(p.x, h.y, 0.9, "rgba(30, 15, 10, 0.4)");
     const head = P(p.x, h.y, p.z);
     line(P(h.x, h.y, top), head, "#3b2a1a", Math.max(1, 0.2 * s));
+    if (theme.hammer) {
+      theme.hammer(h, p, s, head);
+      return;
+    }
     c.save();
     c.translate(head[0], head[1]);
     c.rotate(-p.a);
@@ -1266,6 +1331,10 @@
 
   function drawLog(lane, y) {
     if (y < near()) return;
+    if (theme.log) {
+      theme.log(lane, y);
+      return;
+    }
     const z = map.height(lane.x, y);
     const a = P(lane.x - lane.w / 2 + 0.1, y, z + 0.45);
     const b = P(lane.x + lane.w / 2 - 0.1, y, z + 0.45);
@@ -1347,15 +1416,16 @@
   // Archi di partenza e arrivo
   function drawArch(y, label, color) {
     if (y < near()) return;
-    const s = P(0, y, 0)[2];
-    [-4.7, 4.7].forEach((x) => {
+    const mid = map.pathX(y);
+    const s = P(mid, y, 0)[2];
+    [mid - 4.7, mid + 4.7].forEach((x) => {
       line(P(x, y, 0), P(x, y, 4.2), INK, 0.62 * s);
       line(P(x, y, 0), P(x, y, 4.2), "#e9e1cf", 0.44 * s);
       const t = P(x, y, 4.4);
       A.ellipse(c, t[0], t[1], 0.4 * s, 0.4 * s, GOLD);
     });
-    const a = P(-4.5, y, 4.2);
-    const b = P(4.5, y, 3.1);
+    const a = P(mid - 4.5, y, 4.2);
+    const b = P(mid + 4.5, y, 3.1);
     c.fillStyle = INK;
     c.fillRect(a[0] - 1, a[1] - 1, b[0] - a[0] + 2, b[1] - a[1] + 2);
     c.fillStyle = color;
@@ -1390,22 +1460,23 @@
     map.walls.forEach((w) => {
       for (let y = w.y0; y < w.y1; y += 2) [w.x0 - 0.15, w.x1 + 0.15].forEach((x) => add(y, () => drawFence(x, y)));
     });
-    // Colonne lungo la strada, tranne nei corridoi di traverso
-    for (let y = 4, i = 0; y < 296; y += 9, i++) {
-      if ((y > 28 && y < 46) || (y > 82 && y < 102)) continue;
+    // Colonne (o quello che dice il tema) lungo la strada, tranne nei corridoi di traverso
+    for (let y = 4, i = 0; y < map.end + 8; y += 9, i++) {
+      if (map.bare.some(([a, b]) => y > a && y < b)) continue;
       const mid = map.pathX(y);
-      const wide = y > 116 && y < 156 ? 9 : 8;
-      [-wide, wide].forEach((dx) => add(y, () => drawColumn(mid + dx, y, i)));
+      const wide = map.forks.some((f) => y > f.y0 - 4 && y < f.y1 + 6) ? 9.5 : 8;
+      [-wide, wide].forEach((dx) => add(y, () => (theme.column || drawColumn)(mid + dx, y, i)));
     }
+    if (theme.extra) theme.extra(add);
     map.arrows.forEach((a) => add(a.y, () => drawArrowMark(a)));
-    add(95.9, drawLanes);
+    if (theme.lanes !== false && map.chariots.length) add(Math.max(...map.chariots.map((l) => l.y)) + 0.9, drawLanes);
     map.arms.forEach((a) => { if (visible(a.cy - a.len, a.cy + a.len)) addArm(a, add); });
     map.rams.forEach((a) => { if (visible(a.wall - a.reach, a.wall + 1)) addRam(a, add); });
     map.spikes.forEach((q) => add(q.y0 + 0.2, () => drawSpikes(q)));
     map.boulders.forEach((q) => { if (visible(q.y0, q.y1)) addBoulder(q, add); });
     map.doors.forEach((row) => add(row.y, () => drawDoorRow(row)));
     map.lions.forEach((l) => {
-      [-6, 6].forEach((dx) => add(l.y + 0.9, () => drawDen(l.x + dx, l.y + 0.9)));
+      if (map.id === "colosseo") [-6, 6].forEach((dx) => add(l.y + 0.9, () => drawDen(l.x + dx, l.y + 0.9)));
       M.lionXs(l, race.t).forEach((x, i) => { if (Math.abs(x - l.x) < 6) add(l.y, () => drawLion(l, x, i)); });
     });
     map.chariots.forEach((lane) => M.chariotXs(lane, race.t).forEach((x) => add(lane.y, () => drawChariot(lane, x))));
@@ -1422,10 +1493,10 @@
       [left, right].forEach((x) => add(q.y, () => drawFlag(x, q.y, q.z, race.me.cp >= i)));
     });
     add(1.8, () => drawArch(1.8, "PARTENZA", "#22618f"));
-    add(map.emperor.y0 + 0.7, drawEmperorZone);
+    if (map.emperor) add(map.emperor.y0 + 0.7, drawEmperorZone);
     add(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f"));
     // si vede da lontano, anche oltre il resto
-    if (map.finish + 6 - cam.y < 100) items.push({ key: map.finish + 6, fn: drawEmperor });
+    if (map.emperor && map.finish + 6 - cam.y < 100) items.push({ key: map.finish + 6, fn: drawEmperor });
     race.runners.forEach((r) => add(r.y - 0.05, () => drawRunner(r)));
     fx.forEach((q) => add(q.y - 0.1, () => {
       if (q.y < near()) return;
@@ -1436,7 +1507,7 @@
       else if (q.kind === "wood") {
         c.fillStyle = "#a9692f";
         c.fillRect(p[0], p[1], 0.35 * p[2], 0.14 * p[2]);
-      } else A.ellipse(c, p[0], p[1], (q.kind === "drop" ? 0.13 : 0.24) * p[2], (q.kind === "drop" ? 0.18 : 0.16) * p[2], q.kind === "drop" ? "#d9f6ff" : "#fbeccb");
+      } else A.ellipse(c, p[0], p[1], (q.kind === "drop" ? 0.13 : 0.24) * p[2], (q.kind === "drop" ? 0.18 : 0.16) * p[2], q.kind === "drop" ? theme.splash || "#d9f6ff" : "#fbeccb");
       c.globalAlpha = 1;
     }));
 
@@ -1459,13 +1530,18 @@
     c.save();
     if (shake > 0) c.translate(rand(-4, 4) * shake, rand(-4, 4) * shake);
     // Spalti in lontananza: scorrono poco quando la strada gira
-    c.save();
-    c.translate(240 - cam.x * 1.6, HOR);
-    c.scale(1.2, 1);
-    c.translate(-240, -152);
-    A.drawArena(c, "giorno", clock, excite);
-    c.restore();
-    drawWaterAndCrocs();
+    if (theme.backdrop) {
+      theme.backdrop();
+      theme.below();
+    } else {
+      c.save();
+      c.translate(240 - cam.x * 1.6, HOR);
+      c.scale(1.2, 1);
+      c.translate(-240, -152);
+      A.drawArena(c, "giorno", clock, excite);
+      c.restore();
+      drawWaterAndCrocs();
+    }
     drawWorld();
     // Foschia in fondo
     const haze = c.createLinearGradient(0, HOR - 4, 0, HOR + 30);
@@ -1476,6 +1552,11 @@
     c.fillRect(-10, HOR - 4, W + 20, 34);
     c.restore();
   }
+
+  const THEMES = CORSA_TEMI({
+    c, P, line, poly, block, slab, ground, A, M, W, H, HOR, TAU, INK, GOLD, near,
+    cam: () => cam, map: () => map, t: () => race.t, clock: () => clock
+  });
 
   // ----------------------------------------
   // 7. SCRITTE, MENU E PREMIAZIONE
@@ -1528,7 +1609,7 @@
     A.drawArena(c, "tramonto", clock, 0.25);
     dim(0.3);
     A.title(c, "AI LEONI!", 240, 52, 44, GOLD);
-    A.title(c, "LA CORSA A OSTACOLI DEL COLOSSEO", 240, 74, 11.5, "#fdf3d3");
+    A.title(c, "CORSE A OSTACOLI: COLOSSEO, VALLÀ, VEDELAGO, RIESE", 240, 74, 11.5, "#fdf3d3");
     drawPanel(16, 86, 448, 110);
     const ids = lineup();
     const step = Math.min(66, 440 / ids.length);
@@ -1540,8 +1621,8 @@
       A.text(c, nameOf(id).toUpperCase(), x, 168, 10, "#fdfcf8", "center", 58);
       A.text(c, id === me ? "TU" : "COMPUTER", x, 178, 8, id === me ? "#06d6a0" : "#b9a9b4", "center", 58);
     });
-    const best = readBest();
-    A.text(c, best && !isOnline() ? `Il tuo record: ${clockText(best)}` : "Primo al traguardo vince. L'ultimo... ai leoni.", 240, 191, 10.5, "#fdf3d3");
+    const best = M.LIST[pick] ? readBest(M.LIST[pick].id) : 0;
+    A.text(c, best && !isOnline() ? `Il tuo record su ${pickName()}: ${clockText(best)}` : "Primo al traguardo vince. L'ultimo... ai leoni.", 240, 191, 10.5, "#fdf3d3");
   }
 
   function drawHelp() {
@@ -1608,9 +1689,8 @@
   function drawEmperorCall() {
     const e = map.emperor;
     const r = race.me;
-    if (r.time !== null || r.y < e.y0 - 6 || r.y > e.y1) return;
+    if (!e || r.time !== null || r.y < e.y0 - 6 || r.y > e.y1) return;
     const g = M.emperorAt(e, race.t);
-    once(`gong${Math.floor(race.t / e.period)}`, 0, () => {});
     const k = Math.floor(race.t / e.period);
     if (g.warn) once(`w${k}`, 0, () => sfx("tick"));
     if (g.look) once(`l${k}`, 0, () => sfx("gong"));
@@ -1621,6 +1701,21 @@
       A.title(c, "FERMO!", 240, 112, 32, "#ef476f");
     } else if (g.warn) A.title(c, "SI STA GIRANDO...", 240, 110, 18, GOLD);
     else A.title(c, "CORRI!", 240, 110, 18, "#06d6a0");
+  }
+
+  // Il treno fischia un attimo prima
+  function drawTrainCall() {
+    const r = race.me;
+    map.chariots.forEach((lane, i) => {
+      if (lane.kind !== "treno" || r.time !== null || lane.y - r.y > 11 || r.y - lane.y > 1.5) return;
+      const coming = M.chariotXs(lane, race.t).some((x) => {
+        const d = (r.x - x) * Math.sign(lane.speed);
+        return d > -6 && d < Math.abs(lane.speed) * 1.6;
+      });
+      if (!coming) return;
+      once(`train${i}_${Math.floor((race.t * Math.abs(lane.speed) + lane.offset) / (lane.x1 - lane.x0))}`, 0, () => tune([370, 370], 180, "sawtooth", 0.05));
+      if (Math.floor(clock * 7) % 2) A.title(c, lane.speed > 0 ? "▶▶ IL TRENO!" : "IL TRENO! ◀◀", 240, 112, 19, "#ffd166");
+    });
   }
 
   function drawToast() {
@@ -1734,11 +1829,12 @@
       }
       drawScene(dt);
       if (phase === "fly") {
-        A.title(c, "COLOSSEO", 240, 92, 30, GOLD);
+        A.title(c, map.name, 240, 92, 30, GOLD);
         A.title(c, "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
       } else {
         drawHud();
         drawEmperorCall();
+        drawTrainCall();
         if (phase === "count") {
           const n = 3 - Math.floor(t / 0.8);
           once(`n${n}`, (3 - n) * 0.8, () => sfx("tick"));
@@ -1826,13 +1922,13 @@
       ]);
       return;
     }
-    game.ask("CANCELLO I • AI LEONI!", "Il Colosseo è allagato e pieno di trappole. Si corre: l'ultimo che arriva è la cena.", [
+    game.ask("CANCELLO I • AI LEONI!", "Corse a ostacoli piene di trappole. L'ultimo che arriva è la cena.", [
       { text: "Entro nell'arena", action: openCorsa },
       {
         text: "Come si gioca?",
         action: () => game.say("CANCELLO I • AI LEONI!", [
           "Corsa a ostacoli: ti muovi, salti e ti tuffi. Se cadi in acqua riparti dall'ultima bandierina.",
-          "Attento a clave rotanti, zattere, leoni, lastre che crollano, martelli e botti.",
+          "Quattro piste: Colosseo, Vallà, Vedelago e Riese. Ognuna ha le sue trappole.",
           "Chi arriva primo vince l'alloro. Chi arriva ultimo viene giustiziato alla romana."
         ])
       },
