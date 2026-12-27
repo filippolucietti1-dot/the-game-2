@@ -200,7 +200,7 @@
     r.ox = r.x;
     r.oy = r.y;
 
-    const under = r.vz <= 0 ? map.support(r.x, r.y, t) : null;
+    const under = r.vz <= 0 ? map.support(r.x, r.y, t, r.z) : null;
     // Si atterra, oppure si segue il pavimento che scende
     const stands = under && ((r.z <= under.z && r.z > under.z - 0.6) || (!r.air && r.z > under.z && r.z - under.z < 0.4));
     if (stands) {
@@ -215,7 +215,7 @@
       }
     } else r.air = true;
 
-    if (r.z < FALL_OUT) {
+    if (r.z < (map.fallOut || FALL_OUT)) {
       r.state = "out";
       r.timer = 1.15;
       r.falls++;

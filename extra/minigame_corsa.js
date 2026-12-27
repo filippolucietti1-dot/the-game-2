@@ -234,6 +234,10 @@
     const ids = lineup();
     const lv = LEVELS[level];
     map.ease(lv.ease, lv.less);
+    if (map.survive) {
+      startSurvival(ids, lv);
+      return;
+    }
     // Posti di partenza mescolati, su due file
     const spots = ids.map((id, i) => ({ x: ((i % 4) - (Math.min(4, ids.length) - 1) / 2) * 1.7 + (i >= 4 ? 0.7 : 0), y: i >= 4 ? -1.4 : 0.3 }));
     spots.sort(() => Math.random() - 0.5);
@@ -255,6 +259,75 @@
     setPhase("fly");
   }
 
+  // ---- La Fossa: niente traguardo, resta l'ultimo ----
+  const PIT_UP = 9.6;       // quanto sta in alto la telecamera sopra al tuo piano
+  const PIT_BACK = 13;
+
+  function startSurvival(ids, lv) {
+    const spots = map.spots(ids.length);
+    spots.sort(() => Math.random() - 0.5);
+    const runners = ids.map((id, i) => E.newRunner(id, spots[i].x, spots[i].y, { cpu: id !== me, pace: (id === me ? 1 : rand(...lv.pace)) * 0.72, out: false }));
+    race = {
+      runners,
+      me: runners[0],
+      minds: runners.map((r) => (r.cpu ? { skill: rand(...lv.skill), wait: 0, move: { x: 0, y: 0 } } : null)),
+      t: 0, acc: 0, first: null, mine: null, order: null, record: false
+    };
+    death = null;
+    fx = [];
+    toast = null;
+    shake = 0;
+    excite = 0.2;
+    cam.x = race.me.x * 0.6;
+    cam.y = race.me.y - PIT_BACK;
+    cam.z = PIT_UP;
+    setPhase("count");
+  }
+
+  const standing = () => race.runners.filter((r) => r.time === null);
+
+  // Un passo della Fossa per tutti quelli ancora in piedi
+  function survivalStep(mine, emit) {
+    race.runners.forEach((r, i) => {
+      if (r.time !== null) return;
+      const inp = r.cpu ? map.think(r, race.minds[i], race.t, E.STEP, Math.random) : mine;
+      E.step(r, inp, race.t, E.STEP, map, emit);
+      if (r.state === "out") r.time = race.t;      // fuori: ha resistito fin qui
+      if (!r.cpu) {
+        mine.jump = false;
+        mine.dive = false;
+      }
+      if (r.time === null && map.touch(r, race.t) && !r.cpu && emit) beep(190, 0.05, "square", 0.03);
+    });
+    E.bump(standing(), emit);
+    map.tick(race.t);
+    race.t += E.STEP;
+    // Ne è rimasto uno solo: ha vinto
+    const alive = standing();
+    if (race.order === null && alive.length <= 1) {
+      if (alive[0]) alive[0].time = race.t;
+      race.order = ranking();
+      race.endAt = clock + 1.8;
+      if (emit) say(race.order[0] === race.me ? "HAI VINTO!" : "FINE!", GOLD, 2);
+    }
+  }
+
+  function stepSurvival(dt) {
+    race.acc += dt;
+    const mine = myInput();
+    while (race.acc >= E.STEP && !race.order) {
+      race.acc -= E.STEP;
+      survivalStep(mine, onEvent);
+    }
+    if (race.order && clock >= race.endAt) finishRace();
+  }
+
+  // Sei già fuori e non vuoi guardare: la partita finisce subito
+  function skipSurvival() {
+    for (let i = 0; i < 20000 && !race.order; i++) survivalStep(pending, null);
+    finishRace();
+  }
+
   function say(text, color = GOLD, dur = 1.3) {
     toast = { text, color, at: clock, until: clock + dur };
   }
@@ -273,7 +346,14 @@
   function onEvent(name, r) {
     const mine = r === race.me;
     const near = mine || Math.abs(r.y - race.me.y) < 14;
-    if (name === "fall") {
+    if (name === "fall" && map.survive) {
+      excite = 1;
+      sfx("roar");
+      if (mine) {
+        shake = 0.4;
+        say("NELLA FOSSA!", "#ef476f", 2);
+      } else say(`${nameOf(r.id).toUpperCase()} NELLA FOSSA`, "#fdf3d3", 1.2);
+    } else if (name === "fall") {
       burst(r.x, r.y, -3.2, "drop", 14);
       if (near) sfx("splash");
       if (mine) say(...(theme.fall || ["SPLASH!", "#4cc9f0"]));
@@ -326,6 +406,8 @@
 
   function ranking() {
     return race.runners.slice().sort((a, b) => {
+      // Nella Fossa sta davanti chi ha resistito di più (chi è ancora in piedi davanti a tutti)
+      if (map.survive) return (b.time === null ? 1e9 : b.time) - (a.time === null ? 1e9 : a.time) || b.z - a.z;
       if (a.time !== null || b.time !== null) return (a.time === null ? 1e9 : a.time) - (b.time === null ? 1e9 : b.time);
       return b.prog - a.prog;
     });
@@ -363,7 +445,8 @@
     if (race.order.length > 1) {
       death = {
         id: last.id,
-        def: A.DEATHS[Math.floor(Math.random() * A.DEATHS.length)],
+        // dalla Fossa si finisce per forza dai leoni
+        def: map.survive ? A.DEATHS.find((d) => d.id === "leoni") : A.DEATHS[Math.floor(Math.random() * A.DEATHS.length)],
         line: EPITAPHS[Math.floor(Math.random() * EPITAPHS.length)],
         theme: ["giorno", "tramonto", "notte"][Math.floor(Math.random() * 3)]
       };
@@ -459,6 +542,7 @@
         btn("again", "RIVINCITA", 356, 250, 114, 30, "green", startRace)
       ] : [];
     }
+    if (phase === "race" && map.survive && race.me.time !== null && !race.order) return [quit, btn("end", "VAI ALLA FINE", 356, 254, 118, 28, "gold", skipSurvival)];
     return [quit];
   }
 
@@ -886,7 +970,7 @@
   function drawYou() {
     const r = race.me;
     if (r.state === "out" || r.y < near() - 1) return;
-    const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
+    const top = P(r.x, r.y, (map.survive ? r.z : Math.max(0, r.z)) + 2.25);
     const label = phase === "race" ? "TU" : `TU SEI ${nameOf(r.id).toUpperCase()}`;
     const size = phase === "race" ? 9 : 11;
     c.save();
@@ -914,7 +998,7 @@
     // Chi è quasi addosso alla telecamera coprirebbe lo schermo: sfuma e sparisce
     const solid = mine ? 1 : clamp((r.y - cam.y - 4.6) / 1.6, 0, 1);
     if (solid <= 0 || r.y < near() - 1) return;
-    const p = P(r.x, r.y, Math.max(-6, r.z));
+    const p = P(r.x, r.y, map.survive ? r.z : Math.max(-6, r.z));
     const s = p[2];
     const k = (1.75 * s) / 28; // pixel dello schermo per pixel del disegno
     // Chi ti passa davanti diventa trasparente: il tuo personaggio si vede sempre
@@ -924,7 +1008,7 @@
       const q = P(you.x, you.y, you.z);
       if (Math.abs(q[0] - p[0]) < 0.55 * (s + q[2])) veil = 0.35;
     }
-    const under = map.support(r.x, r.y, race.t);
+    const under = map.support(r.x, r.y, race.t, r.z);
     if (!ghost && under && r.z >= under.z - 0.1) {
       ground(r.x, r.y, 0.42 * (1 - clamp((r.z - under.z) / 4, 0, 0.6)), "rgba(30, 15, 10, 0.35)", under.z);
       if (mine) {
@@ -968,7 +1052,7 @@
     c.drawImage(img, -20 * k, -36 * k, 40 * k, 44 * k);
     c.restore();
     if (ghost || (r.state === "out" && r.z <= -3) || solid < 1) return;
-    const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
+    const top = P(r.x, r.y, (map.survive ? r.z : Math.max(0, r.z)) + 2.25);
     if (!mine && s > 17 && finale < 0.3) {
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
       A.text(c, nameOf(r.id).toUpperCase(), top[0], top[1], 7.5, "#fdf3d3");
@@ -2052,6 +2136,42 @@
     items.forEach((it) => it.fn());
   }
 
+  // La Fossa: un piano alla volta, dal più basso. I piani sopra di te si vedono appena
+  function drawPitWorld() {
+    const who = race.me.time === null ? race.me : standing()[0] || race.me;
+    const mineLevel = map.layerOf(who.z);
+    for (let k = map.layers.length - 1; k >= 0; k--) {
+      const depth = k - mineLevel;
+      theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t);
+      race.runners
+        .filter((r) => r.time === null && map.layerOf(r.z) === k)
+        .sort((a, b) => b.y - a.y)
+        .forEach((r) => drawRunner(r));
+    }
+    // chi sta precipitando nella fossa
+    race.runners.forEach((r) => {
+      if (r.time === null) return;
+      const since = race.t - r.time;
+      if (since > 1) return;
+      const p = P(r.x, r.y, Math.max(map.pit, map.fallOut - since * 6));
+      const k = (1.75 * p[2]) / 28;
+      c.save();
+      c.globalAlpha = 1 - since;
+      c.translate(p[0], p[1]);
+      c.rotate(since * 9);
+      c.drawImage(heroImage(r.id, "down", 2), -20 * k, -36 * k, 40 * k, 44 * k);
+      c.restore();
+    });
+    fx.forEach((q) => {
+      if (q.y < near()) return;
+      const p = P(q.x, q.y, q.z);
+      c.globalAlpha = 1 - q.age / q.life;
+      if (q.kind === "star") A.drawStar(c, p[0], p[1], 0.3 * p[2], GOLD);
+      else A.ellipse(c, p[0], p[1], 0.24 * p[2], 0.16 * p[2], "#fbeccb");
+      c.globalAlpha = 1;
+    });
+  }
+
   function drawScene(dt) {
     fx.forEach((q) => {
       q.age += dt;
@@ -2080,8 +2200,9 @@
       drawWaterAndCrocs();
     }
     if (finale > 0.02) drawThrone();
-    drawWorld();
-    if (race.me.state !== "out") drawRunner(race.me, true);
+    if (map.survive) drawPitWorld();
+    else drawWorld();
+    if (race.me.state !== "out" && !(map.survive && race.me.time !== null)) drawRunner(race.me, true);
     // Foschia in fondo
     const mist = theme.haze || "251, 233, 189";
     const haze = c.createLinearGradient(0, hor - 4, 0, hor + 34);
@@ -2095,10 +2216,12 @@
     c.restore();
   }
 
-  const THEMES = CORSA_TEMI({
+  const TOOLS = {
     c, P, line, poly, block, slab, ground, A, M, W, H, HOR, TAU, INK, GOLD, near,
-    cam: () => cam, map: () => map, t: () => race.t, clock: () => clock
-  });
+    cam: () => cam, map: () => map, t: () => race.t, clock: () => clock, hor: () => hor, excite: () => excite
+  };
+  const THEMES = CORSA_TEMI(TOOLS);
+  if (window.CORSA_FOSSA_TEMA) THEMES.fossa = CORSA_FOSSA_TEMA(TOOLS);
 
   // ----------------------------------------
   // 7. SCRITTE, MENU E PREMIAZIONE
@@ -2151,7 +2274,7 @@
     A.drawArena(c, "tramonto", clock, 0.25);
     dim(0.3);
     A.title(c, "AI LEONI!", 240, 52, 44, GOLD);
-    A.title(c, "CORSE A OSTACOLI: COLOSSEO, VALLÀ, VEDELAGO, RIESE", 240, 74, 11.5, "#fdf3d3");
+    A.title(c, "COLOSSEO, VALLÀ, VEDELAGO, RIESE E LA FOSSA", 240, 74, 11.5, "#fdf3d3");
     drawPanel(16, 86, 448, 110);
     const ids = lineup();
     const step = Math.min(66, 440 / ids.length);
@@ -2164,7 +2287,8 @@
       A.text(c, id === me ? "TU" : "COMPUTER", x, 178, 8, id === me ? "#06d6a0" : "#b9a9b4", "center", 58);
     });
     const best = M.LIST[pick] ? readBest(M.LIST[pick].id) : 0;
-    A.text(c, best && !isOnline() ? `Il tuo record su ${pickName()}: ${clockText(best)}` : "Primo al traguardo vince. L'ultimo... ai leoni.", 240, 191, 10.5, "#fdf3d3");
+    const goal = M.LIST[pick] && M.LIST[pick].id === "fossa" ? "Le mattonelle cadono: vince l'ultimo che resta in piedi." : "Primo al traguardo vince. L'ultimo... ai leoni.";
+    A.text(c, best && !isOnline() ? `Il tuo record su ${pickName()}: ${clockText(best)}` : goal, 240, 191, 10.5, "#fdf3d3");
   }
 
   function drawHelp() {
@@ -2179,8 +2303,9 @@
       "Certe porte sono finte, certe sono di pietra.",
       "Al Colosseo, se l'Imperatore guarda, stai fermo.",
       "Chi arriva ultimo non fa una bella fine.",
-      "FACILE, NORMALE, DIFFICILE cambiano anche la pista."
-    ].forEach((s, i) => A.text(c, s, 240, 76 + i * 19, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
+      "FACILE, NORMALE, DIFFICILE cambiano anche la pista.",
+      "Nella Fossa non fermarti: resta l'ultimo in piedi."
+    ].forEach((s, i) => A.text(c, s, 240, 74 + i * 17.5, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
   }
 
   function drawHud() {
@@ -2216,7 +2341,22 @@
       const left = Math.max(0, Math.ceil(AFTER_FIRST - (race.t - race.first)));
       if (left <= 15) A.title(c, `ANCORA ${left}`, finale > 0.5 ? 390 : 240, 46, 15, "#ef476f");
     }
-    // levetta e bottoni per le dita
+    drawTouch();
+  }
+
+  function drawPitHud() {
+    const left = standing().length;
+    drawPanel(6, 6, 100, 24);
+    A.text(c, `IN PIEDI ${left}/${race.runners.length}`, 56, 22, 11, race.me.time === null ? GOLD : "#fdfcf8", "center", 92);
+    drawPanel(190, 6, 100, 24);
+    A.text(c, race.me.time === null ? `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}` : "SEI FUORI", 240, 22, 11, race.me.time === null ? "#fdfcf8" : "#ef476f", "center", 92);
+    drawPanel(356, 6, 66, 20);
+    A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
+    if (race.me.time === null) drawTouch();
+  }
+
+  // levetta e bottoni per le dita
+  function drawTouch() {
     if (stick) {
       A.ellipse(c, stick.ox, stick.oy, 34, 34, "rgba(255, 255, 255, 0.16)");
       A.ellipse(c, stick.ox + stick.x * 20, stick.oy - stick.y * 20, 14, 14, "rgba(255, 255, 255, 0.55)");
@@ -2329,7 +2469,7 @@
       A.text(c, r.time !== null ? clockText(r.time) : `al ${Math.round(clamp(r.prog / map.total, 0, 1) * 100)}%`, 460, y, 11.5, "#fdf3d3", "right");
     });
     const mine = race.me;
-    const note = race.record ? "NUOVO RECORD!" : `${mine.falls} ${mine.falls === 1 ? "caduta" : "cadute"}, ${mine.hits} ${mine.hits === 1 ? "botta" : "botte"}`;
+    const note = map.survive ? `Hai resistito ${clockText(mine.time)}` : race.record ? "NUOVO RECORD!" : `${mine.falls} ${mine.falls === 1 ? "caduta" : "cadute"}, ${mine.hits} ${mine.hits === 1 ? "botta" : "botte"}`;
     A.text(c, note, 122, 270, 11.5, race.record ? GOLD : "#fdf3d3");
   }
 
@@ -2355,7 +2495,10 @@
       say("VIA!", "#06d6a0", 0.8);
       sfx("go");
     } else if (phase === "death" && now() > A.DEATH_TIME) showResults();
-    if (phase === "race" && !overlay) stepRace(dt);
+    if (phase === "race" && !overlay) {
+      if (map.survive) stepSurvival(dt);
+      else stepRace(dt);
+    }
 
     const t = now();
     // Il browser può azzerare la tela (intoppo della scheda grafica, scheda lasciata in secondo
@@ -2369,7 +2512,14 @@
     else {
       // Telecamera
       if (phase !== "race") finale = 0;
-      if (phase === "fly") {
+      if (map.survive) {
+        // la telecamera segue te, o chi è rimasto, e scende di piano con lui
+        const who = race.me.time === null ? race.me : standing()[0] || race.me;
+        const k = phase === "count" ? 1 : Math.min(1, dt * 5);
+        cam.x += (who.x * 0.75 - cam.x) * k;
+        cam.y += (who.y - PIT_BACK - cam.y) * k;
+        cam.z += (map.layers[map.layerOf(who.z)] + PIT_UP - cam.z) * Math.min(1, dt * 3);
+      } else if (phase === "fly") {
         const k = ease(t / FLY_T);
         cam.y = (map.finish - 14) * (1 - k) + (race.me.y - BACK) * k;
         cam.x = map.pathX(cam.y + BACK) * (1 - k) + race.me.x * 0.6 * k;
@@ -2396,16 +2546,19 @@
         }
       }
       const tilt = finale * finale * (3 - 2 * finale);
-      hor = HOR + (HOR_END - HOR) * tilt;
+      hor = map.survive ? 56 : HOR + (HOR_END - HOR) * tilt;
       drop = DROP_END * tilt;
       drawScene(dt);
       if (phase === "fly") {
         A.title(c, map.name, 240, 92, 30, GOLD);
         A.title(c, "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
       } else {
-        drawHud();
-        drawEmperorCall();
-        drawTrainCall();
+        if (map.survive) drawPitHud();
+        else {
+          drawHud();
+          drawEmperorCall();
+          drawTrainCall();
+        }
         if (phase === "count") {
           const n = 3 - Math.floor(t / 0.8);
           once(`n${n}`, (3 - n) * 0.8, () => sfx("tick"));
