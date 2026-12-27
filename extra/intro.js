@@ -32,12 +32,15 @@
   replayBtn.style.padding = "5px 12px";
   replayBtn.style.display = "none";
 
-  const hintEl = startOverlay.querySelector(".controls-hint");
-  if (hintEl) {
-    startOverlay.insertBefore(replayBtn, hintEl);
-  } else {
-    startOverlay.appendChild(replayBtn);
-  }
+  // Accanto alla Storia: modalità Online (extra/online.js)
+  const onlineBtn = document.createElement("button");
+  onlineBtn.id = "btn-online";
+  onlineBtn.textContent = "ONLINE";
+  onlineBtn.className = "pixel-btn cyan";
+  const modeRow = document.createElement("div");
+  modeRow.className = "menu-actions";
+  startBtn.replaceWith(modeRow);
+  modeRow.append(startBtn, onlineBtn, replayBtn);
 
   // Canvas dedicato all'intro sopra #gameCanvas
   const introCanvas = document.createElement("canvas");
@@ -60,7 +63,7 @@
   const H = 288;
 
   // Stato interno dell'intro
-  let mode = "title"; // "title" | "cutscene" | "fadeout" | "done"
+  let mode = "title"; // "title" | "online" | "cutscene" | "fadeout" | "done"
   let time = 0;
   let lastTs = 0;
   let fadeAlpha = 0;
@@ -155,7 +158,7 @@
 
   function updateStartButtons() {
     const seen = Boolean(state.flags && state.flags.intro_seen);
-    startBtn.textContent = seen ? "CONTINUA PARTITA" : "TOCCA PER INIZIARE";
+    startBtn.textContent = seen ? "CONTINUA STORIA" : "STORIA";
     replayBtn.style.display = seen ? "inline-block" : "none";
   }
 
@@ -244,13 +247,34 @@ if (showWakeUpMsg && !wasAlreadySeen && typeof g !== "undefined") {        g.say
     startCutscene();
   });
 
+  onlineBtn.addEventListener("click", () => {
+    if (!window.ONLINE || mode !== "title") return;
+    initAudio();
+    playBeep(660, 0.08);
+    mode = "online";
+    startOverlay.classList.add("hidden");
+    ONLINE.openPanel("character", {
+      onCancel: () => {
+        mode = "title";
+        startOverlay.classList.remove("hidden");
+      },
+      onStart: () => {
+        mode = "done";
+        introCanvas.style.display = "none";
+      }
+    });
+  });
+
   // Controlli da tastiera (Schermata titolo + filmato introduttivo)
   window.addEventListener("keydown", (e) => {
     if (mode === "title") {
-      if (["Space", "Enter", "KeyZ"].includes(e.code) && !e.repeat) {
+      if (["ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+        (e.code === "ArrowRight" ? onlineBtn : startBtn).focus();
+      } else if (["Space", "Enter", "KeyZ"].includes(e.code) && !e.repeat) {
         if (document.activeElement === replayBtn) return;
         e.preventDefault();
-        startBtn.click();
+        (document.activeElement === onlineBtn ? onlineBtn : startBtn).click();
       }
       return;
     }
@@ -561,7 +585,7 @@ if (showWakeUpMsg && !wasAlreadySeen && typeof g !== "undefined") {        g.say
     lastTs = ts;
     time += dt;
 
-    if (mode === "title") {
+    if (mode === "title" || mode === "online") {
       drawSkyAndTown(false, false);
       const logoBob = Math.sin(time * 2.2) * 3;
       drawLogo(68 + logoBob, 1);

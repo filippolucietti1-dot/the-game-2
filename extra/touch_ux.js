@@ -47,6 +47,11 @@ function isBossDodgeActive() {
       return { active: [], aLabel: "...", bLabel: "...", focus: [] };
     }
 
+    // Scelta del personaggio e della stanza online
+    if (document.getElementById("onlinePanel")) {
+      return { active: ["up", "down", "left", "right", "a", "b"], aLabel: "OK", bLabel: "INDIETRO", focus: ["a"] };
+    }
+
     // Schermata titolo o cutscene intro
     if (isVisible("introCanvas")) {
       const onTitle = isVisible("start-overlay");

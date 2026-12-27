@@ -764,3 +764,82 @@ html, body {
   .menu-tab { padding: 3px 6px; font-size: 9px; }
   .pixel-btn { padding: 5px 12px; font-size: 10px; }
 }
+
+/* Modalità Online: scelta del personaggio, stanza e codice */
+.pixel-btn.cyan { background: #4cc9f0; }
+.pixel-btn.blue { background: #3a86ff; color: #ffffff; }
+.pixel-btn:disabled { opacity: 0.4; cursor: default; }
+.pixel-btn:focus-visible,
+.online-panel .pixel-btn:focus { outline: 3px solid #ffd166; outline-offset: 1px; }
+
+.online-panel { z-index: 16; }
+
+.online-cards {
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  max-width: 460px;
+}
+
+.online-card {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: #1b1b2e;
+  color: #b8b8d0;
+  border: 2px solid #444466;
+  border-radius: 6px;
+  padding: 6px 2px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.online-card canvas {
+  width: 100%;
+  max-width: 60px;
+  image-rendering: pixelated;
+}
+
+.online-card.picked {
+  background: #2b2d4a;
+  color: #ffd166;
+  border-color: #ffd166;
+}
+
+.online-card:focus { outline: none; }
+.online-card:disabled { opacity: 0.35; cursor: default; }
+
+.online-note {
+  margin: 0;
+  min-height: 13px;
+  font-size: 11px;
+  color: #ffd166;
+}
+
+.online-choices,
+.online-keys {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.online-keys { display: grid; grid-template-columns: repeat(5, 46px); gap: 5px; }
+.online-keys .pixel-btn { background: #2e2e42; color: #ffffff; border-color: #444466; padding: 7px 0; font-size: 14px; }
+
+.online-code {
+  font-size: 24px;
+  font-weight: bold;
+  color: #4cc9f0;
+  letter-spacing: 2px;
+}
+
+.online-only,
+.online-mode .menu-tabs,
+.online-mode #menu-quest-box,
+.online-mode #btn-reset { display: none; }
+.online-mode .online-only { display: inline-block; }

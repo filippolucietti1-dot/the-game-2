@@ -4415,9 +4415,10 @@ function render() {
   });
 
   getFollowerRenderList().forEach((f) => actors.push(f));
+  if (window.ONLINE) ONLINE.getActors(map.id).forEach((o) => actors.push(o));
 
   actors.push({
-    id: "nick",
+    id: window.ONLINE ? ONLINE.getCharacter() : "nick",
     kind: "human",
     px: player.px,
     py: player.py,
@@ -4443,7 +4444,7 @@ drawDog(a.px - camX, a.py - camY, a.dir, a.variant, a.isHappy);    } else {
         a.step,
         a.hairStyle,
         a.id,
-        a.isMoving ? player.moveProgress : 0
+        a.isMoving ? (a.progress ?? player.moveProgress) : 0
       );
     }
 
@@ -4455,6 +4456,7 @@ drawDog(a.px - camX, a.py - camY, a.dir, a.variant, a.isHappy);    } else {
   });
 
   if (window.VISUALS) VISUALS.renderWorldEffects(ctx, map, camX, camY, entities);
+  if (window.ONLINE) ONLINE.drawNames(ctx, map.id, camX, camY);
 
   drawHudBanner(map);
   if (typeof drawInteractHint === "function") drawInteractHint(map);

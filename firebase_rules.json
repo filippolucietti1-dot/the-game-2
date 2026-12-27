@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "stanze": {
+      "$codice": {
+        "giocatori": {
+          ".read": "$codice.matches(/^[0-9]{4}$/)",
+          "$chi": {
+            ".write": "$codice.matches(/^[0-9]{4}$/) && $chi.matches(/^(nick|pippo|crose|albi|face|ema|cri)$/)",
+            ".validate": "newData.hasChildren(['s', 'm', 'x', 'y', 'd', 'v', 't'])",
+            "s": { ".validate": "newData.isString() && newData.val().length <= 20" },
+            "m": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "x": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 200" },
+            "y": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 200" },
+            "d": { ".validate": "newData.isString() && newData.val().matches(/^(up|down|left|right)$/)" },
+            "v": { ".validate": "newData.isNumber()" },
+            "t": { ".validate": "newData.val() === now" },
+            "$altro": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
