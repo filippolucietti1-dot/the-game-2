@@ -199,7 +199,7 @@
   // Per ogni colpo: la scritta e il suono
   const HITS = {
     clava: ["BOOM!"], leone: ["ROOAR!", "roar"], martello: ["SBAM!"], botte: ["CRASH!"], ariete: ["STONK!"],
-    biga: ["TRAVOLTO!"], coccodrillo: ["GNAM!"], punte: ["AHI!"], masso: ["PATAPAM!", "boom"], freccia: ["ZAC!", "slash"],
+    biga: ["TRAVOLTO!"], coccodrillo: ["GNAM!"], punte: ["AHI!"], masso: ["PATAPAM!", "boom"], freccia: ["TI HA VISTO!", "slash"],
     cane: ["BAU BAU!"], pecora: ["BEEEE!"], auto: ["CRASH!", "boom"], trattore: ["SBAM!", "boom"], getto: ["SPRUZZ!", "splash"],
     campana: ["DONG!", "gong"], pallone: ["BOING!"], vaso: ["CRASH!", "smash"], portone: ["SBAM!"], tombino: ["FLUSH!", "splash"],
     toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
@@ -1469,7 +1469,19 @@
     for (let i = 0; i < 10; i++) slab(-5 + i, -4 + i, y, y + 0.7, 0.01, 0.01, i % 2 ? "#c1121f" : "#fdf3d3", "#c1121f", "#c1121f");
   }
 
-  // Archi di partenza e arrivo
+  // La partenza è dipinta per terra: uno striscione coprirebbe la vista del primo ostacolo
+  function drawStartLine(y) {
+    if (y < near()) return;
+    const mid = map.pathX(y);
+    for (let row = 0; row < 2; row++) {
+      for (let i = 0; i < 16; i++) {
+        const color = (i + row) % 2 ? "#1a0b10" : "#fdf3d3";
+        slab(mid - 4.8 + i * 0.6, mid - 4.2 + i * 0.6, y + row * 0.45, y + 0.45 + row * 0.45, 0.01, 0.01, color, color, color);
+      }
+    }
+  }
+
+  // L'arco d'arrivo
   function drawArch(y, label, color) {
     if (y < near()) return;
     const mid = map.pathX(y);
@@ -1548,7 +1560,7 @@
       while (q.x - left < 5 && map.support(left - 0.5, q.y, 0)) left -= 0.5;
       [left, right].forEach((x) => add(q.y, () => drawFlag(x, q.y, q.z, race.me.cp >= i)));
     });
-    add(1.8, () => drawArch(1.8, "PARTENZA", "#22618f"));
+    add(1.8, () => drawStartLine(1.8));
     if (map.emperor) add(map.emperor.y0 + 0.7, drawEmperorZone);
     add(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f"));
     // si vede da lontano, anche oltre il resto
@@ -1743,22 +1755,68 @@
     round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", "TUFFO", 9);
   }
 
-  // Quando sei nel suo campo di vista, l'avviso è grande
-  function drawEmperorCall() {
+  // La faccia dell'Imperatore in grande: di spalle, a metà giro, oppure che ti fissa
+  function emperorFace(x, y, mood) {
+    const skin = "#e8b08f";
+    const hair = "#6b4e37";
+    poly([[x - 19, y + 23], [x - 12, y + 9], [x + 12, y + 9], [x + 19, y + 23]], "#fdfcf8");
+    poly([[x - 12, y + 9], [x - 5, y + 9], [x + 9, y + 23], [x + 1, y + 23]], "#c1121f");
+    A.ellipse(c, x, y - 4, 15, 16, mood === "back" ? hair : skin);
+    if (mood === "back") {
+      A.ellipse(c, x - 15, y - 3, 2.5, 4, skin);
+      A.ellipse(c, x + 15, y - 3, 2.5, 4, skin);
+    } else if (mood === "turn") {
+      A.ellipse(c, x - 6, y - 5, 10, 15, hair);
+      A.ellipse(c, x + 7, y - 4, 2.4, 2.4, INK);
+    } else {
+      A.ellipse(c, x, y - 15, 13, 5, hair);
+      [-6, 6].forEach((dx) => {
+        A.ellipse(c, x + dx, y - 4, 4.2, 3.4, "#fdfcf8");
+        A.ellipse(c, x + dx, y - 4, 2.4, 2.4, "#c1121f");
+      });
+      line([x - 11, y - 11], [x - 2, y - 8], INK, 2);
+      line([x + 11, y - 11], [x + 2, y - 8], INK, 2);
+      line([x - 5, y + 6], [x + 5, y + 6], INK, 2);
+    }
+    A.drawLaurel(c, x, y - 13, 1, 0.6);
+  }
+
+  const nearEmperor = () => {
     const e = map.emperor;
     const r = race.me;
-    if (!e || r.time !== null || r.y < e.y0 - 6 || r.y > e.y1) return;
+    return Boolean(e && r.time === null && r.state !== "out" && r.y > e.y0 - 10 && r.y <= e.y1);
+  };
+
+  // Negli ultimi metri è "un, due, tre, stella": il riquadro si vede sempre, anche se lui è lontano
+  function drawEmperorCall() {
+    if (!nearEmperor()) return;
+    const e = map.emperor;
     const g = M.emperorAt(e, race.t);
     const k = Math.floor(race.t / e.period);
     if (g.warn) once(`w${k}`, 0, () => sfx("tick"));
     if (g.look) once(`l${k}`, 0, () => sfx("gong"));
-    if (g.look) {
-      c.strokeStyle = "rgba(193, 18, 31, 0.85)";
+    const mood = g.look ? "look" : g.warn ? "turn" : "back";
+    const [title, color, note] = {
+      back: ["CORRI!", "#06d6a0", "È di spalle: vai"],
+      turn: ["SI GIRA...", GOLD, "Fermati subito"],
+      look: ["FERMO!", "#ef476f", "Ti guarda: non muoverti"]
+    }[mood];
+    if (mood === "look") {
+      c.fillStyle = "rgba(193, 18, 31, 0.14)";
+      c.fillRect(0, 0, W, H);
+      c.strokeStyle = "rgba(193, 18, 31, 0.9)";
       c.lineWidth = 8;
       c.strokeRect(0, 0, W, H);
-      A.title(c, "FERMO!", 240, 112, 32, "#ef476f");
-    } else if (g.warn) A.title(c, "SI STA GIRANDO...", 240, 110, 18, GOLD);
-    else A.title(c, "CORRI!", 240, 110, 18, "#06d6a0");
+    }
+    drawPanel(108, 30, 264, 66);
+    c.strokeStyle = color;
+    c.lineWidth = 2.5;
+    A.roundRect(c, 108, 30, 264, 66, 8);
+    c.stroke();
+    emperorFace(140, 63, mood);
+    A.text(c, "UN, DUE, TRE... STELLA!", 265, 43, 9, "#b9a9b4", "center", 196);
+    A.title(c, title, 265, 69, 23, color);
+    A.text(c, note, 265, 86, 10.5, "#fdf3d3", "center", 196);
   }
 
   // Il treno fischia un attimo prima
@@ -1779,7 +1837,7 @@
   function drawToast() {
     if (!toast || clock > toast.until) return;
     const pop = 1 + Math.max(0, 0.18 - (clock - toast.at)) * 2.5;
-    A.title(c, toast.text, 240, 88, 24 * pop, toast.color);
+    A.title(c, toast.text, 240, nearEmperor() ? 122 : 88, 24 * pop, toast.color);
   }
 
   function drawDeath(t) {
@@ -1898,7 +1956,7 @@
         if (phase === "count") {
           const n = 3 - Math.floor(t / 0.8);
           once(`n${n}`, (3 - n) * 0.8, () => sfx("tick"));
-          if (n > 0) A.title(c, String(n), 240, 110, 56 - ((t % 0.8) / 0.8) * 14, GOLD);
+          if (n > 0) A.title(c, String(n), 240, 74, 46 - ((t % 0.8) / 0.8) * 12, GOLD);
         }
         drawToast();
       }
