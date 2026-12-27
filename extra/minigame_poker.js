@@ -20,6 +20,7 @@
   const LATE_MS = 2500;         // tolleranza per la rete prima di giocare al posto di chi è in ritardo
   const SEAT_BEAT_MS = 5000;    // "sono ancora al tavolo"
   const SEAT_GONE_MS = 15000;   // senza notizie per questo tempo gioca il computer al suo posto
+  const INTRO_MS = 2700;        // sipario di inizio partita, prima di dare le carte
   const OLD_TABLE_MS = 10 * 60 * 1000; // una partita ferma da più tempo non si riprende
 
   const canvas = document.createElement("canvas");
@@ -57,7 +58,10 @@
   let fx = newFx();
 
   function newFx() {
-    return { dealAt: -9999, flips: [], chips: [], resultAt: 0, banner: "", bannerAt: -9999, tickAt: 0 };
+    return {
+      dealAt: -9999, flips: [], chips: [], resultAt: 0, winAt: 0, banner: "", bannerAt: -9999, tickAt: 0,
+      introAt: -9999, endAt: 0, bits: [], lastT: 0
+    };
   }
 
   const now = () => performance.now();
@@ -188,7 +192,7 @@
     if (net) await encryptHoles();
     if (host !== h) return;
     publish();
-    later(900 + h.game.players.length * 160, step);
+    later(900 + h.game.players.length * 160 + (h.game.hand === 1 ? INTRO_MS : 0), step);
   }
 
   // Se nessuna persona è più in gioco in questa mano, si va più veloci
@@ -670,9 +674,11 @@
       fx.resultAt = 0;
       raising = false;
       const fresh = g1.phase === "bet" && g1.board.length === 0;
-      fx.dealAt = fresh ? now() : -9999;
+      const wait = fresh && g1.hand === 1 && prev && prev.f !== "play" ? INTRO_MS : 0;
+      if (wait) startIntro();
+      fx.dealAt = fresh ? now() + wait : -9999;
       if (fresh) {
-        g1.players.filter((p) => !p.out).forEach((_, i) => setTimeout(() => { if (active) beep(900, 0.02, "triangle", 0.04); }, i * 90));
+        g1.players.filter((p) => !p.out).forEach((_, i) => setTimeout(() => { if (active) beep(900, 0.02, "triangle", 0.04); }, wait + i * 90));
         if (g0 && g0.sb !== g1.sb && g0.hand < g1.hand) showBanner(`I BUI SALGONO: ${fmt(g1.sb)}/${fmt(g1.sb * 2)}`);
       }
     } else {
@@ -698,25 +704,71 @@
       }
       if (g1.result && !g0.result) showResult(g1);
     }
+    if (next.f === "end" && !fx.endAt) fx.endAt = now();
     if (next.f === "end" && prev && prev.f !== "end") {
       const first = g1.players.find((p) => p.place === 1).id === me;
       tune(first ? [523, 659, 784, 1046, 784, 1046] : [440, 392, 330], 120);
     }
     if (next.turnId !== turnSeen.id) {
-      turnSeen = { id: next.turnId, at: now() };
+      turnSeen = { id: next.turnId, at: Math.max(now(), fx.introAt + INTRO_MS) };
       raising = false;
       if (isMyTurn()) {
         focusId = "call";
-        tune([660, 880], 90, "triangle");
+        if (!introOn()) tune([660, 880], 90, "triangle");
       }
     }
   }
 
   function showResult(game) {
     fx.resultAt = now();
+    fx.sparked = false;
     const wait = game.result.showdown ? 900 : 250;
+    fx.winAt = fx.resultAt + wait + 380; // quando le fiches arrivano a chi ha vinto
     Object.entries(game.result.gains).forEach(([id, amount]) => flyChips(amount, POT, slotOf(id), wait));
     if (game.result.gains[me]) setTimeout(() => tune([523, 659, 784], 80), wait);
+  }
+
+  const introOn = () => now() < fx.introAt + INTRO_MS;
+
+  function startIntro() {
+    fx.introAt = now();
+    // Rullo di tamburi, poi squilli quando il sipario si apre
+    for (let i = 0; i < 9; i++) setTimeout(() => { if (active) beep(110 + (i % 2) * 12, 0.05, "triangle", 0.08); }, 350 + i * 130);
+    setTimeout(() => tune([392, 523, 659, 784], 110), INTRO_MS - 850);
+  }
+
+  // Scintille e coriandoli
+  const BIT_COLORS = [GOLD, "#ef476f", "#06d6a0", "#4cc9f0", "#fdfcf8", "#ff9f1c"];
+
+  function burst(x, y, count, power) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = power * (0.4 + Math.random() * 0.6);
+      fx.bits.push({
+        x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - power * 0.35, g: 130, star: i % 3 === 0,
+        size: 1.6 + Math.random() * 1.6, spin: Math.random() * 6, color: i % 2 ? GOLD : BIT_COLORS[i % 6], life: 0.7 + Math.random() * 0.6
+      });
+    }
+  }
+
+  function confetti(count) {
+    for (let i = 0; i < count; i++) {
+      fx.bits.push({
+        x: Math.random() * W, y: -6 - Math.random() * 30, vx: (Math.random() - 0.5) * 30, vy: 45 + Math.random() * 45, g: 6,
+        star: false, size: 2.4 + Math.random() * 2, spin: Math.random() * 6, color: BIT_COLORS[i % 6], life: 6
+      });
+    }
+  }
+
+  function updateBits(dt) {
+    fx.bits = fx.bits.filter((b) => {
+      b.life -= dt;
+      b.vy += b.g * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.spin += dt * 7;
+      return b.life > 0 && b.y < H + 8;
+    });
   }
 
   function showBanner(text) {
@@ -761,6 +813,7 @@
   }
 
   function getButtons() {
+    if (view && introOn()) return [];
     if (overlay === "help") return [btn("close", "HO CAPITO", 180, 254, 120, 28, "green", () => { overlay = ""; })];
     if (overlay === "quit") {
       return [
@@ -1063,7 +1116,11 @@
     if (onTurn && view.limit && !view.cpu.includes(p.id)) time = Math.max(0, 1 - (t - turnSeen.at) / view.limit);
 
     const gone = p.out || (p.folded && game.phase !== "done");
-    ART.drawPortrait(c, p.id, slot.x, slot.y, 15, {
+    // Chi vince la mano: raggi dorati e un saltello quando arrivano le fiches
+    const party = won ? (t - fx.winAt) / 1000 : -1;
+    if (party >= 0) ART.drawRays(c, slot.x, slot.y, 62, t / 1000, Math.max(0, Math.min(1, party * 4, (2.6 - party) * 2)));
+    const hop = party >= 0 && party < 1.2 ? Math.abs(Math.sin(party * Math.PI * 2.5)) * 6 * (1 - party / 1.2) : 0;
+    ART.drawPortrait(c, p.id, slot.x, slot.y - hop, 15, {
       dim: gone, time, ring: won ? "#06d6a0" : onTurn ? "#fdfcf8" : "#c9962f"
     });
     const place = p.out ? `${p.place}° POSTO` : fmt(p.stack);
@@ -1085,7 +1142,7 @@
         else if (showCards) to = { x: slot.x - 22 + k * 23, y: slot.y - 16, w: 21, h: 29 };
         else to = { x: slot.x + 10 + k * 7, y: slot.y - 13 + k * 2, w: 13, h: 18, angle: k ? 0.16 : -0.06 };
         const x = 240 + (to.x - 240) * e;
-        const y = 100 + (to.y - 100) * e;
+        const y = 100 + (to.y - 100) * e - hop;
         const flip = card < 0 ? 0 : bottom ? Math.min(1, Math.max(0, dealt - 560 - k * 120) / 220) : 1;
         ART.drawCard(c, card, x, y, to.w, to.h, { ...opts, angle: to.angle, flip });
       });
@@ -1162,6 +1219,7 @@
     if (game.result) ART.pill(c, resultText(game), POT.x, POT.y + 2, 10, "#11111e", GOLD);
     else if (pot > 0) ART.pill(c, `PIATTO ${fmt(pot)}`, POT.x, POT.y, 10, GOLD, "rgba(17, 17, 30, 0.75)");
     game.players.forEach((p, i) => drawPlayer(p, i, t));
+    if (game.result && fx.winAt && t >= fx.winAt) drawGains(game, (t - fx.winAt) / 1000);
 
     fx.chips = fx.chips.filter((f) => t < f.at + f.dur);
     fx.chips.forEach((f) => {
@@ -1179,6 +1237,24 @@
       ART.text(c, POKER.handName([...mine.cards, ...seen]), 294, 215, 10, "#fdfcf8", "left", 140);
     }
     drawBar(t);
+  }
+
+  // "+3.700" che sale da chi ha vinto
+  function drawGains(game, s) {
+    Object.entries(game.result.gains).forEach(([id, amount]) => {
+      const slot = slotOf(id);
+      if (!fx.sparked) burst(slot.x, slot.y, id === me ? 46 : 24, id === me ? 130 : 95);
+      if (s > 2) return;
+      c.save();
+      c.globalAlpha = Math.min(1, (2 - s) * 2);
+      const pop = 1 + Math.max(0, 0.25 - s) * 2.4;
+      // Ai posti in alto va di fianco, altrimenti coprirebbe le carte sul tavolo
+      const x = slot === MY_SLOT ? slot.x - 46 : slot.y < 50 ? slot.x + 62 : Math.max(40, Math.min(W - 40, slot.x));
+      const y = slot === MY_SLOT ? 176 - Math.min(1, s) * 14 : slot.y + (slot.y < 50 ? 14 : 52) - Math.min(1, s) * 6;
+      ART.pill(c, `+${fmt(amount)}`, x, y, 11 * pop, "#11111e", GOLD);
+      c.restore();
+    });
+    fx.sparked = true;
   }
 
   function drawBar(t) {
@@ -1211,7 +1287,7 @@
     else if (game.reveal) line = "Tutti all-in: si scoprono le carte";
     else if (game.phase === "bet") {
       const id = game.players[game.turn].id;
-      line = id === me ? "Mossa inviata..." : `Tocca a ${nameOf(id)}${".".repeat(1 + (Math.floor(t / 400) % 3))}`;
+      line = id === me ? "Mossa inviata..." : `Tocca ${nameOf(id)[0] === "A" ? "ad" : "a"} ${nameOf(id)}${".".repeat(1 + (Math.floor(t / 400) % 3))}`;
     }
     ART.text(c, line, W / 2, 252, 13, "#fdfcf8");
     if (!p) ART.text(c, "Stai guardando: giocherai la prossima partita", W / 2, 270, 10, "#cfd3e6");
@@ -1263,19 +1339,91 @@
   }
 
   function drawEnd(t) {
+    const s = Math.max(0, (t - fx.endAt) / 1000);
     drawPanel(56, 30, W - 112, 196, "");
     const order = view.game.players.slice().sort((a, b) => a.place - b.place);
     const first = order[0];
-    ART.drawStar(c, 150, 74 + Math.sin(t / 400) * 2, 12, GOLD);
-    ART.drawStar(c, 330, 74 - Math.sin(t / 400) * 2, 12, GOLD);
-    ART.drawPortrait(c, first.id, 240, 68, 26, { ring: GOLD });
-    ART.text(c, first.id === me ? "HAI VINTO TU!" : `VINCE ${nameOf(first.id).toUpperCase()}!`, 240, 116, 17, GOLD);
+    c.save();
+    ART.roundRect(c, 57, 31, W - 114, 194, 8);
+    c.clip();
+    ART.drawRays(c, 240, 74, 130, s, Math.min(1, s * 2));
+    c.restore();
+    ART.drawStar(c, 150, 78 + Math.sin(t / 400) * 2, 12, GOLD);
+    ART.drawStar(c, 330, 78 - Math.sin(t / 400) * 2, 12, GOLD);
+    const grow = Math.min(1, s / 0.35);
+    ART.drawPortrait(c, first.id, 240, 78, 24 * (0.4 + 0.6 * grow) + Math.sin(Math.min(1, s / 0.7) * Math.PI) * 4, { ring: GOLD });
+    // La corona cade dall'alto e rimbalza sulla testa
+    const fall = Math.min(1, Math.max(0, s - 0.5) / 0.35);
+    const settle = Math.max(0, s - 0.85);
+    const bounce = settle > 0 && settle < 0.5 ? Math.abs(Math.sin(settle * Math.PI * 4)) * 7 * (1 - settle * 2) : 0;
+    if (s > 0.5) ART.drawCrown(c, 240, -20 + 69 * fall * fall - bounce, 30);
+    ART.text(c, first.id === me ? "HAI VINTO TU!" : `VINCE ${nameOf(first.id).toUpperCase()}!`, 240, 122, 17, GOLD);
     order.slice(1).forEach((p, i) => {
-      const x = i < 3 ? 160 : 320;
-      const y = 136 + (i % 3) * 28;
+      // Gli altri entrano uno alla volta
+      const k = Math.min(1, Math.max(0, s - 1 - i * 0.14) / 0.3);
+      if (k <= 0) return;
+      const x = (i < 3 ? 160 : 320) + (i < 3 ? -1 : 1) * (1 - k) * 60;
+      const y = 142 + (i % 3) * 27;
+      c.save();
+      c.globalAlpha = k;
       ART.drawPortrait(c, p.id, x - 48, y, 10, {});
       ART.text(c, `${p.place}° ${nameOf(p.id)}`, x - 32, y + 4, 12, p.id === me ? "#06d6a0" : "#fdfcf8", "left", 96);
+      c.restore();
     });
+    // Coriandoli: tanti all'arrivo della corona, poi una pioggia leggera per qualche secondo
+    if (s > 0.8 && !fx.crowned) {
+      fx.crowned = true;
+      burst(240, 60, 60, 170);
+      confetti(first.id === me ? 90 : 45);
+      beep(1046, 0.16, "triangle", 0.07);
+    }
+    if (s > 0.8 && s < (first.id === me ? 9 : 5) && t - (fx.rainAt || 0) > 260) {
+      fx.rainAt = t;
+      confetti(4);
+    }
+  }
+
+  function drawBits() {
+    fx.bits.forEach((b) => {
+      c.save();
+      c.globalAlpha = Math.min(1, b.life * 3);
+      c.translate(b.x, b.y);
+      c.rotate(b.spin);
+      if (b.star) ART.drawStar(c, 0, 0, b.size * 1.5, b.color);
+      else {
+        c.fillStyle = b.color;
+        c.fillRect(-b.size / 2, -b.size * 0.3, b.size, b.size * 0.6 * Math.abs(Math.cos(b.spin * 1.3)) + 0.5);
+      }
+      c.restore();
+    });
+  }
+
+  // Sipario: si chiude, mostra il titolo con una scala reale e si riapre sul tavolo
+  function drawIntro(t) {
+    const s = (t - fx.introAt) / 1000;
+    const end = INTRO_MS / 1000;
+    const ease = (k) => k * k * (3 - 2 * k);
+    const closing = Math.min(1, s / 0.35);
+    const opening = Math.min(1, Math.max(0, s - (end - 0.75)) / 0.75);
+    ART.drawCurtain(c, ease(closing) * (1 - ease(opening)));
+    const show = Math.min(1, Math.max(0, s - 0.35) / 0.45);
+    if (show <= 0 || opening >= 1) return;
+    c.save();
+    c.globalAlpha = Math.min(1, show * 2) * (1 - Math.min(1, opening * 1.8));
+    const spread = 1 - (1 - show) * (1 - show);
+    for (let i = 0; i < 5; i++) {
+      const k = (i - 2) * spread;
+      ART.drawCard(c, (8 + i) * 4 + 1, 240 - 21 + k * 38, 64 + k * k * 5 + (1 - spread) * 40 - opening * 60, 42, 59, {
+        angle: k * 0.14, flip: Math.min(1, Math.max(0, s - 0.6 - i * 0.09) / 0.25)
+      });
+    }
+    const pop = s < 1 ? Math.max(0, s - 0.75) / 0.25 : 1 + Math.max(0, 1.15 - s) * 0.8;
+    if (pop > 0.05) {
+      ART.text(c, "TEXAS HOLD'EM", 241.5, 181.5, 34 * pop, "#3a0a12");
+      ART.text(c, "TEXAS HOLD'EM", 240, 180, 34 * pop, GOLD);
+    }
+    if (s > 1.1) ART.text(c, `${view.game.players.length} GIOCATORI • NE RESTA UNO SOLO`, 240, 204, 13, "#fdf3d3");
+    c.restore();
   }
 
   const HELP = [
@@ -1309,6 +1457,8 @@
 
   function loop(t) {
     if (!active) return;
+    updateBits(Math.min(0.05, (t - fx.lastT) / 1000 || 0));
+    fx.lastT = t;
     // + e - tenuti premuti scorrono da soli
     if (held && raising && isMyTurn() && t > held.at) {
       nudgeRaise(held.dir);
@@ -1320,6 +1470,7 @@
     else if (view.f === "end") drawEnd(t);
     else drawTable(t);
 
+    drawBits();
     if (view && view.f === "play" && t - fx.bannerAt < 2200) {
       c.save();
       c.globalAlpha = Math.min(1, (2200 - (t - fx.bannerAt)) / 300);
@@ -1338,10 +1489,12 @@
     const buttons = getButtons();
     if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
       // Se ci sono solo i tasti in alto non ne sceglie nessuno: premere A a vuoto non deve aprirli
-      const first = buttons.find((b) => b.id === "start" && !b.disabled) || buttons.find((b) => !b.disabled && b.y > 30 && !(view && b.id === "quit"));
+      // Al mio turno parte da VEDI/CHECK, mai da PASSA
+      const first = buttons.find((b) => ["start", "call"].includes(b.id) && !b.disabled) || buttons.find((b) => !b.disabled && b.y > 30 && !(view && b.id === "quit"));
       focusId = first ? first.id : "";
     }
     buttons.forEach(drawButton);
+    if (view && view.f === "play" && t < fx.introAt + INTRO_MS) drawIntro(t);
     rafId = requestAnimationFrame(loop);
   }
 

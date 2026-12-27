@@ -408,8 +408,105 @@
     text(c, str, x, y + size * 0.34, size, color);
   }
 
+  // ----------------------------------------
+  // 5. ANIMAZIONI: sipario, raggi, corona
+  // ----------------------------------------
+  let curtain = null;
+
+  // Metà sinistra del sipario; la destra è la stessa allo specchio
+  function buildCurtain() {
+    const w = W / 2 + 8;
+    const made = makeBuffer(w, H);
+    const c = made.c;
+    const fold = 22;
+    for (let x = 0; x < w; x += fold) {
+      const g = c.createLinearGradient(x, 0, x + fold, 0);
+      g.addColorStop(0, "#5a0f1a");
+      g.addColorStop(0.35, "#b3273f");
+      g.addColorStop(0.6, "#a3222f");
+      g.addColorStop(1, "#5a0f1a");
+      c.fillStyle = g;
+      c.fillRect(x, 0, fold + 1, H);
+    }
+    const shade = c.createLinearGradient(0, 0, 0, H);
+    shade.addColorStop(0, "rgba(0, 0, 0, 0.45)");
+    shade.addColorStop(0.3, "rgba(0, 0, 0, 0)");
+    shade.addColorStop(1, "rgba(0, 0, 0, 0.35)");
+    c.fillStyle = shade;
+    c.fillRect(0, 0, w, H);
+    c.fillStyle = "#c9962f";
+    c.fillRect(w - 5, 0, 4, H);
+    c.fillRect(0, H - 14, w, 5);
+    c.fillStyle = GOLD;
+    c.fillRect(w - 4, 0, 1.5, H);
+    for (let x = 4; x < w; x += 8) c.fillRect(x, H - 9, 3, 7);
+    return made;
+  }
+
+  // closed: 0 = tutto aperto, 1 = chiuso
+  function drawCurtain(c, closed) {
+    if (!curtain) curtain = buildCurtain();
+    const { buf, w } = curtain;
+    const x = -w + (w - 4) * closed;
+    c.drawImage(buf, x, 0, w, H);
+    c.save();
+    c.translate(W, 0);
+    c.scale(-1, 1);
+    c.drawImage(buf, x, 0, w, H);
+    c.restore();
+  }
+
+  // Raggi dorati che girano dietro a chi vince
+  function drawRays(c, x, y, r, t, alpha = 1) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(t * 0.5);
+    const g = c.createRadialGradient(0, 0, r * 0.2, 0, 0, r);
+    g.addColorStop(0, `rgba(255, 224, 138, ${0.6 * alpha})`);
+    g.addColorStop(1, "rgba(255, 209, 102, 0)");
+    c.fillStyle = g;
+    for (let i = 0; i < 10; i++) {
+      const a = (i * Math.PI) / 5;
+      c.beginPath();
+      c.moveTo(0, 0);
+      c.arc(0, 0, r, a, a + Math.PI / 10);
+      c.closePath();
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function drawCrown(c, x, y, s) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s / 20, s / 20);
+    c.fillStyle = "#7a5207";
+    c.fillRect(-10, 3, 20, 5);
+    c.beginPath();
+    c.moveTo(-10, 6);
+    c.lineTo(-12, -7);
+    c.lineTo(-5, -1);
+    c.lineTo(0, -10);
+    c.lineTo(5, -1);
+    c.lineTo(12, -7);
+    c.lineTo(10, 6);
+    c.closePath();
+    c.fill();
+    c.save();
+    c.translate(0, -0.6);
+    c.scale(0.86, 0.86);
+    c.fillStyle = GOLD;
+    c.fill();
+    c.restore();
+    c.fillStyle = "#ffb703";
+    c.fillRect(-9, 3, 18, 3.5);
+    [[-12, -8, "#ef476f"], [0, -11, "#4cc9f0"], [12, -8, "#ef476f"]].forEach(([px, py, color]) => ellipse(c, px, py, 1.9, 1.9, color));
+    c.restore();
+  }
+
   window.POKER_ART = {
     W, H, SCALE, TABLE, GOLD,
-    roundRect, drawSuit, drawCard, drawChips, drawRoom, drawPortrait, drawStar, text, pill, getPortrait
+    roundRect, drawSuit, drawCard, drawChips, drawRoom, drawPortrait, drawStar, text, pill, getPortrait,
+    drawCurtain, drawRays, drawCrown
   };
 })();

@@ -141,7 +141,7 @@
     if (category === 6) return `Full di ${RANK_MANY[r1]} e ${RANK_MANY[r2]}`;
     if (category === 5) return "Colore";
     if (category === 3) return `Tris di ${RANK_MANY[r1]}`;
-    if (category === 2) return `Coppia di ${RANK_MANY[r1]} e ${RANK_MANY[r2]}`;
+    if (category === 2) return `Doppia coppia: ${RANK_MANY[r1]} e ${RANK_MANY[r2]}`;
     if (category === 1) return `Coppia di ${RANK_MANY[r1]}`;
     return `Carta alta: ${RANK_ONE[r1]}`;
   }
