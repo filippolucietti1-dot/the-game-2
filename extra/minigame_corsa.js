@@ -83,6 +83,12 @@
   let race = null;        // { runners, minds, me, t, acc, first, mine, order }
   let death = null;       // { id, def, line, theme }
   const cam = { x: 0, y: -8, z: CAM_Z };
+  // Nel finale con l'Imperatore la telecamera si abbassa: l'orizzonte scende e lui ci sta, grande
+  const HOR_END = 150;
+  const DROP_END = 2.3;
+  let finale = 0;         // 0 = corsa normale, 1 = davanti all'Imperatore
+  let hor = HOR;
+  let drop = 0;
   let shake = 0;
   let excite = 0;
   let toast = null;       // { text, color, until }
@@ -664,7 +670,7 @@
   // Dal mondo (metri) allo schermo. s = quanti pixel vale un metro a quella distanza
   function P(x, y, z) {
     const s = FOCAL / Math.max(1.5, y - cam.y);
-    return [W / 2 + (x - cam.x) * s, HOR + (cam.z - z) * s, s];
+    return [W / 2 + (x - cam.x) * s, hor + (cam.z - drop - z) * s, s];
   }
 
   function poly(points, fill) {
@@ -793,12 +799,12 @@
   }
 
   function drawWaterAndCrocs() {
-    const g = c.createLinearGradient(0, HOR, 0, H);
+    const g = c.createLinearGradient(0, hor, 0, H);
     g.addColorStop(0, "#6fb6c9");
     g.addColorStop(0.3, "#2f87a8");
     g.addColorStop(1, "#0f4666");
     c.fillStyle = g;
-    c.fillRect(-10, HOR, W + 20, H - HOR + 10);
+    c.fillRect(-10, hor, W + 20, H - hor + 10);
     // Increspature
     const first = Math.floor((cam.y + 5) / 2.5);
     const column = Math.round(cam.x / 4.2);
@@ -956,7 +962,7 @@
     c.restore();
     if ((r.state === "out" && r.z <= -3) || solid < 1) return;
     const top = P(r.x, r.y, Math.max(0, r.z) + 2.25);
-    if (!mine && s > 17) {
+    if (!mine && s > 17 && finale < 0.3) {
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
       A.text(c, nameOf(r.id).toUpperCase(), top[0], top[1], 7.5, "#fdf3d3");
     }
@@ -1417,51 +1423,76 @@
     c.fillRect(a[0] + 2, a[1] - r * 0.6, b[0] - a[0] - 4, Math.max(1, r * 0.18));
   }
 
-  // L'Imperatore sulla tribuna in fondo: di spalle si corre, di faccia si sta fermi
-  function drawEmperor() {
-    const y = map.finish + 6;
-    if (y < near()) return;
-    const g = M.emperorAt(map.emperor, race.t);
-    // tribuna alta: deve spuntare sopra l'arco d'arrivo
-    slab(-3.4, 3.4, y - 0.6, y + 1, 4.4, 6, "#d8cfbe", "#a99d86", "#8f8672");
-    const p = P(0, y, 4.4);
-    const s = p[2] * 1.25;
-    const X = (dx) => p[0] + dx * s;
-    const Y = (z) => p[1] - z * s;
-    const look = g.look;
-    const half = g.warn;
-    // drappo e toga
-    c.fillStyle = "#7a1423";
-    c.fillRect(X(-2.6), p[1], 5.2 * s, 1.6 * s);
-    A.text(c, "S P Q R", p[0], p[1] + 1.05 * s, Math.max(5, 0.75 * s), GOLD);
-    poly([[X(-1.5), Y(0)], [X(-0.9), Y(2.7)], [X(0.9), Y(2.7)], [X(1.5), Y(0)]], look ? "#fdfcf8" : "#e9e1cf");
-    poly([[X(-0.9), Y(2.7)], [X(-0.3), Y(2.7)], [X(1.3), Y(0)], [X(0.5), Y(0)]], "#c1121f");
+  // L'Imperatore, grande, sopra la strada: di spalle si corre, di faccia si sta fermi
+  function emperorFigure(x, y, mood) {
+    const skin = "#e8b08f";
+    const hair = "#6b4e37";
+    const look = mood === "look";
+    // schienale del trono
+    c.fillStyle = INK;
+    A.roundRect(c, x - 49, y - 36, 98, 96, 14);
+    c.fill();
+    c.fillStyle = "#8f1d2c";
+    A.roundRect(c, x - 46, y - 33, 92, 93, 12);
+    c.fill();
+    A.ellipse(c, x - 46, y - 33, 6, 6, GOLD);
+    A.ellipse(c, x + 46, y - 33, 6, 6, GOLD);
+    // toga
+    poly([[x - 44, y + 60], [x - 27, y + 20], [x + 27, y + 20], [x + 44, y + 60]], INK);
+    poly([[x - 41, y + 60], [x - 25, y + 22], [x + 25, y + 22], [x + 41, y + 60]], "#fdfcf8");
+    poly([[x - 25, y + 22], [x - 11, y + 22], [x + 22, y + 60], [x + 3, y + 60]], "#c1121f");
     // testa
-    A.ellipse(c, X(0), Y(3.55), 0.9 * s, 0.95 * s, look || half ? "#e8b08f" : "#6b4e37");
-    if (look) {
-      A.ellipse(c, X(0), Y(4.2), 0.85 * s, 0.35 * s, "#6b4e37");
-      [-0.34, 0.34].forEach((dx) => A.ellipse(c, X(dx), Y(3.6), 0.14 * s, 0.14 * s, "#c1121f"));
-      line([X(-0.6), Y(3.95)], [X(-0.12), Y(3.75)], INK, Math.max(1, 0.12 * s));
-      line([X(0.6), Y(3.95)], [X(0.12), Y(3.75)], INK, Math.max(1, 0.12 * s));
-      line([X(-0.3), Y(3.05)], [X(0.3), Y(3.05)], INK, Math.max(1, 0.12 * s));
-    } else if (half) {
-      A.ellipse(c, X(-0.35), Y(3.65), 0.6 * s, 0.85 * s, "#6b4e37");
-      A.ellipse(c, X(0.45), Y(3.6), 0.13 * s, 0.13 * s, INK);
+    A.ellipse(c, x, y - 4, 29, 30, INK);
+    A.ellipse(c, x, y - 4, 27, 28, mood === "back" ? hair : skin);
+    if (mood === "back") {
+      A.ellipse(c, x - 28, y - 3, 4.5, 8, skin);
+      A.ellipse(c, x + 28, y - 3, 4.5, 8, skin);
+    } else if (mood === "turn") {
+      A.ellipse(c, x - 11, y - 6, 18, 27, hair);
+      A.ellipse(c, x + 13, y - 5, 4.5, 4.5, INK);
+      line([x + 7, y + 13], [x + 20, y + 11], INK, 3);
+    } else {
+      A.ellipse(c, x, y - 24, 24, 9, hair);
+      [-11, 11].forEach((dx) => {
+        A.ellipse(c, x + dx, y - 5, 8.5, 6.5, "#fdfcf8");
+        A.ellipse(c, x + dx, y - 5, 4.8, 4.8, "#d00018");
+        A.ellipse(c, x + dx, y - 5, 1.8, 1.8, INK);
+      });
+      line([x - 22, y - 18], [x - 4, y - 12], INK, 4);
+      line([x + 22, y - 18], [x + 4, y - 12], INK, 4);
+      A.ellipse(c, x, y + 13, 9, 5, INK);
     }
-    A.drawLaurel(c, X(0), Y(4.1), s / 17, 0.6);
-    A.text(c, look ? "TI GUARDO" : half ? "..." : "", p[0], Y(5.1), Math.max(6, 0.8 * s), "#ef476f");
-    // gli arcieri tirano mentre guarda
-    if (look) {
-      for (let i = 0; i < 9; i++) {
-        const fall = (g.since * 2.4 + i * 0.37) % 1;
-        const ay = map.emperor.y0 + 2 + ((i * 7.3) % (map.emperor.y1 - map.emperor.y0 - 3));
-        const ax = ((i * 3.7) % 9) - 4.5;
-        if (ay < near()) continue;
-        line(P(ax + 0.3, ay, 6.5 - fall * 6), P(ax, ay, 5.3 - fall * 5.3), "#3b2a1a", Math.max(1, 0.07 * P(ax, ay, 0)[2]));
-      }
-    }
+    A.drawLaurel(c, x, y - 23, 1.85, 0.6);
+    // lo sguardo che ti cerca
+    if (look) [-11, 11].forEach((dx) => A.ellipse(c, x + dx, y - 5, 12, 10, "rgba(255, 30, 40, 0.3)"));
   }
 
+  const emperorMood = () => {
+    const g = M.emperorAt(map.emperor, race.t);
+    return g.look ? "look" : g.warn ? "turn" : "back";
+  };
+  const MOODS = { back: ["CORRI!", "#06d6a0"], turn: ["SI GIRA...", GOLD], look: ["FERMO!", "#ef476f"] };
+
+  // La sua tribuna sta appoggiata sull'orizzonte: sul drappo c'è scritto cosa fare
+  function drawThrone() {
+    const mood = emperorMood();
+    const [word, color] = MOODS[mood];
+    c.fillStyle = `rgba(20, 8, 14, ${0.56 * finale})`;
+    c.fillRect(-10, -10, W + 20, hor + 10);
+    emperorFigure(240, hor - 90, mood);
+    c.fillStyle = INK;
+    c.fillRect(138, hor - 43, 204, 45);
+    c.fillStyle = "#d8cfbe";
+    c.fillRect(140, hor - 41, 200, 7);
+    c.fillStyle = "#3a0f18";
+    c.fillRect(146, hor - 34, 188, 34);
+    c.strokeStyle = color;
+    c.lineWidth = 3;
+    c.strokeRect(147.5, hor - 32.5, 185, 31);
+    A.title(c, word, 240, hor - 8, 26, color, 176);
+  }
+
+  // Lo striscione dell'arrivo non c'è: coprirebbe l'Imperatore
   // Strisce a terra che segnano da dove comincia lo sguardo dell'Imperatore
   function drawEmperorZone() {
     const y = map.emperor.y0;
@@ -1486,6 +1517,13 @@
     if (y < near()) return;
     const mid = map.pathX(y);
     const s = P(mid, y, 0)[2];
+    if (map.emperor) {
+      for (let i = 0; i < 16; i++) {
+        const color = i % 2 ? "#1a0b10" : "#fdf3d3";
+        slab(mid - 4.8 + i * 0.6, mid - 4.2 + i * 0.6, y, y + 0.6, 0.01, 0.01, color, color, color);
+      }
+      return;
+    }
     [mid - 5.35, mid + 5.35].forEach((x) => {
       line(P(x, y, 0), P(x, y, 4.2), INK, 0.62 * s);
       line(P(x, y, 0), P(x, y, 4.2), "#e9e1cf", 0.44 * s);
@@ -1531,6 +1569,7 @@
     // Colonne (o quello che dice il tema) lungo la strada, tranne nei corridoi di traverso
     for (let y = 4, i = 0; y < map.end + 8; y += 9, i++) {
       if (map.bare.some(([a, b]) => y > a && y < b)) continue;
+      if (map.emperor && y > map.emperor.y0 - 16) continue;   // davanti all'Imperatore niente colonne
       const mid = map.pathX(y);
       const wide = map.forks.some((f) => y > f.y0 - 4 && y < f.y1 + 6) ? 9.5 : 8;
       [-wide, wide].forEach((dx) => add(y, () => (theme.column || drawColumn)(mid + dx, y, i)));
@@ -1564,7 +1603,6 @@
     if (map.emperor) add(map.emperor.y0 + 0.7, drawEmperorZone);
     add(map.finish, () => drawArch(map.finish, "ARRIVO", "#c1121f"));
     // si vede da lontano, anche oltre il resto
-    if (map.emperor && map.finish + 6 - cam.y < 100) items.push({ key: map.finish + 6, fn: drawEmperor });
     race.runners.forEach((r) => add(r.y - 0.05, () => drawRunner(r)));
     fx.forEach((q) => add(q.y - 0.1, () => {
       if (q.y < near()) return;
@@ -1603,21 +1641,22 @@
       theme.below();
     } else {
       c.save();
-      c.translate(240 - cam.x * 1.6, HOR);
+      c.translate(240 - cam.x * 1.6, hor);
       c.scale(1.2, 1);
       c.translate(-240, -152);
       A.drawArena(c, "giorno", clock, excite);
       c.restore();
       drawWaterAndCrocs();
     }
+    if (finale > 0.02) drawThrone();
     drawWorld();
     // Foschia in fondo
-    const haze = c.createLinearGradient(0, HOR - 4, 0, HOR + 30);
+    const haze = c.createLinearGradient(0, hor - 4, 0, hor + 30);
     haze.addColorStop(0, "rgba(251, 233, 189, 0)");
     haze.addColorStop(0.25, "rgba(251, 233, 189, 0.45)");
     haze.addColorStop(1, "rgba(251, 233, 189, 0)");
     c.fillStyle = haze;
-    c.fillRect(-10, HOR - 4, W + 20, 34);
+    c.fillRect(-10, hor - 4, W + 20, 34);
     drawYou();
     c.restore();
   }
@@ -1717,29 +1756,31 @@
     drawPanel(6, 6, 66, 34);
     A.text(c, `${pos}°`, 32, 30, 20, pos === 1 ? GOLD : "#fdfcf8");
     A.text(c, `/${race.runners.length}`, 56, 30, 11, "#b9a9b4");
-    // strada fatta
-    const x0 = 100;
-    const x1 = 340;
-    c.fillStyle = "rgba(26, 11, 16, 0.75)";
-    A.roundRect(c, x0 - 10, 8, x1 - x0 + 20, 18, 9);
-    c.fill();
-    c.fillStyle = "#59616b";
-    c.fillRect(x0, 16, x1 - x0, 2);
-    const along = (prog) => x0 + (x1 - x0) * clamp(prog / goal, 0, 1);
-    const goal = map.progress(map.pathX(map.finish), map.finish);
-    map.checkpoints.slice(1).forEach((q) => c.fillRect(along(map.progress(q.x, q.y)) - 0.5, 13, 1.5, 8));
-    A.drawStar(c, x1, 17, 6, GOLD);
-    order.slice().reverse().forEach((r) => {
-      if (r === race.me) return;
-      A.drawPortrait(c, r.id, along(r.prog), 17, 6.5, { ring: "#c9962f" });
-    });
-    A.drawPortrait(c, me, along(race.me.prog), 17, 9, { ring: "#06d6a0" });
+    // strada fatta (davanti all'Imperatore si toglie: serve pulito)
+    if (finale < 0.5) {
+      const x0 = 100;
+      const x1 = 340;
+      c.fillStyle = "rgba(26, 11, 16, 0.75)";
+      A.roundRect(c, x0 - 10, 8, x1 - x0 + 20, 18, 9);
+      c.fill();
+      c.fillStyle = "#59616b";
+      c.fillRect(x0, 16, x1 - x0, 2);
+      const along = (prog) => x0 + (x1 - x0) * clamp(prog / goal, 0, 1);
+      const goal = map.progress(map.pathX(map.finish), map.finish);
+      map.checkpoints.slice(1).forEach((q) => c.fillRect(along(map.progress(q.x, q.y)) - 0.5, 13, 1.5, 8));
+      A.drawStar(c, x1, 17, 6, GOLD);
+      order.slice().reverse().forEach((r) => {
+        if (r === race.me) return;
+        A.drawPortrait(c, r.id, along(r.prog), 17, 6.5, { ring: "#c9962f" });
+      });
+      A.drawPortrait(c, me, along(race.me.prog), 17, 9, { ring: "#06d6a0" });
+    }
     // tempo
     drawPanel(356, 6, 66, 20);
     A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
     if (race.first !== null && race.mine === null && !race.order) {
       const left = Math.max(0, Math.ceil(AFTER_FIRST - (race.t - race.first)));
-      if (left <= 15) A.title(c, `ANCORA ${left}`, 240, 46, 15, "#ef476f");
+      if (left <= 15) A.title(c, `ANCORA ${left}`, finale > 0.5 ? 390 : 240, 46, 15, "#ef476f");
     }
     // levetta e bottoni per le dita
     if (stick) {
@@ -1755,39 +1796,13 @@
     round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", "TUFFO", 9);
   }
 
-  // La faccia dell'Imperatore in grande: di spalle, a metà giro, oppure che ti fissa
-  function emperorFace(x, y, mood) {
-    const skin = "#e8b08f";
-    const hair = "#6b4e37";
-    poly([[x - 19, y + 23], [x - 12, y + 9], [x + 12, y + 9], [x + 19, y + 23]], "#fdfcf8");
-    poly([[x - 12, y + 9], [x - 5, y + 9], [x + 9, y + 23], [x + 1, y + 23]], "#c1121f");
-    A.ellipse(c, x, y - 4, 15, 16, mood === "back" ? hair : skin);
-    if (mood === "back") {
-      A.ellipse(c, x - 15, y - 3, 2.5, 4, skin);
-      A.ellipse(c, x + 15, y - 3, 2.5, 4, skin);
-    } else if (mood === "turn") {
-      A.ellipse(c, x - 6, y - 5, 10, 15, hair);
-      A.ellipse(c, x + 7, y - 4, 2.4, 2.4, INK);
-    } else {
-      A.ellipse(c, x, y - 15, 13, 5, hair);
-      [-6, 6].forEach((dx) => {
-        A.ellipse(c, x + dx, y - 4, 4.2, 3.4, "#fdfcf8");
-        A.ellipse(c, x + dx, y - 4, 2.4, 2.4, "#c1121f");
-      });
-      line([x - 11, y - 11], [x - 2, y - 8], INK, 2);
-      line([x + 11, y - 11], [x + 2, y - 8], INK, 2);
-      line([x - 5, y + 6], [x + 5, y + 6], INK, 2);
-    }
-    A.drawLaurel(c, x, y - 13, 1, 0.6);
-  }
-
   const nearEmperor = () => {
     const e = map.emperor;
     const r = race.me;
     return Boolean(e && r.time === null && r.state !== "out" && r.y > e.y0 - 10 && r.y <= e.y1);
   };
 
-  // Negli ultimi metri è "un, due, tre, stella": il riquadro si vede sempre, anche se lui è lontano
+  // Negli ultimi metri è "un, due, tre, stella": suoni, frecce dal cielo e bordo rosso
   function drawEmperorCall() {
     if (!nearEmperor()) return;
     const e = map.emperor;
@@ -1795,28 +1810,19 @@
     const k = Math.floor(race.t / e.period);
     if (g.warn) once(`w${k}`, 0, () => sfx("tick"));
     if (g.look) once(`l${k}`, 0, () => sfx("gong"));
-    const mood = g.look ? "look" : g.warn ? "turn" : "back";
-    const [title, color, note] = {
-      back: ["CORRI!", "#06d6a0", "È di spalle: vai"],
-      turn: ["SI GIRA...", GOLD, "Fermati subito"],
-      look: ["FERMO!", "#ef476f", "Ti guarda: non muoverti"]
-    }[mood];
-    if (mood === "look") {
-      c.fillStyle = "rgba(193, 18, 31, 0.14)";
-      c.fillRect(0, 0, W, H);
+    if (g.look) {
+      for (let i = 0; i < 9; i++) {
+        const fall = (g.since * 2.4 + i * 0.37) % 1;
+        const ay = e.y0 + 2 + ((i * 7.3) % (e.y1 - e.y0 - 3));
+        const ax = ((i * 3.7) % 9) - 4.5;
+        if (ay < near()) continue;
+        line(P(ax + 0.3, ay, 4 - fall * 3.6), P(ax, ay, 3 - fall * 3), "#3b2a1a", Math.max(1, 0.07 * P(ax, ay, 0)[2]));
+      }
       c.strokeStyle = "rgba(193, 18, 31, 0.9)";
       c.lineWidth = 8;
       c.strokeRect(0, 0, W, H);
     }
-    drawPanel(108, 30, 264, 66);
-    c.strokeStyle = color;
-    c.lineWidth = 2.5;
-    A.roundRect(c, 108, 30, 264, 66, 8);
-    c.stroke();
-    emperorFace(140, 63, mood);
-    A.text(c, "UN, DUE, TRE... STELLA!", 265, 43, 9, "#b9a9b4", "center", 196);
-    A.title(c, title, 265, 69, 23, color);
-    A.text(c, note, 265, 86, 10.5, "#fdf3d3", "center", 196);
+    A.title(c, "UN, DUE, TRE... STELLA!", 240, 14, 11, "#fdf3d3");
   }
 
   // Il treno fischia un attimo prima
@@ -1837,7 +1843,9 @@
   function drawToast() {
     if (!toast || clock > toast.until) return;
     const pop = 1 + Math.max(0, 0.18 - (clock - toast.at)) * 2.5;
-    A.title(c, toast.text, 240, nearEmperor() ? 122 : 88, 24 * pop, toast.color);
+    // davanti all'Imperatore le scritte stanno di lato, per non coprirlo
+    const aside = finale > 0.5;
+    A.title(c, toast.text, aside ? 90 : 240, aside ? 96 : 88, (aside ? 17 : 24) * pop, toast.color, aside ? 160 : undefined);
   }
 
   function drawDeath(t) {
@@ -1922,6 +1930,7 @@
     else if (phase === "results") drawResults(t);
     else {
       // Telecamera
+      if (phase !== "race") finale = 0;
       if (phase === "fly") {
         const k = ease(t / FLY_T);
         cam.y = (map.finish - 14) * (1 - k) + (race.me.y - BACK) * k;
@@ -1943,8 +1952,14 @@
           const aim = clamp(who.x * 0.62 + ahead.x * 0.38, who.x - 4, who.x + 4);
           cam.x += (aim - cam.x) * Math.min(1, dt * 5);
           if (under) cam.z += (CAM_Z + under.z - cam.z) * Math.min(1, dt * 3.5);
+          // davanti all'Imperatore l'inquadratura cambia piano piano
+          const there = map.emperor && who.y > map.emperor.y0 - 9 ? 1 : 0;
+          finale += (there - finale) * Math.min(1, dt * 3);
         }
       }
+      const tilt = finale * finale * (3 - 2 * finale);
+      hor = HOR + (HOR_END - HOR) * tilt;
+      drop = DROP_END * tilt;
       drawScene(dt);
       if (phase === "fly") {
         A.title(c, map.name, 240, 92, 30, GOLD);
