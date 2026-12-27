@@ -642,18 +642,18 @@
   // 4. COSA È CAMBIATO: animazioni e suoni
   // ----------------------------------------
   const SLOTS = {
-    A: { x: 48, y: 146, bx: 112, by: 150 },
-    B: { x: 84, y: 70, bx: 136, by: 110 },
-    C: { x: 180, y: 42, bx: 196, by: 88 },
+    A: { x: 48, y: 146, bx: 116, by: 143 },
+    B: { x: 84, y: 70, bx: 118, by: 120 },
+    C: { x: 180, y: 42, bx: 194, by: 88 },
     D: { x: 240, y: 42, bx: 240, by: 88 },
-    E: { x: 300, y: 42, bx: 284, by: 88 },
-    F: { x: 396, y: 70, bx: 344, by: 110 },
-    G: { x: 432, y: 146, bx: 368, by: 150 }
+    E: { x: 300, y: 42, bx: 286, by: 88 },
+    F: { x: 396, y: 70, bx: 364, by: 120 },
+    G: { x: 432, y: 146, bx: 370, by: 143 }
   };
   const LAYOUTS = ["", "D", "BF", "BDF", "ACEG", "ABDFG", "ABCEFG"];
-  const MY_SLOT = { x: 170, y: 181, bx: 318, by: 180 };
-  const BOARD = { x: 163, y: 94, w: 28, h: 39, gap: 31 };
-  const POT = { x: 240, y: 144 };
+  const MY_SLOT = { x: 170, y: 181, bx: 332, by: 180 };
+  const BOARD = { x: 163, y: 98, w: 28, h: 39, gap: 31 };
+  const POT = { x: 240, y: 149 };
 
   // Io sto sempre in basso, gli altri in senso orario partendo da sinistra
   function slotOf(id, v = view) {
@@ -1164,7 +1164,7 @@
     // Ultima mossa
     const color = LAST_TONES[p.last];
     if (color && !p.out && !game.result) {
-      if (bottom) ART.pill(c, p.last, slot.x, slot.y - 22, 9, "#fdfcf8", color);
+      if (bottom) ART.pill(c, p.last, slot.x - 10, slot.y - 22, 9, "#fdfcf8", color);
       else ART.pill(c, p.last, slot.x, slot.y + 9, 8, "#fdfcf8", color);
     }
     // Mazziere
@@ -1183,16 +1183,7 @@
     }
     // Puntata davanti a sé (compare quando le fiches ci sono arrivate)
     const flying = fx.chips.some((f) => f.to.x === slot.bx && f.to.y === slot.by);
-    if (p.bet > 0 && !flying) {
-      if (slot.y < 50) {
-        // Posti in alto: poco spazio sopra le carte del tavolo, il numero va di fianco
-        ART.drawChips(c, p.bet, slot.bx - 14, slot.by + 1, 3.6);
-        ART.text(c, fmt(p.bet), slot.bx - 4, slot.by + 3, 9.5, "#fdfcf8", "left");
-      } else {
-        ART.drawChips(c, p.bet, slot.bx, slot.by - 4, 4);
-        ART.text(c, fmt(p.bet), slot.bx, slot.by + 9, 9.5, "#fdfcf8");
-      }
-    }
+    if (p.bet > 0 && !flying) ART.drawBet(c, p.bet, fmt(p.bet), slot.bx, slot.by);
   }
 
   function drawBoard(t) {
@@ -1230,7 +1221,7 @@
     drawBoard(t);
     const pot = potNow();
     if (game.result) ART.pill(c, resultText(game), POT.x, POT.y + 2, 10, "#11111e", GOLD);
-    else if (pot > 0) ART.pill(c, `PIATTO ${fmt(pot)}`, POT.x, POT.y, 10, GOLD, "rgba(17, 17, 30, 0.75)");
+    else if (pot > 0) ART.drawPot(c, fmt(pot), POT.x, POT.y);
     game.players.forEach((p, i) => drawPlayer(p, i, t));
     if (game.result && fx.winAt && t >= fx.winAt) drawGains(game, (t - fx.winAt) / 1000);
 
