@@ -15,7 +15,9 @@
   const DB_URL = "https://the-game-2-1f77b-default-rtdb.europe-west1.firebasedatabase.app/".replace(/\/+$/, "");
 
   const HEARTBEAT_MS = 8000;   // "ci sono ancora", anche da fermi
-  const GONE_MS = 26000;       // senza notizie per questo tempo = uscito
+  const GONE_MS = 26000;       // senza notizie per questo tempo sparisce dalla mappa...
+  const RESERVED_MS = 5 * 60 * 1000;    // ...ma il suo personaggio resta tenuto da parte
+  const ROOM_ALIVE_MS = 2 * 3600 * 1000; // la stanza resta valida anche se tutti hanno il telefono spento
   const REQUEST_TIMEOUT_MS = 9000;
   const WALK_SPEED = 5.0;      // stesse velocità di game.js
   const RUN_SPEED = 8.5;
@@ -26,7 +28,22 @@
     ...["pippo", "crose", "albi", "face", "ema", "cri"].map((id) => FRIENDS_DB[id])
   ];
   const DIRS = ["up", "down", "left", "right"];
-  const sessionId = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+  const SESSION_KEY = "the_game_2_online_session";
+  const LAST_ROOM_KEY = "the_game_2_online_room";
+
+  // Uno per scheda: resta lo stesso se la pagina si ricarica, così ritrovo il mio personaggio
+  const sessionId = (() => {
+    let id = "";
+    try { id = sessionStorage.getItem(SESSION_KEY) || ""; } catch (e) {}
+    if (!id) {
+      id = Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+      try { sessionStorage.setItem(SESSION_KEY, id); } catch (e) {}
+    }
+    return id;
+  })();
+
+  // Punto di partenza diverso per ognuno, altrimenti compaiono uno sopra l'altro
+  const SPAWN_X = { nick: 37, pippo: 36, crose: 38, albi: 35, face: 34, ema: 33, cri: 32 };
 
   // Mondo online: storia già finita, quindi zone aperte e nessun amico da cercare
   const WORLD_FLAGS = {
@@ -82,20 +99,42 @@
     }
   }
 
-  function isFresh(entry) {
-    return Boolean(entry && typeof entry.t === "number" && Math.abs(Date.now() - entry.t) < GONE_MS);
+  function isRecent(entry, ms) {
+    return Boolean(entry && typeof entry.t === "number" && Math.abs(Date.now() - entry.t) < ms);
   }
 
-  // Personaggi già occupati da qualcun altro in una stanza
-  async function fetchTaken(code) {
+  // Chi c'è in una stanza: "alive" = la stanza esiste, "taken" = personaggi occupati da altri
+  async function fetchRoom(code) {
     const data = (await request(playersUrl(code))) || {};
-    return CAST.map((c) => c.id).filter((id) => isFresh(data[id]) && data[id].s !== sessionId);
+    const ids = CAST.map((c) => c.id);
+    // Gioco chiuso di colpo e riaperto: il personaggio che avevo lasciato lì è ancora mio
+    const last = getLastRoom();
+    const isMine = (p) => p.s === sessionId ||
+      Boolean(last && last.code === code && last.session === p.s && !isRecent(p, GONE_MS));
+    return {
+      alive: ids.some((id) => isRecent(data[id], ROOM_ALIVE_MS)),
+      taken: ids.filter((id) => isRecent(data[id], RESERVED_MS) && !isMine(data[id]))
+    };
+  }
+
+  function rememberRoom() {
+    try { localStorage.setItem(LAST_ROOM_KEY, JSON.stringify({ code: room, character, session: sessionId, at: Date.now() })); } catch (e) {}
+  }
+
+  function getLastRoom() {
+    try {
+      const last = JSON.parse(localStorage.getItem(LAST_ROOM_KEY) || "null");
+      const ok = last && /^[0-9]{4}$/.test(last.code) && Date.now() - last.at < ROOM_ALIVE_MS;
+      return ok && castOf(last.character).id === last.character ? last : null;
+    } catch (e) {
+      return null;
+    }
   }
 
   async function findFreeCode() {
     for (let i = 0; i < 8; i++) {
       const code = String(1000 + Math.floor(Math.random() * 9000));
-      if ((await fetchTaken(code)).length === 0) return code;
+      if (!(await fetchRoom(code)).alive) return code;
     }
     throw new Error("nessuna stanza libera");
   }
@@ -147,7 +186,7 @@
   // ----------------------------------------
   function isValidEntry(p) {
     return Boolean(
-      p && typeof p === "object" && typeof p.s === "string" && MAPS[p.m] &&
+      p && typeof p === "object" && typeof p.s === "string" && Object.keys(MAPS).includes(p.m) &&
       Number.isInteger(p.x) && Number.isInteger(p.y) && DIRS.includes(p.d)
     );
   }
@@ -170,32 +209,42 @@
     o.progress = 0;
   }
 
-  // Aggiunge le caselle tra l'ultima conosciuta e quella nuova (mai in diagonale)
+  // Strada più corta tra due caselle senza attraversare muri (null se è troppo lunga)
+  function findPath(mapId, from, to) {
+    const map = MAPS[mapId];
+    const start = { x: from.x, y: from.y, prev: null, len: 0 };
+    const seen = new Set([`${from.x},${from.y}`]);
+    const open = [start];
+    while (open.length > 0) {
+      const cur = open.shift();
+      if (cur.x === to.x && cur.y === to.y) {
+        const steps = [];
+        for (let n = cur; n.prev; n = n.prev) steps.unshift({ x: n.x, y: n.y, dir: n.dir });
+        return steps;
+      }
+      if (cur.len >= MAX_CATCHUP_TILES) continue;
+      [["up", 0, -1], ["down", 0, 1], ["left", -1, 0], ["right", 1, 0]].forEach(([dir, dx, dy]) => {
+        const x = cur.x + dx;
+        const y = cur.y + dy;
+        const key = `${x},${y}`;
+        const isGoal = x === to.x && y === to.y;
+        if (seen.has(key) || (!isGoal && isBlocked(map, x, y))) return;
+        seen.add(key);
+        open.push({ x, y, dir, prev: cur, len: cur.len + 1 });
+      });
+    }
+    return null;
+  }
+
+  // Mette in coda le caselle tra l'ultima conosciuta e quella nuova
   function queuePath(o, p) {
     const last = o.queue[o.queue.length - 1] || o;
-    let { x, y } = last;
-    const distance = Math.abs(p.x - x) + Math.abs(p.y - y);
-    if (distance + o.queue.length > MAX_CATCHUP_TILES) {
+    const steps = findPath(o.m, last, p);
+    if (!steps || steps.length + o.queue.length > MAX_CATCHUP_TILES) {
       placeAt(o, p);
       return;
     }
-    // L'ultimo passo segue la direzione in cui guarda
-    const horizontalLast = p.d === "left" || p.d === "right";
-    const stepX = () => {
-      while (x !== p.x) {
-        const d = p.x > x ? "right" : "left";
-        x += d === "right" ? 1 : -1;
-        o.queue.push({ x, y, dir: d, run: Boolean(p.v) });
-      }
-    };
-    const stepY = () => {
-      while (y !== p.y) {
-        const d = p.y > y ? "down" : "up";
-        y += d === "down" ? 1 : -1;
-        o.queue.push({ x, y, dir: d, run: Boolean(p.v) });
-      }
-    };
-    if (horizontalLast) { stepY(); stepX(); } else { stepX(); stepY(); }
+    steps.forEach((st) => o.queue.push({ ...st, run: Boolean(p.v) }));
     o.finalDir = p.d;
     if (o.queue.length === 0) o.dir = p.d;
   }
@@ -241,7 +290,7 @@
       const all = msg.data || {};
       CAST.forEach((c) => {
         if (c.id === character) return;
-        if (isFresh(all[c.id])) applyEntry(c.id, all[c.id]);
+        if (isRecent(all[c.id], GONE_MS)) applyEntry(c.id, all[c.id]);
         else removeOther(c.id);
       });
       return;
@@ -279,6 +328,7 @@
   function openRoom(code) {
     room = code;
     lastSignature = "";
+    rememberRoom();
     openStream();
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = setInterval(sendPosition, HEARTBEAT_MS);
@@ -288,6 +338,7 @@
   function lostCharacter() {
     const code = room;
     closeRoom();
+    if (menuOpen) toggleMenu(false);
     openPanel("room", { message: `${castOf(character).name} è già in uso nella stanza ${code}.` });
   }
 
@@ -295,7 +346,7 @@
   async function resumeRoom() {
     const code = room;
     try {
-      const busyIds = await fetchTaken(code);
+      const busyIds = (await fetchRoom(code)).taken;
       if (room !== code) return;
       if (busyIds.includes(character)) {
         lostCharacter();
@@ -318,8 +369,9 @@
   // ----------------------------------------
   function moveOther(o, dt) {
     if (o.queue.length === 0) return;
-    // Se è rimasto indietro accelera un po', così il ritardo non si accumula
-    const catchUp = 1 + Math.max(0, o.queue.length - 2) * 0.4;
+    // Con un solo passo in coda va appena più piano, così non cammina a scatti aspettando
+    // il prossimo; se invece è rimasto indietro accelera e recupera il ritardo
+    const catchUp = o.queue.length < 2 ? 0.92 : 1 + (o.queue.length - 2) * 0.4;
     let left = dt;
     while (left > 0 && o.queue.length > 0) {
       const next = o.queue[0];
@@ -412,6 +464,7 @@
     active = true;
     state = {
       ...cloneDefaultState(),
+      x: SPAWN_X[character],
       party: Object.keys(FRIENDS_DB),
       flags: { ...WORLD_FLAGS }
     };
@@ -432,6 +485,7 @@
     const old = character;
     character = id;
     lastSignature = "";
+    rememberRoom();
     // Cancella il vecchio solo quando nessun invio è più in viaggio
     const dropOld = () => {
       if (sending) setTimeout(dropOld, 60);
@@ -461,13 +515,31 @@
 
   const asMe = (speaker) =>
     active && String(speaker).trim().toLowerCase() === "nick" ? castOf(character).name.toUpperCase() : speaker;
+  // "Ehi Nick!" diventa "Ehi Ema!", ma "casa di Nick" e la targa "A Nick" restano
+  const callMe = (text) => {
+    if (!active || character === "nick") return text;
+    return String(text).replace(/(\S+ )?Nick(?=[!?,.:])/g, (all, before = "") =>
+      /^[«"(]*(di|a) $/i.test(before) ? all : `${before}${castOf(character).name}`);
+  };
   const origSay = g.say;
-  g.say = function (speaker, ...rest) {
-    return origSay.call(g, asMe(speaker), ...rest);
+  g.say = function (speaker, lines, ...rest) {
+    return origSay.call(g, asMe(speaker), Array.isArray(lines) ? lines.map(callMe) : callMe(lines), ...rest);
   };
   const origAsk = g.ask;
-  g.ask = function (speaker, ...rest) {
-    return origAsk.call(g, asMe(speaker), ...rest);
+  g.ask = function (speaker, question, ...rest) {
+    return origAsk.call(g, asMe(speaker), callMe(question), ...rest);
+  };
+
+  // Nei minigiochi in campo c'è sempre Nick: in online ci va il personaggio scelto,
+  // e Nick prende il suo posto tra gli amici che guardano
+  const origDrawCharacter = window.drawCharacter;
+  window.drawCharacter = function (px, py, dir, shirt, hair, moving, step, style, id = null, progress = 0, c = ctx) {
+    let who = id;
+    if (active && c !== ctx && c.canvas.isConnected && !c.canvas.closest("#onlinePanel")) {
+      if (id === "nick") who = character;
+      else if (id === character) who = "nick";
+    }
+    return origDrawCharacter(px, py, dir, shirt, hair, moving, step, style, who, progress, c);
   };
 
   const origHud = window.drawHudBanner;
@@ -545,6 +617,7 @@
   let picked = "nick";
   let taken = [];
   let typedCode = "";
+  let tappedCard = "";        // un secondo tocco sullo stesso personaggio conferma
   let pendingCode = "";       // stanza scelta, ma il personaggio era occupato
   let message = "";
   let busy = false;
@@ -593,10 +666,10 @@
       card.addEventListener("click", () => {
         initAudio();
         playBeep(560, 0.04);
-        // Secondo tocco sullo stesso personaggio = conferma
-        if (picked === c.id) confirmCharacter();
+        if (tappedCard === c.id && picked === c.id) confirmCharacter();
         else {
           picked = c.id;
+          tappedCard = c.id;
           panel.querySelectorAll(".online-card").forEach((el) => el.classList.toggle("picked", el === card));
         }
       });
@@ -613,6 +686,8 @@
     const buttons = isConfigured()
       ? [button("CREA STANZA", "", createRoom), button("ENTRA CON CODICE", "", () => show("code"))]
       : [button("GIRA DA SOLO", "", () => startPlaying(null))];
+    const last = isConfigured() ? getLastRoom() : null;
+    if (last) buttons.unshift(button(`TORNA IN ${last.code}`, "cyan", () => joinRoom(last.code, true)));
     if (!isConfigured() && !message) message = "Le stanze non sono ancora accese: intanto puoi girare da solo.";
     return [
       title(`${castOf(picked).name.toUpperCase()}, DOVE VAI?`),
@@ -652,7 +727,8 @@
     note.textContent = busy ? "Un attimo..." : message;
     panel.insertBefore(note, panel.lastChild);
     const all = getButtons();
-    const target = all.find((b) => focused && b.textContent === focused) ||
+    const target = (screen === "code" && typedCode.length === 4 && all[all.length - 1]) ||
+      all.find((b) => focused && b.textContent === focused) ||
       (screen === "character" && all.find((b) => b.dataset.id === picked)) || all[0];
     if (target) target.focus({ preventScroll: true });
   }
@@ -733,14 +809,16 @@
     });
   }
 
-  function joinRoom(code) {
+  // reopen = torno in una mia stanza recente, anche se nel frattempo si era svuotata
+  function joinRoom(code, reopen = false) {
     if (!/^[0-9]{4}$/.test(code)) return;
     runBusy(async () => {
-      taken = await fetchTaken(code);
-      if (taken.length === 0) {
+      const found = await fetchRoom(code);
+      taken = found.taken;
+      if (!found.alive && !reopen) {
         pendingCode = "";
         busy = false;
-        show("code", `Nella stanza ${code} non c'è nessuno. Controlla il codice.`);
+        show("code", `La stanza ${code} non esiste o è chiusa. Controlla il codice.`);
       } else if (taken.length >= CAST.length) {
         pendingCode = "";
         busy = false;
@@ -788,7 +866,10 @@
     if (!bezel) return;
     if (opts.onStart || opts.onCancel) hooks = { onStart: opts.onStart, onCancel: opts.onCancel };
     if (active) gameStarted = false;
-    picked = character;
+    // Fuori dal gioco propone il personaggio dell'ultima volta
+    const last = active ? null : getLastRoom();
+    picked = last ? last.character : character;
+    tappedCard = "";
     busy = false;
     if (!panel) {
       panel = document.createElement("div");
@@ -834,6 +915,8 @@
       const r = b.getBoundingClientRect();
       const dx = r.left + r.width / 2 - ax;
       const dy = r.top + r.height / 2 - ay;
+      // Dai personaggi si scende sempre su CONFERMA
+      if (cur.dataset.id && dir === "down" && b.textContent !== "CONFERMA") return;
       const along = { left: -dx, right: dx, up: -dy, down: dy }[dir];
       const across = dir === "left" || dir === "right" ? Math.abs(dy) : Math.abs(dx);
       if (along < 6) return;
@@ -857,7 +940,9 @@
     if (DIRS.includes(action)) moveFocus(action);
     else if (action === "a") {
       const cur = document.activeElement;
-      if (cur && panel.contains(cur) && !cur.disabled) cur.click();
+      if (!cur || !panel.contains(cur) || cur.disabled) return;
+      if (cur.dataset.id) tappedCard = cur.dataset.id;
+      cur.click();
     } else if (action === "b" || action === "menu") goBack();
   }
 
