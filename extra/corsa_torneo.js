@@ -36,15 +36,20 @@
   const need = (tour) => tour.alive.length - tour.cuts[tour.round];
   const isFinal = (tour) => tour.round === tour.cuts.length - 1;
 
-  // La ruota: una pista tra quelle non ancora giocate
-  function spin(tour, count, random = Math.random) {
-    const choices = Array.from({ length: count }, (_, i) => i).filter((i) => !tour.used.includes(i));
+  // La ruota: una pista tra quelle non ancora giocate. "boss" è la finale: non gira con le altre,
+  // e all'ultimo turno si gioca sempre quella
+  function spin(tour, count, random = Math.random, boss = -1) {
+    const last = boss >= 0 && isFinal(tour);
+    const choices = last ? [boss] : Array.from({ length: count }, (_, i) => i).filter((i) => i !== boss && !tour.used.includes(i));
     const at = Math.floor(random() * choices.length);
     tour.map = choices[at];
     tour.used.push(tour.map);
-    tour.spin = { choices, at, turns: 4, lean: (random() - 0.5) * 0.7 };
+    tour.spin = { choices, at, boss: last, turns: 4, lean: (random() - 0.5) * 0.7 };
     return tour.spin;
   }
+
+  // Con la finale non c'è niente da estrarre: si aspetta meno
+  const spinTime = (s) => (s.boss ? 1.6 : SPIN);
 
   // Quanto è girata la ruota dopo t secondi (in cima c'è la freccia)
   function angle(s, t) {
@@ -101,6 +106,23 @@
   const title = (tour) => (isFinal(tour) ? "FINALE" : `TURNO ${tour.round + 1} DI ${tour.cuts.length}`);
   const goal = (tour) => (need(tour) === 1 ? "Ne resta uno solo" : `Passano in ${need(tour)} su ${tour.alive.length}`);
 
+  // La finale: al posto della ruota si affaccia l'alieno
+  function drawBoss(K, tour, t) {
+    const { c, A, W } = K;
+    c.fillStyle = "#0b0824";
+    c.fillRect(-10, -10, W + 20, 308);
+    for (let i = 0; i < 60; i++) {
+      c.fillStyle = `rgba(255, 255, 255, ${0.3 + 0.5 * Math.abs(Math.sin(K.clock() * 1.5 + i))})`;
+      c.fillRect((i * 97) % W, (i * 53) % 288, i % 9 ? 1.4 : 2.6, i % 9 ? 1.4 : 2.6);
+    }
+    A.drawRays(c, W / 2, 160, 210, K.clock(), 0.35);
+    const rise = Math.min(1, t / 1.4);
+    if (typeof CORSA_ALIENO !== "undefined") CORSA_ALIENO.face(c, W / 2, 162 + (1 - rise) * 160, 2.6, K.clock());
+    A.title(c, title(tour), W / 2, 34, 28, "#ffd166");
+    A.title(c, goal(tour), W / 2, 54, 12, "#fdf3d3");
+    A.title(c, "BATTI L'ALIENO!", W / 2, 262, 24, "#7fd468");
+  }
+
   function drawWheel(K, tour, maps, t) {
     const { c, A, W } = K;
     const s = tour.spin;
@@ -110,7 +132,11 @@
     const x = W / 2;
     const y = 167;
     const R = 88;
-    const stopped = t >= SPIN;
+    const stopped = t >= spinTime(s);
+    if (s.boss) {
+      drawBoss(K, tour, t);
+      return;
+    }
     A.drawArena(c, "tramonto", K.clock(), stopped ? 0.8 : 0.35);
     K.dim(0.45);
     if (stopped) A.drawRays(c, x, y, 190, K.clock(), 0.45);
@@ -534,7 +560,7 @@
     }
   }
 
-  const api = { SPIN, HOLD, LAND, rounds, cuts, create, need, isFinal, spin, angle, under, close, decide, title, goal, drawWheel, drawBoard, drawCrown };
+  const api = { SPIN, spinTime, HOLD, LAND, rounds, cuts, create, need, isFinal, spin, angle, under, close, decide, title, goal, drawWheel, drawBoard, drawCrown };
   root.CORSA_TORNEO = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

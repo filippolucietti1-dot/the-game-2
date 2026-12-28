@@ -215,6 +215,7 @@
     campana: ["DONG!", "gong"], pallone: ["BOING!"], vaso: ["CRASH!", "smash"], portone: ["SBAM!"], tombino: ["FLUSH!", "splash"],
     toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
     dinamite: ["KABOOM!", "boom"],
+    pugno: ["SPIACCICATO!", "boom"], spazzata: ["SPAZZATO VIA!", "boom"], laser: ["ZAP!", "launch"],
     abete: ["STONK!"], roccia: ["SBAM!"], pupazzo: ["PUF!"], mucca: ["MUUUU!", "roar"], palla: ["PATAPUM!", "boom"], neve: ["BRRR!", "splash"], slavina: ["PUF!", "splash"],
     tappo: ["STAPPATO!", "boom"], schiuma: ["SPLASH!", "splash"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
     chiodata: ["AHI!", "clank"], onda: ["SCOTTA!", "splash"], brace: ["SCOTTA!", "launch"], meteora: ["BOOM!", "boom"],
@@ -278,7 +279,7 @@
   function spinWheel() {
     race = null;
     toast = null;
-    T.spin(tour, M.LIST.length);
+    T.spin(tour, M.LIST.length, Math.random, M.LIST.findIndex((d) => d.boss));
     tour.slot = -1;
     setPhase("wheel");
   }
@@ -350,9 +351,9 @@
     const goal = pitAim(race.me);
     const view = pitCam();
     const mix = (a, b, k) => a + (b - a) * k;
-    if (map.blocks) {
+    if (map.blocks || map.boss) {
       const k = ease(between(t, 3.2, SHOW_T - 0.2));
-      const near = { x: 0, y: map.Y1 + 0.6 - 14, z: 8, hor: 51 };
+      const near = map.boss ? map.show : { x: 0, y: map.Y1 + 0.6 - 14, z: 8, hor: 51 };
       return { x: mix(near.x, goal.x, k), y: mix(near.y, goal.y, k), z: mix(near.z, goal.z, k), hor: mix(near.hor, view.hor, k) };
     }
     const k = ease(between(t, 2.4, SHOW_T - 0.2));
@@ -373,7 +374,7 @@
   function survivalStep(mine, emit) {
     race.runners.forEach((r, i) => {
       if (r.time !== null) return;
-      const inp = r.cpu ? map.think(r, race.minds[i], race.t, E.STEP, Math.random) : mine;
+      const inp = r.cpu ? map.think(r, race.minds[i], race.t, E.STEP, Math.random, race.runners) : mine;
       E.step(r, inp, race.t, E.STEP, map, emit);
       if (r.state === "out") r.time = race.t;      // fuori: ha resistito fin qui
       else if (!r.cpu && map.saved && map.saved(r, race.t, E.STEP) && emit) emit("saved", r);
@@ -381,7 +382,7 @@
       if (r.time === null && map.touch(r, race.t) && !r.cpu && emit) beep(190, 0.05, "square", 0.03);
     });
     E.bump(standing(), emit);
-    map.tick(race.t);
+    map.tick(race.t, race.runners);
     // blocchi sfondati col tuffo: schegge e rumore
     if (map.broken) {
       map.broken.splice(0).forEach((b) => {
@@ -401,6 +402,13 @@
       });
       race.order = ranking();
       race.endAt = clock + 1.8;
+      // finale contro l'alieno: si resta a guardare la corona che passa a chi ha vinto
+      if (map.boss && keep === 1 && emit) {
+        map.won = { id: race.order[0].id, at: clock };
+        map.attacks.length = 0;
+        race.endAt = clock + 3.6;
+        sfx("boato");
+      }
       if (emit) {
         if (keep > 1) say(race.me.alive ? "QUALIFICATO!" : "ELIMINATO!", race.me.alive ? "#06d6a0" : "#ef476f", 2);
         else say(race.order[0] === race.me ? "HAI VINTO!" : "FINE!", GOLD, 2);
@@ -446,6 +454,7 @@
       map.mood = { kind: name === "fall" ? "laugh" : "angry", at: clock };
     }
     const near = mine || Math.abs(r.y - race.me.y) < 14;
+    if (map.boss && (name === "fall" || (name === "hit" && r.kind === "pugno"))) map.mood = { kind: "laugh", at: clock };
     if (name === "fall" && map.survive) {
       excite = 1;
       sfx(map.fallSound || "roar");
@@ -655,7 +664,7 @@
         btn("again", "RIVINCITA", 356, 250, 114, 30, "green", startRace)
       ] : [];
     }
-    if (phase === "wheel") return now() > T.SPIN + 0.3 ? [quit, btn("go", "VIA!", 388, 254, 82, 28, "green", startRace)] : [quit];
+    if (phase === "wheel") return now() > T.spinTime(tour.spin) + 0.3 ? [quit, btn("go", "VIA!", 388, 254, 82, 28, "green", startRace)] : [quit];
     if (phase === "board") {
       if (now() < 1.2) return [];
       return [
@@ -1101,8 +1110,8 @@
   // Il cartellino "TU": si disegna dopo tutto il resto, così non lo copre nessuno
   function drawYou() {
     const r = race.me;
-    if (r.state === "out" || r.y < near() - 1) return;
-    if (map.intro !== undefined && map.intro < (map.blocks ? 4.3 : 3.4)) return;   // prima si guarda la pista
+    if (r.state === "out" || r.y < near() - 1 || (map.won && map.won.id === r.id)) return;   // lì arriva la corona
+    if (map.intro !== undefined && map.intro < (map.blocks || map.boss ? 4.3 : 3.4)) return;   // prima si guarda la pista
     const top = P(r.x, r.y, (map.survive ? r.z : Math.max(0, r.z)) + 2.25);
     const label = phase === "race" ? "TU" : `TU SEI ${nameOf(r.id).toUpperCase()}`;
     const size = phase === "race" ? 9 : 11;
@@ -2411,6 +2420,7 @@
   const THEMES = CORSA_TEMI(TOOLS);
   if (window.CORSA_FOSSA_TEMA) THEMES.fossa = CORSA_FOSSA_TEMA(TOOLS);
   if (window.CORSA_GRAPPA_TEMA) THEMES.grappa = CORSA_GRAPPA_TEMA(TOOLS);
+  if (window.CORSA_ALIENO_TEMA) THEMES.alieno = CORSA_ALIENO_TEMA(TOOLS);
   if (window.CORSA_BLOCCHI_TEMA) ["paradiso", "inferno"].forEach((id) => { THEMES[id] = CORSA_BLOCCHI_TEMA(TOOLS, id); });
 
   // ----------------------------------------
@@ -2464,7 +2474,7 @@
     A.drawArena(c, "tramonto", clock, 0.25);
     dim(0.3);
     A.title(c, "AI LEONI!", 240, 52, 44, GOLD);
-    A.title(c, "8 PISTE, DAL COLOSSEO AL GRAPPA", 240, 74, 11.5, "#fdf3d3");
+    A.title(c, "8 PISTE E LA FINALE CONTRO L'ALIENO", 240, 74, 11.5, "#fdf3d3");
     drawPanel(16, 86, 448, 110);
     const ids = lineup();
     const step = Math.min(66, 440 / ids.length);
@@ -2529,10 +2539,11 @@
     const left = standing().length;
     drawPanel(6, 6, 100, 24);
     A.text(c, `IN PIEDI ${left}/${race.runners.length}`, 56, 22, 11, upright(race.me) ? GOLD : "#fdfcf8", "center", 92);
-    if (tour) drawNeed(6, map.blocks ? 62 : 34);
+    if (tour) drawNeed(6, map.blocks || map.boss ? 62 : 34);
     // sulle piste a blocchi il centro resta libero: in fondo c'è il gigante
-    const px = map.blocks ? 6 : 190;
-    const py = map.blocks ? 34 : 6;
+    const tall = map.blocks || map.boss;
+    const px = tall ? 6 : 190;
+    const py = tall ? 34 : 6;
     drawPanel(px, py, 100, 24);
     A.text(c, !upright(race.me) ? "SEI FUORI" : map.hud ? map.hud() : `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}`, px + 50, py + 16, 11, upright(race.me) ? "#fdfcf8" : "#ef476f", "center", 92);
     drawPanel(356, 6, 66, 20);
@@ -2617,7 +2628,7 @@
     const pop = 1 + Math.max(0, 0.18 - (clock - toast.at)) * 2.5;
     // davanti all'Imperatore le scritte stanno di lato, per non coprirlo
     const aside = finale > 0.5;
-    A.title(c, toast.text, aside ? 90 : 240, aside ? 96 : map.blocks ? 126 : 88, (aside ? 17 : 24) * pop, toast.color, aside ? 160 : undefined);
+    A.title(c, toast.text, aside ? 90 : 240, aside ? 96 : map.blocks || map.boss ? 126 : 88, (aside ? 17 : 24) * pop, toast.color, aside ? 160 : undefined);
   }
 
   function drawDeath(t) {
@@ -2710,8 +2721,8 @@
         tour.slot = slot;
         sfx("tick");
       }
-      if (now() >= T.SPIN) once("stop", T.SPIN, () => sfx("finish"));
-      if (now() > T.SPIN + T.HOLD) startRace();
+      if (now() >= T.spinTime(tour.spin)) once("stop", T.spinTime(tour.spin), () => sfx(tour.spin.boss ? "roar" : "finish"));
+      if (now() > T.spinTime(tour.spin) + T.HOLD) startRace();
     }
     if (phase === "race" && !overlay) {
       if (map.survive) stepSurvival(dt);
@@ -2742,6 +2753,7 @@
         cam.y = show.y;
         cam.z = show.z;
         if (map.blocks) once("throw", 2.6, () => sfx("boom"));
+        else if (map.boss) once("growl", 1.2, () => sfx("roar"));
         else {
           once("floor1", 1.5, () => sfx("tick"));
           once("floor0", 2.7, () => sfx("tick"));
@@ -2784,11 +2796,11 @@
       drawScene(dt);
       if (phase === "fly") {
         // sotto, quando in alto c'è il gigante
-        const y = map.blocks ? 246 : 92;
+        const y = map.blocks || map.boss ? 246 : 92;
         const about = { fossa: "Le mattonelle cadono: resta in piedi", paradiso: "Dio lancia i blocchi: non farti buttare giù", inferno: "Il demonio lancia i blocchi: occhio alla lava" }[map.id] || map.about || "Arriva in fondo prima degli altri";
         // quando la telecamera torna sui corridori la scritta lascia il posto
         c.save();
-        if (map.blocks) c.globalAlpha = 1 - between(t, 3.4, 3.9);
+        if (map.blocks || map.boss) c.globalAlpha = 1 - between(t, 3.4, 3.9);
         A.title(c, map.name, 240, y, 30, GOLD);
         A.title(c, tour ? `${T.title(tour)}: ${T.goal(tour).toLowerCase()}` : about, 240, y + 20, 12, "#fdf3d3");
         c.restore();
@@ -2894,7 +2906,7 @@
         text: "Come si gioca?",
         action: () => game.say("CANCELLO I • AI LEONI!", [
           "Corsa a ostacoli: ti muovi, salti e ti tuffi. Se cadi in acqua riparti dall'ultima bandierina.",
-          "Otto piste: Colosseo, Vallà, Vedelago, Riese, La Fossa, Paradiso, Inferno e Il Grappa.",
+          "Otto piste: Colosseo, Vallà, Vedelago, Riese, La Fossa, Paradiso, Inferno e Il Grappa. In più L'Alieno, la finale del Torneo.",
           "Chi arriva primo vince l'alloro. Chi arriva ultimo viene giustiziato alla romana.",
           "Nel Torneo la ruota sceglie la pista, a ogni turno gli ultimi escono e chi vince la finale è incoronato."
         ])
