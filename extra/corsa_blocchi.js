@@ -94,6 +94,19 @@
       }
     };
 
+    // Il salvataggio all'ultimo: oltre il bordo in aria (anche sopra al blocco che ti butta giù), poi di
+    // nuovo coi piedi sulla piattaforma. Dà true in quel momento: col tuffo basta un attimo fuori
+    map.saved = function (r, t, dt) {
+      const outside = r.y < Y0 - 0.2 || Math.abs(r.x) > X + 0.1;
+      if (outside && r.air) r.over = (r.over || 0) + dt;
+      if (r.over && r.state === "dive") r.overDive = true;
+      if (outside || r.air) return false;
+      const done = r.over > (r.overDive ? 0.12 : 0.45);
+      r.over = 0;
+      r.overDive = false;
+      return done;
+    };
+
     // Una nuova fila: più passa il tempo, meno buchi
     function wave(y, t) {
       count++;

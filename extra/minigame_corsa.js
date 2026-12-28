@@ -187,6 +187,7 @@
     gong: () => { beep(131, 0.7, "triangle", 0.1); beep(196, 0.5, "sine", 0.06); },
     checkpoint: () => tune([659, 988], 70, "square", 0.04),
     cheer: () => noise(1.3, 700, 1100, 0.16),
+    boato: () => { noise(1.8, 450, 1500, 0.34); tune([392, 523, 659, 784, 1047], 70, "square", 0.04); },
     finish: () => tune([523, 659, 784, 1047], 100),
     lose: () => tune([220, 165], 130, "sawtooth", 0.045),
     roar: () => { noise(0.8, 260, 110, 0.4); beep(92, 0.55, "sawtooth", 0.06); },
@@ -296,6 +297,7 @@
       const inp = r.cpu ? map.think(r, race.minds[i], race.t, E.STEP, Math.random) : mine;
       E.step(r, inp, race.t, E.STEP, map, emit);
       if (r.state === "out") r.time = race.t;      // fuori: ha resistito fin qui
+      else if (!r.cpu && map.saved && map.saved(r, race.t, E.STEP) && emit) emit("saved", r);
       if (!r.cpu) {
         mine.jump = false;
         mine.dive = false;
@@ -364,6 +366,11 @@
         shake = 0.4;
         say(map.fallText || "NELLA FOSSA!", map.fallColor || "#ef476f", 2);
       } else say(`${nameOf(r.id).toUpperCase()} ${map.fallWord || "NELLA FOSSA"}`, "#fdf3d3", 1.2);
+    } else if (name === "saved") {
+      excite = 1;
+      sfx("boato");
+      burst(r.x, r.y, r.z + 1, "star", 10);
+      say("SALVATO!", "#06d6a0", 1.8);
     } else if (name === "fall") {
       burst(r.x, r.y, -3.2, "drop", 14);
       if (near) sfx("splash");
