@@ -75,7 +75,7 @@
   let level = 1;
   let phase = "menu";     // menu | fly | count | race | death | results
   let since = 0;
-  let overlay = "";       // "" | "help" | "quit"
+  let overlay = "";       // "" | "quit"
   let focusId = "";
   let map = null;
   let theme = {};
@@ -509,7 +509,6 @@
   const btn = (id, label, x, y, w, h, tone, action, extra = {}) => ({ id, label, x, y, w, h, tone, action, ...extra });
 
   function getButtons() {
-    if (overlay === "help") return [btn("ok", "HO CAPITO", 170, 246, 140, 30, "green", () => { overlay = ""; })];
     if (overlay === "quit") {
       return [
         btn("stay", "RESTO", 98, 156, 134, 34, "green", () => { overlay = ""; }),
@@ -524,7 +523,6 @@
       const pool = botPool().length;
       return [
         btn("quit", "ESCI", 420, 8, 52, 24, "red", closeCorsa),
-        btn("help", "?", 8, 8, 28, 24, "blue", () => { overlay = "help"; }),
         btn("less", "− COMPUTER", 16, 206, 108, 30, "blue", () => { bots--; }, { disabled: bots <= 1 }),
         btn("more", "+ COMPUTER", 130, 206, 108, 30, "blue", () => { bots++; }, { disabled: bots >= pool }),
         btn("level", LEVELS[level].name, 16, 244, 92, 34, "gold", () => { level = (level + 1) % LEVELS.length; }),
@@ -2144,7 +2142,7 @@
     const mineLevel = map.layerOf(who.z);
     for (let k = map.layers.length - 1; k >= 0; k--) {
       const depth = k - mineLevel;
-      theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t);
+      theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t, mineLevel);
       race.runners
         .filter((r) => r.time === null && map.layerOf(r.z) === k)
         .sort((a, b) => b.y - a.y)
@@ -2219,7 +2217,7 @@
   }
 
   const TOOLS = {
-    c, P, line, poly, block, slab, ground, A, M, W, H, HOR, TAU, INK, GOLD, near,
+    c, P, line, poly, block, slab, ground, A, M, W, H, HOR, TAU, INK, GOLD, FOCAL, near,
     cam: () => cam, map: () => map, t: () => race.t, clock: () => clock, hor: () => hor, excite: () => excite
   };
   const THEMES = CORSA_TEMI(TOOLS);
@@ -2291,23 +2289,6 @@
     const best = M.LIST[pick] ? readBest(M.LIST[pick].id) : 0;
     const goal = M.LIST[pick] && M.LIST[pick].id === "fossa" ? "Le mattonelle cadono: vince l'ultimo che resta in piedi." : "Primo al traguardo vince. L'ultimo... ai leoni.";
     A.text(c, best && !isOnline() ? `Il tuo record su ${pickName()}: ${clockText(best)}` : goal, 240, 191, 10.5, "#fdf3d3");
-  }
-
-  function drawHelp() {
-    drawPanel(34, 26, 412, 214);
-    A.title(c, "COME SI CORRE", 240, 52, 18, GOLD);
-    [
-      "MUOVITI: croce, frecce, o trascina il dito",
-      "SALTA: tasto A, spazio, o il bottone giallo",
-      "TUFFO: tasto B, X, o il bottone azzurro",
-      "Se cadi riparti dall'ultima bandierina.",
-      "Ombre rosse, muri che tremano, botole: occhio.",
-      "Certe porte sono finte, certe sono di pietra.",
-      "Al Colosseo, se l'Imperatore guarda, stai fermo.",
-      "Chi arriva ultimo non fa una bella fine.",
-      "FACILE, NORMALE, DIFFICILE cambiano anche la pista.",
-      "Nella Fossa non fermarti: resta l'ultimo in piedi."
-    ].forEach((s, i) => A.text(c, s, 240, 74 + i * 17.5, 11.5, i < 3 ? "#fdfcf8" : "#fdf3d3", "center", 392));
   }
 
   function drawHud() {
@@ -2573,7 +2554,6 @@
     c.restore();
 
     if (overlay) dim(0.6);
-    if (overlay === "help") drawHelp();
     if (overlay === "quit") {
       drawPanel(80, 92, 320, 112);
       A.text(c, "IN PAUSA", 240, 118, 17, GOLD);

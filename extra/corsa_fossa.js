@@ -174,7 +174,7 @@
   // 2. IL VESTITO (K = gli attrezzi di disegno di minigame_corsa.js)
   // ----------------------------------------
   root.CORSA_FOSSA_TEMA = function (K) {
-    const { c, P, poly, line, A, W, H, TAU, INK, GOLD, near } = K;
+    const { c, P, poly, line, A, W, H, TAU, INK, GOLD, FOCAL, near } = K;
     const RIM = 23;                     // raggio della fossa
     const hexPoint = (i) => [Math.cos((i / 6) * TAU + TAU / 12), Math.sin((i / 6) * TAU + TAU / 12)];
     const CORNERS = [0, 1, 2, 3, 4, 5].map(hexPoint);
@@ -231,21 +231,66 @@
       return clipped([[x0, y0, z0], [x1, y1, z0], [x1, y1, z1], [x0, y0, z1]]);
     };
 
+    // Un punto sulla parete: angolo lungo il muro, quota e quanto sporge verso il centro
+    const onWall = (a, z, out = 0) => [Math.sin(a) * (RIM - out), K.map().cy + Math.cos(a) * (RIM - out), z];
+    const onScreen = (a, z, out = 0) => {
+      const w = onWall(a, z, out);
+      return P(w[0], w[1], w[2]);
+    };
+    // Un arco largo 2·half e alto h (metri) che segue la curva del muro
+    function arch(mid, half, z0, h) {
+      const da = half / RIM;
+      const points = [onWall(mid + da, z0, 0.05)];
+      for (let i = 0; i <= 8; i++) {
+        const u = (i / 8) * Math.PI;
+        points.push(onWall(mid + da * Math.cos(u), z0 + h - half + half * Math.sin(u), 0.05));
+      }
+      points.push(onWall(mid - da, z0, 0.05));
+      return clipped(points);
+    }
+
+    // l'alone delle torce, preparato una volta sola
+    let halo = null;
+    function glow(x, y, size, alpha) {
+      if (!halo) {
+        halo = document.createElement("canvas");
+        halo.width = halo.height = 96;
+        const g = halo.getContext("2d");
+        const fill = g.createRadialGradient(48, 48, 2, 48, 48, 48);
+        fill.addColorStop(0, "rgba(255, 180, 70, 1)");
+        fill.addColorStop(1, "rgba(255, 140, 40, 0)");
+        g.fillStyle = fill;
+        g.fillRect(0, 0, 96, 96);
+      }
+      c.save();
+      c.imageSmoothingEnabled = true;
+      c.globalAlpha = alpha;
+      c.drawImage(halo, x - size / 2, y - size / 2, size, size);
+      c.restore();
+    }
+
     // Cielo, spalti con il pubblico, muro tondo della fossa con celle, torce e stendardi
     function backdrop() {
       const hor = K.hor();
+      // sotto il muro c'è solo la fossa: cielo e spalti si disegnano soltanto in alto
+      const top = 126;
+      c.save();
+      c.beginPath();
+      c.rect(-10, -10, W + 20, top + 10);
+      c.clip();
       const sky = c.createLinearGradient(0, 0, 0, hor + 90);
       sky.addColorStop(0, "#2b1b4a");
       sky.addColorStop(0.55, "#a2455a");
       sky.addColorStop(1, "#f29e5c");
       c.fillStyle = sky;
-      c.fillRect(-10, -10, W + 20, H + 20);
+      c.fillRect(-10, -10, W + 20, top + 10);
       c.save();
       // gli spalti restano in alto, a fare da cornice sopra il muro della fossa
       c.translate(240 - K.cam().x * 2.2, Math.max(hor + 34, 92));
       c.scale(1.25, 1);
       c.translate(-240, -152);
       A.drawArena(c, "tramonto", K.clock(), K.excite());
+      c.restore();
       c.restore();
     }
 
@@ -260,7 +305,7 @@
         const [x, y] = ring((i / 40) * TAU);
         floor.push([x, y, pit]);
       }
-      shape(clipped(floor), "#b98552");
+      shape(clipped(floor), "#96633f");
       // macchie, sassi e qualche osso
       for (let i = 0; i < 70; i++) {
         const a = i * 2.39996;
@@ -274,91 +319,88 @@
           line([p[0] - 0.45 * p[2], p[1]], [p[0] + 0.45 * p[2], p[1] - 0.14 * p[2]], "#efe6cf", Math.max(1, 0.14 * p[2]));
           A.ellipse(c, p[0] - 0.45 * p[2], p[1], 0.14 * p[2], 0.11 * p[2], "#efe6cf");
           A.ellipse(c, p[0] + 0.45 * p[2], p[1] - 0.14 * p[2], 0.14 * p[2], 0.11 * p[2], "#efe6cf");
-        } else A.ellipse(c, p[0], p[1], (0.5 + (i % 3) * 0.3) * p[2], (0.16 + (i % 3) * 0.08) * p[2], i % 2 ? "rgba(122, 76, 40, 0.3)" : "rgba(238, 200, 140, 0.35)");
+        } else A.ellipse(c, p[0], p[1], (0.5 + (i % 3) * 0.3) * p[2], (0.16 + (i % 3) * 0.08) * p[2], i % 2 ? "rgba(80, 45, 25, 0.3)" : "rgba(214, 170, 115, 0.3)");
       }
 
       // il muro: solo la parte di fronte e i fianchi
       const from = -2.3;
       const step = (-from * 2) / segments;
+      const parts = [];
       for (let i = 0; i < segments; i++) {
         const a0 = from + i * step;
         const a1 = a0 + step;
         const mid = (a0 + a1) / 2;
-        const light = 0.72 + 0.28 * Math.cos(mid);
-        const q = wallQuad(a0, a1, pit, 2.4);
-        shape(q, shade("#b99a72", light * (i % 2 ? 1 : 0.96)));
-        // i corsi di pietra, sfalsati
-        for (let row = 0; row < 7; row++) {
-          const z = pit + row * 1.9;
-          const s = wallQuad(a0, a1, z, z + 0.01);
-          if (s.length > 2) line(s[0], s[1], "rgba(70, 40, 25, 0.45)", 1);
-          const am = a0 + step * (row % 2 ? 0.3 : 0.75);
-          const [x, y] = ring(am);
-          if (y >= near()) line(P(x, y, z), P(x, y, z + 1.9), "rgba(70, 40, 25, 0.35)", 1);
-        }
+        parts.push({ i, a0, a1, mid, light: 0.72 + 0.28 * Math.cos(mid) });
+      }
+      parts.forEach(({ i, a0, a1, light }) => {
+        shape(wallQuad(a0, a1, pit, 2.4), shade("#a88a68", light * (i % 2 ? 1 : 0.96)));
         // cornice in cima
         shape(wallQuad(a0, a1, 2.4, 3.1), shade("#e9dcbc", light), INK);
         shape(wallQuad(a0, a1, 1.7, 2.4), shade("#8f2433", light));
+      });
+      // i corsi di pietra, sfalsati: tutte le righe in un colpo solo
+      c.strokeStyle = "rgba(70, 40, 25, 0.4)";
+      c.lineWidth = 1;
+      c.beginPath();
+      const seam = (p, q) => {
+        c.moveTo(p[0], p[1]);
+        c.lineTo(q[0], q[1]);
+      };
+      parts.forEach(({ a0, a1 }) => {
+        for (let row = 0; row < 7; row++) {
+          const z = pit + row * 1.9;
+          if (onWall(a0, z)[1] >= near() && onWall(a1, z)[1] >= near()) seam(onScreen(a0, z), onScreen(a1, z));
+          const am = a0 + step * (row % 2 ? 0.3 : 0.75);
+          if (onWall(am, z)[1] >= near()) seam(onScreen(am, z), onScreen(am, z + 1.9));
+        }
+      });
+      c.stroke();
+
+      parts.forEach(({ i, mid, light }) => {
         const [mx, my] = ring(mid);
-        if (my < near() + 1) continue;
+        if (my < near() + 1) return;
         if (i % 4 === 2) {
           // un terrazzino di pietra con un leone che aspetta
-          const p = P(mx, my, -2.4);
-          const s = p[2];
-          poly([[p[0] - 2 * s, p[1]], [p[0] + 2 * s, p[1]], [p[0] + 1.4 * s, p[1] + 0.9 * s], [p[0] - 1.4 * s, p[1] + 0.9 * s]], shade("#8d7254", light));
-          line([p[0] - 2.1 * s, p[1]], [p[0] + 2.1 * s, p[1]], shade("#e9dcbc", light), Math.max(1.5, 0.35 * s));
-          A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", p[0], p[1] - 0.15 * s, (3.4 * s) / 30, { frame: Math.floor(t * 2 + i), flip: mid > 0 });
+          const da = 1.6 / RIM;
+          const slab = (z, out) => [onWall(mid - da, z, 0), onWall(mid + da, z, 0), onWall(mid + da * 0.85, z, out), onWall(mid - da * 0.85, z, out)];
+          shape(clipped([onWall(mid - da * 0.85, -2.4, 1.3), onWall(mid + da * 0.85, -2.4, 1.3), onWall(mid + da * 0.6, -3.2, 0), onWall(mid - da * 0.6, -3.2, 0)]), shade("#8d7254", light), INK);
+          shape(clipped(slab(-2.4, 1.3)), shade("#e9dcbc", light), INK);
+          const p = onScreen(mid, -2.4, 0.7);
+          const sz = p[2];
+          A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", p[0], p[1], (3.4 * sz) / 30, { frame: Math.floor(t * 2 + i), flip: mid > 0 });
         } else if (i % 4 === 1) {
           // una cella con le sbarre: dentro si vedono gli occhi
-          const base = P(mx, my, pit);
-          const s = base[2];
-          const w = 1.5 * s;
-          const h = 3.6 * s;
-          c.fillStyle = shade("#e9dcbc", light);
-          c.beginPath();
-          c.arc(base[0], base[1] - h + w, w + 0.3 * s, Math.PI, 0);
-          c.lineTo(base[0] + w + 0.3 * s, base[1]);
-          c.lineTo(base[0] - w - 0.3 * s, base[1]);
-          c.fill();
-          c.fillStyle = "#170a10";
-          c.beginPath();
-          c.arc(base[0], base[1] - h + w, w, Math.PI, 0);
-          c.lineTo(base[0] + w, base[1]);
-          c.lineTo(base[0] - w, base[1]);
-          c.fill();
+          shape(arch(mid, 1.85, pit, 4.05), shade("#e9dcbc", light), INK);
+          shape(arch(mid, 1.5, pit, 3.7), "#170a10");
+          const sz = onScreen(mid, pit)[2];
           if (Math.sin(t * 1.7 + i) > -0.6) {
-            [-0.3, 0.3].forEach((dx) => A.ellipse(c, base[0] + dx * s, base[1] - 1.4 * s, Math.max(0.8, 0.12 * s), Math.max(0.8, 0.09 * s), "#ffd166"));
+            [-0.35, 0.35].forEach((dx) => {
+              const e = onScreen(mid + dx / RIM, pit + 1.4, 0.1);
+              A.ellipse(c, e[0], e[1], Math.max(0.8, 0.12 * sz), Math.max(0.8, 0.09 * sz), "#ffd166");
+            });
           }
-          for (let b = -2; b <= 2; b++) line([base[0] + b * w * 0.36, base[1] - h + w * 0.2], [base[0] + b * w * 0.36, base[1]], "#6d7686", Math.max(1, 0.14 * s));
+          for (let b = -2; b <= 2; b++) {
+            const f = b * 0.36;
+            const a = mid + (f * 1.5) / RIM;
+            line(onScreen(a, pit, 0.15), onScreen(a, pit + 2.2 + 1.5 * Math.sqrt(1 - f * f), 0.15), "#6d7686", Math.max(1, 0.14 * sz));
+          }
         } else if (i % 4 === 3) {
           // torcia
-          const p = P(mx, my, -2.2);
-          const s = p[2];
-          const glow = c.createRadialGradient(p[0], p[1] - s, 1, p[0], p[1] - s, 5 * s);
-          glow.addColorStop(0, `rgba(255, 180, 70, ${0.5 + Math.sin(t * 9 + i) * 0.07})`);
-          glow.addColorStop(1, "rgba(255, 140, 40, 0)");
-          c.fillStyle = glow;
-          c.fillRect(p[0] - 5 * s, p[1] - 6 * s, 10 * s, 10 * s);
-          line(p, [p[0], p[1] + 1.1 * s], "#3b2414", Math.max(1, 0.25 * s));
-          A.drawFlame(c, p[0], p[1], t + i, s / 9);
-        } else if (i % 4 === 0) {
+          const p = onScreen(mid, -2.2, 0.1);
+          const sz = p[2];
+          glow(p[0], p[1] - sz, 10 * sz, 0.5 + Math.sin(t * 9 + i) * 0.07);
+          line(p, [p[0], p[1] + 1.1 * sz], "#3b2414", Math.max(1, 0.25 * sz));
+          A.drawFlame(c, p[0], p[1], t + i, sz / 9);
+        } else {
           // stendardo con la stella
-          const top = P(mx, my, 1.7);
-          const s = top[2];
-          const w = 1.1 * s;
-          const wave = Math.sin(t * 2 + i) * 0.12 * s;
-          poly([[top[0] - w, top[1]], [top[0] + w, top[1]], [top[0] + w + wave, top[1] + 3.6 * s], [top[0] + wave, top[1] + 2.9 * s], [top[0] - w + wave, top[1] + 3.6 * s]], "#b3273f");
-          line([top[0] - w, top[1]], [top[0] + w, top[1]], GOLD, Math.max(1, 0.2 * s));
-          A.drawStar(c, top[0] + wave * 0.5, top[1] + 1.5 * s, 0.55 * s, GOLD);
+          const da = 1.1 / RIM;
+          const wave = (Math.sin(t * 2 + i) * 0.12) / RIM;
+          shape(clipped([onWall(mid - da, 1.7, 0.1), onWall(mid + da, 1.7, 0.1), onWall(mid + da + wave, -1.9, 0.1), onWall(mid + wave, -1.2, 0.1), onWall(mid - da + wave, -1.9, 0.1)]), "#b3273f");
+          line(onScreen(mid - da, 1.7, 0.1), onScreen(mid + da, 1.7, 0.1), GOLD, Math.max(1, 0.2 * onScreen(mid, 1.7)[2]));
+          const star = onScreen(mid + wave * 0.5, 0.2, 0.15);
+          A.drawStar(c, star[0], star[1], 0.55 * star[2], GOLD);
         }
-      }
-
-      // l'ombra del fondo: più si scende più è buio
-      const dusk = c.createLinearGradient(0, K.hor() + 40, 0, H);
-      dusk.addColorStop(0, "rgba(40, 10, 30, 0)");
-      dusk.addColorStop(1, "rgba(40, 10, 30, 0.5)");
-      c.fillStyle = dusk;
-      c.fillRect(-10, K.hor() + 40, W + 20, H - K.hor());
+      });
 
       // i leoni girano in tondo sotto i piedi
       const lions = [];
@@ -377,6 +419,67 @@
       });
     }
 
+    // La faccia di una mattonella (lastra, smussi, venature, mosaico) si prepara una volta sola,
+    // vista dall'alto, e poi si ricopia inclinata al posto giusto: costa molto meno
+    const UNIT = 56;                    // pixel per metro del disegno preparato
+    const faces = new Map();
+    function face(k, toneNo, look, mosaic, shadeBy) {
+      const id = k * 1000 + toneNo * 100 + look * 4 + (mosaic ? 2 : 0) + Math.round(shadeBy * 100) * 10000;
+      let img = faces.get(id);
+      if (img) return img;
+      const st = STYLE[k];
+      const tone = shadeBy * [1, 0.92, 1.06][toneNo];
+      const r = SIZE * 0.95;
+      const q = { q: look * 3 + 1, r: look * 7 + 2, k };
+      img = document.createElement("canvas");
+      img.width = img.height = Math.ceil(r * UNIT * 2) + 2;
+      const g = img.getContext("2d");
+      g.translate(img.width / 2, img.height / 2);
+      g.scale(UNIT, -UNIT);             // metri, con l'alto del disegno verso il fondo
+      const path = (points) => {
+        g.beginPath();
+        points.forEach(([x, y], i) => (i ? g.lineTo(x * r, y * r) : g.moveTo(x * r, y * r)));
+      };
+      const hex = (size, color) => {
+        path(CORNERS.map(([x, y]) => [x * size, y * size]));
+        g.fillStyle = color;
+        g.fill();
+      };
+      const edge = (points, color, width) => {
+        path(points);
+        g.strokeStyle = color;
+        g.lineWidth = width;
+        g.stroke();
+      };
+      hex(0.86, shade(st.top, tone));
+      // smusso: chiaro sui lati lontani, in ombra su quelli vicini
+      const corner = (i) => [CORNERS[i][0] * 0.8, CORNERS[i][1] * 0.8];
+      edge([0, 1, 2, 3].map(corner), shade(st.shine, tone), 0.07);
+      edge([3, 4, 5, 0].map(corner), shade(st.side, tone), 0.07);
+      // venature della pietra (crepe di brace sul basalto) e qualche granello
+      for (let n = 0; n < 2; n++) {
+        if (grain(q, n) < 0.3) continue;
+        const a = grain(q, n + 2) * TAU;
+        edge([
+          [Math.cos(a) * 0.62, Math.sin(a) * 0.62],
+          [(grain(q, n + 4) - 0.5) * 0.5, (grain(q, n + 6) - 0.5) * 0.5],
+          [-Math.cos(a + 0.7) * 0.5, -Math.sin(a + 0.7) * 0.5]
+        ], st.vein, 0.04);
+      }
+      g.fillStyle = st.vein;
+      for (let n = 0; n < 3; n++) {
+        g.beginPath();
+        g.ellipse((grain(q, n + 8) - 0.5) * 1.1 * r, (grain(q, n + 11) - 0.5) * 1.1 * r, 0.065, 0.05, 0, 0, TAU);
+        g.fill();
+      }
+      if (mosaic) {
+        hex(0.42, shade(st.mark, tone));
+        hex(0.3, shade(st.top, tone * 1.04));
+      }
+      faces.set(id, img);
+      return img;
+    }
+
     // Una mattonella: fianchi verso la telecamera, bordo, lastra e disegno
     function tile(q, shadeBy, time) {
       const map = K.map();
@@ -388,47 +491,28 @@
       const z = q.z - drop * drop * 14 - hot * 0.12;
       const r = map.size * 0.95 * (q.gone ? 1 - drop : 1);
       const at = (i, k, dz = 0) => [x + CORNERS[i][0] * r * k, q.y + CORNERS[i][1] * r * k, z + dz];
-      const face = (k, dz = 0) => clipped(CORNERS.map((_, i) => at(i, k, dz)));
-      const top = face(1);
+      const hexagon = (k) => clipped(CORNERS.map((_, i) => at(i, k)));
+      const top = hexagon(1);
       if (top.length < 3) return;
       const cam = K.cam();
-      const camY = cam.y;
       for (let i = 0; i < 6; i++) {
         const j = (i + 1) % 6;
         const nx = CORNERS[i][0] + CORNERS[j][0];
         const ny = CORNERS[i][1] + CORNERS[j][1];
         // si vede solo il fianco rivolto verso la telecamera
-        if (nx * (cam.x - x) + ny * (camY - q.y) <= r * 1.6) continue;
+        if (nx * (cam.x - x) + ny * (cam.y - q.y) <= r * 1.6) continue;
         shape(clipped([at(i, 1), at(j, 1), at(j, 0.94, -0.6), at(i, 0.94, -0.6)]), shade(Math.abs(nx) > 0.5 ? st.dark : st.side, shadeBy), INK);
       }
-      const heat = hot > 0 ? (hot < 0.5 ? "#f0a23c" : "#e5432f") : null;
       // tre toni alternati, come un pavimento vero: si capiscono meglio le distanze
-      const tone = shadeBy * [1, 0.92, 1.06][(((q.q - q.r) % 3) + 3) % 3];
-      shape(top, shade(st.rim, tone), st.dark);
-      shape(face(0.86), heat || shade(st.top, tone));
-      // smusso: chiaro sui lati lontani, in ombra su quelli vicini
-      const s = P(x, Math.max(q.y, near()), z)[2];
-      const bevel = (corners, color) => {
-        if (q.y - r < near()) return;
-        c.strokeStyle = color;
-        c.lineWidth = Math.max(1, 0.07 * s);
-        c.beginPath();
-        corners.forEach((i, n) => {
-          const w = at(i, 0.8);
-          const p = P(w[0], w[1], w[2]);
-          if (n) c.lineTo(p[0], p[1]);
-          else c.moveTo(p[0], p[1]);
-        });
-        c.stroke();
-      };
-      if (!heat) {
-        bevel([0, 1, 2, 3], shade(st.shine, tone));
-        bevel([3, 4, 5, 0], shade(st.side, tone));
-      }
-      if (q.y - r < near()) return;
+      const toneNo = (((q.q - q.r) % 3) + 3) % 3;
+      shape(top, shade(st.rim, shadeBy * [1, 0.92, 1.06][toneNo]), st.dark);
+      const whole = q.y - r >= near();
+      const center = P(x, Math.max(q.y, near()), z);
+      const s = center[2];
       if (hot > 0) {
+        shape(hexagon(0.86), hot < 0.5 ? "#f0a23c" : "#e5432f");
+        if (!whole) return;
         // le crepe che si allargano
-        const mid = P(x, q.y, z);
         c.strokeStyle = "#3a0d0a";
         c.lineWidth = Math.max(1, 0.06 * s * (0.6 + hot));
         c.beginPath();
@@ -436,57 +520,77 @@
           if (n > hot * 4) return;
           const mx = P(x + CORNERS[i][0] * r * 0.4 + (n % 2 ? 0.16 : -0.14), q.y + CORNERS[i][1] * r * 0.4, z);
           const end = P(x + CORNERS[i][0] * r * 0.8, q.y + CORNERS[i][1] * r * 0.8, z);
-          c.moveTo(mid[0], mid[1]);
+          c.moveTo(center[0], center[1]);
           c.lineTo(mx[0], mx[1]);
           c.lineTo(end[0], end[1]);
         });
         c.stroke();
-      } else {
-        const spot = (dx, dy) => P(x + dx * r, q.y + dy * r, z);
-        // venature della pietra (crepe di brace sul basalto) e qualche granello
-        c.strokeStyle = st.vein;
-        c.lineWidth = Math.max(0.6, 0.035 * s);
-        c.beginPath();
-        for (let n = 0; n < 2; n++) {
-          if (grain(q, n) < 0.3) continue;
-          const a = grain(q, n + 2) * TAU;
-          const from = spot(Math.cos(a) * 0.62, Math.sin(a) * 0.62);
-          const via = spot((grain(q, n + 4) - 0.5) * 0.5, (grain(q, n + 6) - 0.5) * 0.5);
-          const to = spot(-Math.cos(a + 0.7) * 0.5, -Math.sin(a + 0.7) * 0.5);
-          c.moveTo(from[0], from[1]);
-          c.lineTo(via[0], via[1]);
-          c.lineTo(to[0], to[1]);
-        }
-        c.stroke();
-        for (let n = 0; n < 3; n++) {
-          const p = spot((grain(q, n + 8) - 0.5) * 1.1, (grain(q, n + 11) - 0.5) * 1.1);
-          A.ellipse(c, p[0], p[1], Math.max(0.5, 0.06 * s), Math.max(0.4, 0.04 * s), st.vein);
-        }
-        // un disegno a mosaico: la mattonella al centro e un anello tutto intorno
+      } else if (whole) {
         const ringNo = Math.max(Math.abs(q.q), Math.abs(q.r), Math.abs(q.q + q.r));
-        if (ringNo === 0 || ringNo === 4) {
-          shape(face(0.42), shade(st.mark, tone));
-          shape(face(0.3), shade(st.top, tone * 1.04));
-        }
+        const img = face(q.k, toneNo, Math.floor(grain(q, 14) * 6), ringNo === 0 || ringNo === 4, shadeBy);
+        // la trasformazione che inclina il disegno dall'alto come lo vede la telecamera
+        const tilt = (s * s) / (FOCAL * UNIT);
+        const k = q.gone ? 1 - drop : 1;
+        c.save();
+        c.imageSmoothingEnabled = true;
+        c.transform((s / UNIT) * k, 0, (x - cam.x) * tilt * k, (cam.z - z) * tilt * k, center[0], center[1]);
+        c.drawImage(img, -img.width / 2, -img.height / 2);
+        c.restore();
       }
+    }
+
+    // Una mattonella coperta del tutto dal pavimento che le sta sopra non serve disegnarla
+    function hidden(q, from) {
+      const map = K.map();
+      const cam = K.cam();
+      const r = map.size * 0.95;
+      for (let i = -1; i < 6; i++) {
+        const x = i < 0 ? q.x : q.x + CORNERS[i][0] * r;
+        const y = i < 0 ? q.y : q.y + CORNERS[i][1] * r;
+        let covered = false;
+        for (let j = from; j < q.k && !covered; j++) {
+          // lo stesso punto dello schermo, riportato alla quota del piano di sopra
+          const k = (cam.z - map.layers[j]) / (cam.z - q.z);
+          const above = k > 0 ? map.tileAt(j, cam.x + (x - cam.x) * k, cam.y + (y - cam.y) * k) : null;
+          covered = Boolean(above && !above.gone);
+        }
+        if (!covered) return false;
+      }
+      return true;
     }
 
     // Tutto un piano: prima le mattonelle più lontane.
     // I piani sopra la tua testa sono solo un filo chiaro, per non coprire niente
-    function floor(k, ghost, shadeBy, time) {
-      const list = K.map().tiles
-        .filter((q) => q.k === k && (!q.gone || time - q.goneAt < 0.55) && q.y > near() - 1.5)
-        .sort((a, b) => b.y - a.y);
-      c.save();
-      list.forEach((q) => {
+    function floor(k, ghost, shadeBy, time, from = k) {
+      const list = K.map().tiles.filter((q) => q.k === k && (!q.gone || (!ghost && time - q.goneAt < 0.55)) && q.y > near() - 1.5);
+      const seen = (q) => {
         const p = P(q.x, Math.max(q.y, near()), q.z);
-        if (p[0] < -2.2 * p[2] || p[0] > W + 2.2 * p[2] || p[1] < -3 * p[2] || p[1] > H + 3 * p[2]) return;
-        if (ghost) {
-          if (q.gone) return;
-          const r = K.map().size * 0.86;
-          shape(clipped(CORNERS.map((v) => [q.x + v[0] * r, q.y + v[1] * r, q.z])), q.hit === null ? "rgba(255, 244, 214, 0.05)" : "rgba(229, 67, 47, 0.14)", "rgba(255, 244, 214, 0.22)");
-          return;
-        }
+        return p[0] > -2.2 * p[2] && p[0] < W + 2.2 * p[2] && p[1] > -3 * p[2] && p[1] < H + 3 * p[2];
+      };
+      if (ghost) {
+        // tutti i contorni insieme: un solo tratto per colore
+        const r = K.map().size * 0.86;
+        const outline = (tiles, fill) => {
+          c.beginPath();
+          tiles.forEach((q) => {
+            const points = clipped(CORNERS.map((v) => [q.x + v[0] * r, q.y + v[1] * r, q.z]));
+            points.forEach((p, i) => (i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])));
+            if (points.length) c.closePath();
+          });
+          c.fillStyle = fill;
+          c.fill();
+          c.strokeStyle = "rgba(255, 244, 214, 0.22)";
+          c.lineWidth = 1;
+          c.stroke();
+        };
+        const shown = list.filter(seen);
+        outline(shown.filter((q) => q.hit === null), "rgba(255, 244, 214, 0.05)");
+        outline(shown.filter((q) => q.hit !== null), "rgba(229, 67, 47, 0.14)");
+        return;
+      }
+      c.save();
+      list.sort((a, b) => b.y - a.y).forEach((q) => {
+        if (!seen(q) || (k > from && hidden(q, from))) return;
         c.globalAlpha = q.gone ? Math.max(0, 1 - (time - q.goneAt) / 0.55) : 1;
         tile(q, shadeBy, time);
       });

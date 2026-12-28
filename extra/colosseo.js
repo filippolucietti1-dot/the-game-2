@@ -26,9 +26,9 @@
 
   // Cancelli da sinistra a destra: ognuno ospiterà una sfida
   const GATES = [
-    { id: "cancello_arena_1", num: "I", col: 7, open: true },
-    { id: "cancello_arena_2", num: "II", col: 11, open: true },
-    { id: "cancello_arena_3", num: "III", col: 15 }
+    { id: "cancello_arena_1", num: "I", sign: "AI LEONI!", col: 7, open: true },
+    { id: "cancello_arena_2", num: "II", sign: "POKER", col: 11, open: true },
+    { id: "cancello_arena_3", num: "III", sign: "PRESTO", col: 15 }
   ];
 
   function makeBuffer(w, h) {
@@ -863,47 +863,85 @@
     return SAND.cy - SAND.ry * Math.sqrt(Math.max(0, 1 - u * u));
   }
 
-  // Dietro il Cancello II si intravede il tavolo da poker sotto la lampada
-  function paintPokerRoom(c, cx, base) {
-    c.fillStyle = "#4a1d22";
-    c.fillRect(cx - 11, base - 24, 22, 24);
-    c.fillStyle = "#7d2b22";
-    c.fillRect(cx - 7, base - 24, 14, 16);
-    c.fillStyle = "#ffe08a";
-    c.fillRect(cx - 3, base - 21, 6, 2);
-    c.fillStyle = "#5b3220";
-    c.fillRect(cx - 10, base - 9, 20, 7);
-    c.fillStyle = "#1b9e77";
-    c.fillRect(cx - 9, base - 9, 18, 4);
-    c.fillStyle = "#fdfaf0";
-    c.fillRect(cx - 4, base - 12, 4, 5);
-    c.fillRect(cx + 1, base - 12, 4, 5);
-    c.fillStyle = "#d62845";
-    c.fillRect(cx - 3, base - 11, 2, 2);
-    c.fillStyle = "#1b1d2b";
-    c.fillRect(cx + 2, base - 11, 2, 2);
+  // Disegni a puntini: ogni lettera è un colore, il punto è vuoto
+  function paintSprite(c, rows, colors, x, y) {
+    rows.forEach((row, j) => {
+      [...row].forEach((ch, i) => {
+        if (!colors[ch]) return;
+        c.fillStyle = colors[ch];
+        c.fillRect(x + i, y + j, 1, 1);
+      });
+    });
   }
 
-  // Dietro il Cancello I il buio, due occhi e una criniera che aspettano
-  function paintLionDen(c, cx, base) {
-    c.fillStyle = "#3a1712";
+  // Dietro il cancello del poker: due assi e le pile di fiches
+  const SPADE = ["..k..", ".kkk.", "kkkkk", "kk.kk", "..k..", ".kkk."];
+  const HEART = [".r.r.", "rrrrr", "rrrrr", ".rrr.", "..r.."];
+  function paintPokerRoom(c, cx, base) {
+    c.fillStyle = "#0f4d3a";
     c.fillRect(cx - 11, base - 24, 22, 24);
-    c.fillStyle = "#5b2414";
-    c.fillRect(cx - 11, base - 5, 22, 5);
-    c.fillStyle = "#7d421c";
-    c.fillRect(cx - 8, base - 19, 16, 16);
-    c.fillRect(cx - 6, base - 21, 12, 19);
-    c.fillStyle = "#e0a044";
-    c.fillRect(cx - 5, base - 17, 10, 11);
-    c.fillStyle = "#f6ddb0";
-    c.fillRect(cx - 3, base - 10, 6, 5);
-    c.fillStyle = "#ffe08a";
-    c.fillRect(cx - 4, base - 15, 3, 3);
-    c.fillRect(cx + 1, base - 15, 3, 3);
-    c.fillStyle = "#1b1420";
-    c.fillRect(cx - 3, base - 14, 1, 2);
-    c.fillRect(cx + 2, base - 14, 1, 2);
-    c.fillRect(cx - 1, base - 10, 2, 2);
+    c.fillStyle = "#176b50";
+    c.fillRect(cx - 9, base - 22, 18, 20);
+    const card = (x, y, pip, color) => {
+      c.fillStyle = INK;
+      c.fillRect(x, y + 1, 11, 13);
+      c.fillRect(x + 1, y, 9, 15);
+      c.fillStyle = "#fffaf0";
+      c.fillRect(x + 1, y + 1, 9, 13);
+      paintSprite(c, pip, { k: "#1b1d2b", r: "#d62845" }, x + 3, y + 5);
+      c.fillStyle = color;
+      c.fillRect(x + 2, y + 2, 2, 3);
+    };
+    card(cx - 10, base - 23, SPADE, "#1b1d2b");
+    card(cx - 1, base - 20, HEART, "#d62845");
+    const stack = (x, n, color) => {
+      for (let i = 0; i < n; i++) {
+        const y = base - 3 - i * 2;
+        c.fillStyle = INK;
+        c.fillRect(x - 1, y - 1, 8, 3);
+        c.fillStyle = color;
+        c.fillRect(x, y, 6, 1);
+        c.fillStyle = "#fffaf0";
+        c.fillRect(x + 2, y, 2, 1);
+      }
+    };
+    stack(cx - 9, 3, "#d62845");
+    stack(cx + 3, 2, GOLD);
+  }
+
+  // Dietro il cancello della corsa: la testa di un leone che ruggisce
+  const LION = [
+    "......dddddddd......",
+    "....ddMMLLLLMMdd....",
+    "..ooodMLLLLLLMdooo..",
+    "..oiiOLMLLLLMLOiio..",
+    "..oiOLLFFFFFFLLOio..",
+    ".dMOLFFFFFFFFFFLOMd.",
+    ".dMLFbbbFFFFbbbFLMd.",
+    "dMLMFFEEbFFbEEFFMLMd",
+    "dMLLFFEwFFFFwEFFLLMd",
+    "dMMLFFFFFccFFFFFLMMd",
+    "dMLLFFFcnnnncFFFLLMd",
+    "dMMLFccccnncccFFLMMd",
+    ".dMLccRRRRRRRRccLMd.",
+    ".dMMcRWRRRRRRWRcMMd.",
+    "..dMcRRRTTTTRRRcMd..",
+    "..dMMcRWTTTTWRcMMd..",
+    "...dMMccRRRRccMMd...",
+    "....ddMMccccMMdd....",
+    "......ddMMMMdd......",
+    "........dddd........"
+  ];
+  const LION_COLORS = {
+    d: "#4a2108", M: "#9a4f16", L: "#cf7a24", F: "#f2b752", c: "#ffe4ad", o: "#4a2108", O: "#f2b752", i: "#d9776b",
+    b: "#7a3d10", E: "#1b1420", w: "#fffaf0", n: "#54270f", R: "#6e0f1a", W: "#fffaf0", T: "#e2546b"
+  };
+  function paintLionDen(c, cx, base) {
+    c.fillStyle = "#2a0f12";
+    c.fillRect(cx - 11, base - 24, 22, 24);
+    c.fillStyle = "#4a1c14";
+    c.fillRect(cx - 11, base - 4, 22, 4);
+    paintSprite(c, LION, LION_COLORS, cx - 10, base - 22);
   }
 
   function paintGate(c, gate) {
@@ -939,15 +977,16 @@
       c.fillRect(cx - 11, base - 20, 22, 2);
       c.fillRect(cx - 11, base - 9, 22, 2);
     }
-    // Targa col numero romano
-    c.fillStyle = INK;
-    c.fillRect(cx - 12, base - 48, 24, 13);
-    c.fillStyle = GOLD;
-    c.fillRect(cx - 11, base - 47, 22, 11);
-    c.fillStyle = INK;
+    // Targa col nome del gioco, larga quanto la scritta
     c.font = "bold 10px monospace";
     c.textAlign = "center";
-    c.fillText(gate.num, cx, base - 38);
+    const half = Math.ceil(c.measureText(gate.sign).width / 2) + 4;
+    c.fillStyle = INK;
+    c.fillRect(cx - half - 1, base - 49, half * 2 + 2, 15);
+    c.fillStyle = GOLD;
+    c.fillRect(cx - half, base - 48, half * 2, 13);
+    c.fillStyle = INK;
+    c.fillText(gate.sign, cx, base - 38);
   }
 
   function paintArena() {
