@@ -209,6 +209,7 @@
       r.vz = 0;
       r.air = false;
       r.x += under.vx * dt;
+      if (under.vy) r.y += under.vy * dt;   // sopra un blocco che si muove
       if (r.state === "dive") {
         r.state = "slide";
         r.timer = 0.34;
