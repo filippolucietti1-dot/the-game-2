@@ -37,7 +37,7 @@
       layers: [0], pit: -10, fallOut: -3,
       coyote: 0.12, soft: 1, pace: 0.8,
       finish: 1e9, end: 40, total: 1,
-      cam: { up: 17, back: 18, hor: -90, hold: 0.25 },
+      cam: { up: 17, back: 18, hor: -58, hold: 0.25 },   // l'orizzonte basso lascia posto al gigante in fondo
       checkpoints: [{ x: 0, y: Y0 + 7, z: 0 }],
       doors: [], walls: [], water: [], arrows: [], emperor: null,
       chariots: [], rams: [], arms: [], lions: [], hammers: [], logs: [], lifts: [],
@@ -101,7 +101,7 @@
       if (outside && r.air) r.over = (r.over || 0) + dt;
       if (r.over && r.state === "dive") r.overDive = true;
       if (outside || r.air) return false;
-      const done = r.over > (r.overDive ? 0.12 : 0.45);
+      const done = r.over > (r.overDive ? 0.06 : 0.45);
       r.over = 0;
       r.overDive = false;
       return done;
@@ -158,6 +158,8 @@
       base = less >= 2 ? 2.5 : less === 1 ? 3 : 3.5;
       extra = less >= 2 ? 1 : 0;
       map.speed = base;
+      map.baseSpeed = base;
+      map.mood = null;
       // la prima fila è già in vista al via
       blocks.length = 0;
       waves.length = 0;
@@ -469,8 +471,10 @@
     // Blocchi e corridori insieme, dal più lontano al più vicino
     function scene(runners, drawRunner, who) {
       const map = K.map();
+      const giant = root.CORSA_GIGANTI && root.CORSA_GIGANTI.draw(c, id, map, P, K.clock());
       platform();
       posts();
+      if (giant) root.CORSA_GIGANTI.portal(c, id, giant, K.clock());
       const cam = K.cam();
       const items = map.blocks.filter((b) => !b.broken).map((b) => ({ key: b.y, side: Math.abs((b.x0 + b.x1) / 2 - cam.x), draw: () => block(b, who) }));
       runners.forEach((r) => {

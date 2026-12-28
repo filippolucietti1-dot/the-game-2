@@ -358,6 +358,10 @@
   // Quello che succede a un corridore: suoni ed effetti (solo vicino a me si sentono)
   function onEvent(name, r) {
     const mine = r === race.me;
+    // i giganti di Paradiso e Inferno: ridono se uno cade, si arrabbiano se ti salvi
+    if (map.blocks && (name === "saved" || (name === "fall" && !(map.mood && map.mood.kind === "angry" && clock - map.mood.at < 1.8)))) {
+      map.mood = { kind: name === "fall" ? "laugh" : "angry", at: clock };
+    }
     const near = mine || Math.abs(r.y - race.me.y) < 14;
     if (name === "fall" && map.survive) {
       excite = 1;
@@ -2350,8 +2354,11 @@
     const left = standing().length;
     drawPanel(6, 6, 100, 24);
     A.text(c, `IN PIEDI ${left}/${race.runners.length}`, 56, 22, 11, race.me.time === null ? GOLD : "#fdfcf8", "center", 92);
-    drawPanel(190, 6, 100, 24);
-    A.text(c, race.me.time !== null ? "SEI FUORI" : map.hud ? map.hud() : `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}`, 240, 22, 11, race.me.time === null ? "#fdfcf8" : "#ef476f", "center", 92);
+    // sulle piste a blocchi il centro resta libero: in fondo c'è il gigante
+    const px = map.blocks ? 6 : 190;
+    const py = map.blocks ? 34 : 6;
+    drawPanel(px, py, 100, 24);
+    A.text(c, race.me.time !== null ? "SEI FUORI" : map.hud ? map.hud() : `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}`, px + 50, py + 16, 11, race.me.time === null ? "#fdfcf8" : "#ef476f", "center", 92);
     drawPanel(356, 6, 66, 20);
     A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
     if (race.me.time === null) drawTouch();
@@ -2421,7 +2428,7 @@
     const pop = 1 + Math.max(0, 0.18 - (clock - toast.at)) * 2.5;
     // davanti all'Imperatore le scritte stanno di lato, per non coprirlo
     const aside = finale > 0.5;
-    A.title(c, toast.text, aside ? 90 : 240, aside ? 96 : 88, (aside ? 17 : 24) * pop, toast.color, aside ? 160 : undefined);
+    A.title(c, toast.text, aside ? 90 : 240, aside ? 96 : map.blocks ? 126 : 88, (aside ? 17 : 24) * pop, toast.color, aside ? 160 : undefined);
   }
 
   function drawDeath(t) {
