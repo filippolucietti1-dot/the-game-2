@@ -199,8 +199,7 @@
     ellipse(c, x, y, r * 0.5, r * 0.27, dark);
   }
 
-  // Pila di fiches: più è alta la puntata, più è alta la pila (al massimo 3 colonne da 5)
-  function drawChips(c, amount, x, y, r = 5) {
+  function chipsFor(amount) {
     const chips = [];
     let left = amount;
     CHIP_COLORS.forEach(([value, color, dark]) => {
@@ -209,6 +208,12 @@
         chips.push([color, dark]);
       }
     });
+    return chips;
+  }
+
+  // Pila di fiches: più è alta la puntata, più è alta la pila (al massimo 3 colonne da 5)
+  function drawChips(c, amount, x, y, r = 5) {
+    const chips = chipsFor(amount);
     const columns = Math.ceil(chips.length / 5);
     chips.forEach(([color, dark], i) => {
       const col = Math.floor(i / 5);
@@ -408,6 +413,60 @@
     text(c, str, x, y + size * 0.34, size, color);
   }
 
+  // Targhetta chiara per le fiches in gioco: numero grande e scuro, stacca sia dal panno sia dalle targhette dei nomi
+  const TAG_FONT = "Arial, sans-serif";
+
+  function drawTag(c, str, left, y, size, label = "") {
+    const labelFont = `bold ${size * 0.6}px ${TAG_FONT}`;
+    c.font = labelFont;
+    const labelW = label ? c.measureText(label).width + 4 : 0;
+    c.font = `bold ${size}px ${TAG_FONT}`;
+    const w = tagWidth(c, str, size) + labelW;
+    const h = size + 4;
+    c.fillStyle = "rgba(0, 0, 0, 0.4)";
+    roundRect(c, left, y - h / 2 + 1.5, w, h, 4);
+    c.fill();
+    c.fillStyle = "#fff3cf";
+    roundRect(c, left, y - h / 2, w, h, 4);
+    c.fill();
+    c.strokeStyle = "#11111e";
+    c.lineWidth = 1.2;
+    c.stroke();
+    c.textBaseline = "alphabetic";
+    c.textAlign = "left";
+    c.fillStyle = "#11111e";
+    c.fillText(str, left + 5 + labelW, y + size * 0.36);
+    if (label) {
+      c.font = labelFont;
+      c.fillStyle = "#7a4528";
+      c.fillText(label, left + 5, y + size * 0.36);
+    }
+    return w;
+  }
+
+  function tagWidth(c, str, size) {
+    c.font = `bold ${size}px ${TAG_FONT}`;
+    return c.measureText(str).width + 10;
+  }
+
+  // Puntata di un giocatore: pila di fiches e targhetta di fianco, centrate su (x, y)
+  function drawBet(c, amount, str, x, y) {
+    const r = 3.8;
+    const size = 13.5;
+    const pileW = Math.ceil(chipsFor(amount).length / 5) * (r * 2 + 1);
+    const left = x - (pileW + 1 + tagWidth(c, str, size)) / 2;
+    drawChips(c, amount, left + pileW / 2, y + 4, r);
+    drawTag(c, str, left + pileW + 1, y, size);
+  }
+
+  // Piatto: stessa targhetta, un po' più grande e con la scritta
+  function drawPot(c, str, x, y) {
+    const size = 15;
+    c.font = `bold ${size * 0.6}px ${TAG_FONT}`;
+    const labelW = c.measureText("PIATTO").width + 4;
+    drawTag(c, str, x - (tagWidth(c, str, size) + labelW) / 2, y, size, "PIATTO");
+  }
+
   // ----------------------------------------
   // 5. ANIMAZIONI: sipario, raggi, corona
   // ----------------------------------------
@@ -506,7 +565,7 @@
 
   window.POKER_ART = {
     W, H, SCALE, TABLE, GOLD,
-    roundRect, drawSuit, drawCard, drawChips, drawRoom, drawPortrait, drawStar, text, pill, getPortrait,
+    roundRect, drawSuit, drawCard, drawChips, drawRoom, drawPortrait, drawStar, text, pill, drawBet, drawPot, getPortrait,
     drawCurtain, drawRays, drawCrown
   };
 })();
