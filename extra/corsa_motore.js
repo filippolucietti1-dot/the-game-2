@@ -104,12 +104,32 @@
     const s = map.slide;
     if (r.boost > 0) r.boost -= dt;
     if (r.cool > 0) r.cool -= dt;
-    let top = s.speed * (s.at ? s.at(r.x, r.y) : 1) * (0.55 + 0.45 * (r.pace || 1)) + (r.boost > 0 ? s.push : 0);
+    if (r.turbo > 0) r.turbo -= dt;
+    // più si scende più si va forte; i computer "lenti" lo sono poco, qui conta come si guida
+    const steep = 1 + 0.16 * Math.max(0, Math.min(1, r.y / map.finish));
+    let top = s.speed * steep * (s.at ? s.at(r.x, r.y) : 1) * (0.7 + 0.3 * (r.pace || 1)) + (r.boost > 0 ? s.push : 0) + (r.turbo > 0 ? s.turbo : 0);
     if (r.time !== null) top = r.y < map.finish + 5 ? 3 : 0;          // arrivato: si ferma
     r.vy += (top - r.vy) * Math.min(1, (grounded ? 1.8 : 0.4) * dt);
     const grip = s.grip * (grounded ? 1 : 0.5) * (r.boost > 0 ? 0.5 : 1);
     r.vx += (ix * s.side - r.vx) * Math.min(1, grip * dt);
     if (r.time !== null) return;
+    // le strisce gialle accelerano, i trampolini lanciano
+    for (let i = 0; grounded && s.pads && i < s.pads.length; i++) {
+      const q = s.pads[i];
+      if (r.x < q.x0 || r.x > q.x1 || r.y < q.y0 || r.y > q.y1) continue;
+      if (q.kind === "turbo") {
+        if (!(r.turbo > 0) && emit) emit("dive", r);
+        r.turbo = 1.1;
+        r.vy = Math.max(r.vy, top + s.turbo * 0.6);
+      } else if (r.y > q.y1 - 1.4) {
+        r.vy = Math.max(r.vy, s.speed * 1.05);
+        r.vz = 11;
+        r.air = true;
+        r.coy = 0;
+        if (emit) emit("jump", r);
+        return;
+      }
+    }
     if (inp.jump && (grounded || (r.coy > 0 && r.vz <= 0))) {
       r.coy = 0;
       r.vz = 6.8;
@@ -118,7 +138,7 @@
     }
     if (inp.dive && !(r.cool > 0)) {
       r.boost = 0.9;
-      r.cool = 2.4;
+      r.cool = s.cool;
       r.vy += 2.5;
       if (emit) emit("dive", r);
     }

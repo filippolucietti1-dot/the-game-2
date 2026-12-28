@@ -140,7 +140,7 @@ if (
     // Corsa: in gara A salta e B si tuffa
     if (isVisible("corsaCanvas")) {
       const racing = document.getElementById("corsaCanvas").dataset.mode === "race";
-      return { active: ["up", "down", "left", "right", "a", "b"], aLabel: racing ? "SALTA" : "OK", bLabel: racing ? "TUFFO" : "INDIETRO", focus: racing ? ["a", "b"] : ["a"] };
+      return { active: ["up", "down", "left", "right", "a", "b"], aLabel: racing ? "SALTA" : "OK", bLabel: racing ? document.getElementById("corsaCanvas").dataset.push || "TUFFO" : "INDIETRO", focus: racing ? ["a", "b"] : ["a"] };
     }
 
     // Menu di pausa aperto

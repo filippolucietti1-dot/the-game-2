@@ -377,10 +377,7 @@
       E.step(r, inp, race.t, E.STEP, map, emit);
       if (r.state === "out") r.time = race.t;      // fuori: ha resistito fin qui
       else if (!r.cpu && map.saved && map.saved(r, race.t, E.STEP) && emit) emit("saved", r);
-      if (!r.cpu) {
-        mine.jump = false;
-        mine.dive = false;
-      }
+      if (!r.cpu) pressed(mine);
       if (r.time === null && map.touch(r, race.t) && !r.cpu && emit) beep(190, 0.05, "square", 0.03);
     });
     E.bump(standing(), emit);
@@ -529,10 +526,7 @@
       race.runners.forEach((r, i) => {
         const inp = r.cpu ? E.think(r, race.minds[i], race.t, E.STEP, map, Math.random) : mine;
         E.step(r, inp, race.t, E.STEP, map, onEvent);
-        if (!r.cpu) {
-          mine.jump = false;
-          mine.dive = false;
-        }
+        if (!r.cpu) pressed(mine);
       });
       E.bump(race.runners, onEvent);
       race.t += E.STEP;
@@ -612,9 +606,16 @@
     // Un salto premuto un attimo prima di toccare terra vale lo stesso
     pending.jump = wantJump && (!race.me.air || race.me.coy > 0 || clock - wantJump > 0.12);
     pending.dive = Boolean(wantDive);
-    if (pending.jump) wantJump = false;
-    wantDive = false;
     return pending;
+  }
+
+  // Il tasto si considera usato solo quando la fisica fa davvero un passo: sugli schermi molto veloci
+  // ci sono fotogrammi senza passi, e lì la pressione andava persa
+  function pressed(mine) {
+    if (mine.jump) wantJump = false;
+    if (mine.dive) wantDive = false;
+    mine.jump = false;
+    mine.dive = false;
   }
 
   const racing = () => phase === "race" && !overlay;
@@ -752,6 +753,7 @@
     if (racing() || (phase === "count" && !overlay)) {
       if (action === "quit") askQuit();
       else if (action === "a") { if (!e.repeat) pressJump(); }
+      else if (action === "up" && map.slide) { if (!e.repeat) pressDive(); }
       else if (action === "b") { if (!e.repeat) pressDive(); }
       else holders[`key_${e.code}`] = action;
     } else if (!e.repeat) handle(action === "quit" ? "b" : action);
@@ -2544,13 +2546,26 @@
       A.ellipse(c, stick.ox, stick.oy, 34, 34, "rgba(255, 255, 255, 0.16)");
       A.ellipse(c, stick.ox + stick.x * 20, stick.oy - stick.y * 20, 14, 14, "rgba(255, 255, 255, 0.55)");
     }
-    const round = (o, color, label, size) => {
+    // col mouse (quindi al computer) sotto il nome c'è scritto il tasto
+    const keys = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+    const round = (o, color, label, size, key) => {
       A.ellipse(c, o.x, o.y, o.r, o.r, "rgba(26, 11, 16, 0.55)");
       A.ellipse(c, o.x, o.y, o.r - 3, o.r - 3, color);
-      A.text(c, label, o.x, o.y + size * 0.34, size, "#fdfcf8");
+      A.text(c, label, o.x, o.y + size * (keys ? -0.15 : 0.34), size, "#fdfcf8");
+      if (keys) A.text(c, key, o.x, o.y + 10, 7.5, GOLD, "center", o.r * 2 - 8);
     };
-    round(TOUCH.jump, "rgba(196, 133, 26, 0.8)", "SALTA", 11);
-    round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", map.slide ? "SPINTA" : "TUFFO", 9);
+    round(TOUCH.jump, "rgba(196, 133, 26, 0.8)", "SALTA", 11, "SPAZIO");
+    round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", map.slide ? "SPINTA" : "TUFFO", 9, map.slide ? "X o ↑" : "X");
+    // la spinta si ricarica: lo spicchio scuro dice quanto manca
+    const wait = map.slide ? Math.max(0, race.me.cool || 0) / map.slide.cool : 0;
+    if (wait > 0) {
+      c.beginPath();
+      c.moveTo(TOUCH.dive.x, TOUCH.dive.y);
+      c.arc(TOUCH.dive.x, TOUCH.dive.y, TOUCH.dive.r - 3, -Math.PI / 2, -Math.PI / 2 + TAU * wait);
+      c.closePath();
+      c.fillStyle = "rgba(10, 10, 20, 0.6)";
+      c.fill();
+    }
   }
 
   const nearEmperor = () => {
@@ -2818,6 +2833,8 @@
     const quiet = phase === "death" ? "1" : "";
     if (canvas.dataset.mode !== mode) canvas.dataset.mode = mode;
     if (canvas.dataset.quiet !== quiet) canvas.dataset.quiet = quiet;
+    const push = map && map.slide ? "SPINTA" : "TUFFO";
+    if (canvas.dataset.push !== push) canvas.dataset.push = push;
   }
 
   // ----------------------------------------

@@ -10,9 +10,15 @@
   if (!M) return;
   const { kit, build } = M;
 
-  const SPEED = 10.5;                 // metri al secondo sulla neve battuta
-  const SURFACE = { ghiaccio: 1.28, neve: 1, fresca: 0.86 };
+  const SPEED = 12.4;                 // metri al secondo sulla neve battuta (e scendendo aumenta)
+  const SURFACE = { ghiaccio: 1.24, neve: 1, fresca: 0.87 };
   const LANES = [[-7.7, -4.3], [-0.2, 4.2], [7.2, 12.8]];   // le tre strade: nera, rossa, azzurra
+  // i crepacci: [da, a, sinistra, destra]. L'ultimo "true" = senza paletti (è il vallone dei trampolini)
+  const GAPS = [
+    [78, 81.5, -11, -1], [88, 91.5, -11, -1], [98, 101.5, -11, -1], [106, 109.5, -11, -6],
+    [210, 213.5, -7.7, -4.3], [227, 230.5, -7.7, -4.3], [220, 223, -0.2, 4.2],
+    [303, 311, -3, 7, true], [412, 415.5, -1, 7]
+  ];
 
   // ----------------------------------------
   // 1. LA PISTA
@@ -28,85 +34,109 @@
     const flat = (y0, y1, x0, x1, kind, bank) => road(y0, y1, x0, x1, x0, x1, kind, bank);
 
     flat(-4, 40, -5, 5);                                     // partenza
-    road(40, 70, -5, 5, -10.5, -1.5);                        // la prima curva
+    road(40, 70, -5, 5, -10.5, -1.5);                        // lo slalom nella prima curva
     flat(70, 78, -11, -1);                                   // i crepacci
-    flat(81, 94, -11, -1);
-    flat(97.2, 104, -11, -1);
-    flat(104, 107, -6, -1, "neve", false);                   // mezza pista è franata
-    flat(107, 115, -11, -1);
+    flat(81.5, 88, -11, -1);
+    flat(91.5, 98, -11, -1);
+    flat(101.5, 106, -11, -1);
+    flat(106, 109.5, -6, -1, "neve", false);                 // mezza pista è franata
+    flat(109.5, 115, -11, -1);
     road(115, 130, -11, -1, -7.5, 3.5);
     road(130, 160, -7.5, 3.5, -3.5, 7.5, "neve", false);     // le mucche: bordi aperti
     flat(160, 170, -3.5, 7.5);
     road(170, 184, -3.5, 7.5, -8, 13);                       // si allarga: ora si sceglie
     flat(184, 196, -8, 13);
     flat(196, 210, -7.7, -4.3, "ghiaccio", false);           // nera
-    flat(213, 228, -7.7, -4.3, "ghiaccio", false);
-    flat(231, 244, -7.7, -4.3, "ghiaccio", false);
-    flat(196, 244, -0.2, 4.2, "neve", false);                // rossa
+    flat(213.5, 227, -7.7, -4.3, "ghiaccio", false);
+    flat(230.5, 244, -7.7, -4.3, "ghiaccio", false);
+    flat(196, 220, -0.2, 4.2, "neve", false);                // rossa
+    flat(223, 244, -0.2, 4.2, "neve", false);
     flat(196, 244, 7.2, 12.8, "fresca");                     // azzurra
     flat(244, 252, -8, 13);
-    road(252, 264, -8, 13, -3, 7);
-    flat(264, 320, -3, 7);                                   // palle di neve e cannoni
-    road(320, 340, -3, 7, -6, 2, "neve", false);             // la slavina
-    flat(343, 356, -6, 2, "neve", false);
-    flat(356, 392, -7, 3);                                   // il rifugio
+    road(252, 264, -8, 13, -2.5, 6.5);
+    flat(264, 290, -2.5, 6.5, "neve", false);                // la cresta con le palle di neve
+    flat(290, 303, -3, 7);                                   // i trampolini
+    flat(311, 320, -3, 7);                                   // di là dal vallone
+    flat(320, 345, -3, 7);                                   // i cannoni
+    road(345, 370, -3, 7, -7.5, 1.5);                        // il bosco
+    flat(370, 380, -7.5, 1.5);
+    road(380, 405, -7, 1, -1, 7, "neve", false);             // la slavina
+    flat(405, 412, -1, 7, "neve", false);
+    flat(415.5, 420, -1, 7, "neve", false);
+    road(420, 436, -1, 7, -6, 2);
+    flat(436, 470, -7, 3);                                   // il rifugio
 
     const solid = (x, y, kind, r = 0.6) => ({ x, y, r, h: 1.5, kind });
     const solids = [
-      solid(-1.8, 20, "roccia"), solid(2.6, 29, "abete"), solid(-0.4, 37, "pupazzo"),
-      solid(-4.2, 49, "abete"), solid(-7, 57, "roccia"), solid(-3.6, 65, "pupazzo"),
-      solid(-8, 88, "roccia"), solid(-3.4, 112, "abete"),
+      solid(-1.8, 18, "roccia"), solid(2.4, 24, "abete"), solid(-2.6, 29, "abete"), solid(0.2, 34, "pupazzo"), solid(3.4, 40, "roccia"),
+      solid(1.2, 46, "abete"), solid(-4.4, 50, "abete"), solid(-0.4, 55, "roccia"), solid(-6.6, 59, "abete"), solid(-3.2, 64, "pupazzo"), solid(-8.6, 68, "roccia"),
+      solid(-3.8, 85, "roccia"), solid(-8.2, 95, "abete"), solid(-3.4, 104, "pupazzo"), solid(-8.6, 113, "roccia"),
+      solid(-6, 123, "abete"), solid(-4.6, 133, "pupazzo"), solid(1, 143, "pupazzo"), solid(-2, 153, "pupazzo"),
       solid(0, 163, "pupazzo"), solid(4.2, 170, "roccia"),
       solid(-5.1, 220, "roccia", 0.5), solid(-6.9, 238, "roccia", 0.5),          // nera
-      solid(1.1, 206, "abete"), solid(3.1, 217, "abete"), solid(0.9, 228, "abete"), solid(3, 238, "abete"),   // rossa
-      solid(9, 210, "pupazzo"), solid(11.4, 232, "pupazzo"),                     // azzurra
-      solid(0, 257, "roccia"), solid(4.6, 262, "abete"),
-      solid(-3.6, 330, "roccia"), solid(0.4, 350, "roccia"), solid(-4.6, 362, "abete"), solid(0.8, 367, "pupazzo")
+      solid(1.1, 204, "abete"), solid(3.1, 214, "abete"), solid(0.9, 229, "abete"), solid(3, 237, "abete"),   // rossa
+      solid(9, 208, "pupazzo"), solid(11.4, 220, "pupazzo"), solid(8.8, 232, "pupazzo"),           // azzurra
+      solid(0, 254, "roccia"), solid(4.2, 260, "abete"), solid(1.6, 266, "roccia"),
+      solid(4.6, 318, "roccia"), solid(-0.8, 330, "roccia"), solid(4.4, 342, "roccia"),
+      solid(-0.5, 349, "abete"), solid(2, 355, "abete"), solid(-4.5, 359, "abete"), solid(0, 364, "abete"), solid(-4.6, 369, "abete"),
+      solid(-1, 373, "abete"), solid(-5.6, 377, "roccia"),
+      solid(3, 423, "roccia"), solid(0, 429, "roccia"), solid(2.4, 433, "pupazzo")
     ];
     // le creste di roccia che separano le tre strade all'imbocco
     const ridges = [{ x: -2.25, half: 2.05 }, { x: 5.7, half: 1.5 }].map((q) => ({ ...q, y0: 187, full: 196, y1: 205 }));
     const ridgeHalf = (q, y) => (y <= q.y0 || y >= q.y1 ? 0 : q.half * Math.min(1, (y - q.y0) / (q.full - q.y0)));
 
+    const turbo = (x, y, len = 4) => ({ x0: x - 1.1, x1: x + 1.1, y0: y, y1: y + len, kind: "turbo" });
+    const jumpRamp = (x) => ({ x0: x - 1.6, x1: x + 1.6, y0: 297.5, y1: 302.8, kind: "salto" });
+    const pads = [
+      turbo(-1.4, 31), turbo(-7, 72), turbo(-4, 117), turbo(1.5, 141), turbo(-6, 235, 5), turbo(3, 313),
+      turbo(-4.5, 362), turbo(3, 397), turbo(-1, 418, 2),
+      jumpRamp(-1), jumpRamp(5)
+    ];
+
     const map = build({
-      id: "grappa", name: "IL GRAPPA", finish: 372, end: 388,
-      path: [[0, -4], [0, 40], [-6, 70], [-6, 115], [2, 160], [2, 320], [-2, 343], [-2, 394]],
+      id: "grappa", name: "IL GRAPPA", finish: 436, end: 452,
+      path: [[0, -4], [0, 40], [-6, 70], [-6, 115], [2, 160], [2, 345], [-3, 370], [-3, 380], [3, 405], [3, 420], [-2, 436], [-2, 472]],
       forks: [{
         y0: 160, y1: 246,
         ways: LANES.map(([a, b]) => [[(a + b) / 2, 188], [(a + b) / 2, 244], [2, 253]])
       }],
       checkpoints: [
-        [0, 0], [0, 40], [-6, 68], [-6, 99], [-6, 118], [0.7, 150], [2, 172], [2, 248], [2, 266], [2, 318], [-2, 345], [-2, 358]
+        [0, 0], [0, 40], [-6, 68], [-6, 95], [-6, 118], [0.7, 150], [2, 172], [2, 248], [2, 264], [2, 289], [2, 316], [2, 343], [-3, 376], [3, 407], [-0.8, 426]
       ].map(([x, y]) => ({ x, y, z: 0 })),
       floors,
       // le mucche attraversano
       lions: [
-        { x: -3, y: 128, dir: 1, speed: 3.4, offset: 0, span: 17, n: 2, kind: "mucca" },
-        { x: -0.4, y: 141, dir: -1, speed: 3.9, offset: 6, span: 17, n: 2, kind: "mucca" },
-        { x: 1.6, y: 153, dir: 1, speed: 3.6, offset: 11, span: 17, n: 2, kind: "mucca" }
+        { x: -3, y: 128, dir: 1, speed: 4, offset: 0, span: 17, n: 2, kind: "mucca" },
+        { x: -1.5, y: 138, dir: -1, speed: 4.6, offset: 6, span: 17, n: 2, kind: "mucca" },
+        { x: 0.6, y: 148, dir: 1, speed: 4.3, offset: 11, span: 17, n: 2, kind: "mucca" },
+        { x: 1.6, y: 157, dir: -1, speed: 5, offset: 3, span: 17, n: 2, kind: "mucca" }
       ],
       // le palle di neve che rotolano di traverso
       chariots: [
-        { y: 274, speed: 9, n: 2, offset: 0, x0: -13, x1: 17, kind: "palla", len: 1.1 },
-        { y: 286, speed: -10, n: 2, offset: 11, x0: -13, x1: 17, kind: "palla", len: 1.1 }
+        { y: 270, speed: 10, n: 2, offset: 0, x0: -13, x1: 17, kind: "palla", len: 1.1 },
+        { y: 277, speed: -11, n: 2, offset: 11, x0: -13, x1: 17, kind: "palla", len: 1.1 },
+        { y: 284, speed: 12.5, n: 2, offset: 6, x0: -13, x1: 17, kind: "palla", len: 1.1 }
       ],
       // i cannoni sparaneve che girano
       arms: [
-        { cx: 0.6, cy: 298, len: 3.2, om: 2.2, ph: 0, double: false, kind: "neve" },
-        { cx: 3.4, cy: 310, len: 3.2, om: -2.4, ph: 2, double: false, kind: "neve" }
+        { cx: 0.6, cy: 323, len: 3.3, om: 2.7, ph: 0, double: false, kind: "neve" },
+        { cx: 3.4, cy: 336, len: 3.3, om: -2.9, ph: 2, double: false, kind: "neve" }
       ],
       // la neve che si stacca dall'alto
-      boulders: [{ x0: -5.5, x1: 1.5, y0: 322, y1: 354, period: 1, offset: 0.4, seed: 7, kind: "slavina" }],
+      boulders: [{ x0: -6.5, x1: 6.5, y0: 381, y1: 412, period: 0.55, offset: 0.4, seed: 7, kind: "slavina" }],
       walls: [], water: [], arrows: [], emperor: null,
-      bare: [[160, 256], [368, 400]]
+      bare: [[160, 256], [292, 320], [430, 480]]
     });
 
     map.solids = solids;
     map.ridges = ridges;
     map.lanes = LANES;
+    map.gaps = GAPS;
     map.tilt = 0.17;                  // la pendenza (solo per gli occhi)
     map.hor = 40;
-    map.about = "Giù di pancia: sterza, salta i crepacci e scegli la strada";
-    map.slide = { speed: SPEED, side: 6.6, grip: 3.4, push: 4 };
+    map.about = "Sterza e salta. Strisce gialle e trampolini: prendili!";
+    map.slide = { speed: SPEED, side: 7, grip: 3.3, push: 4, turbo: 5, cool: 3, pads };
     // su cosa sta scivolando: ghiaccio più veloce, neve fresca più lenta
     map.slide.at = (x, y) => {
       for (let i = 0; i < floors.length; i++) {
@@ -166,12 +196,25 @@
       }
     };
 
-    // I livelli: in FACILE e NORMALE si scende più piano e con qualche intoppo in meno
+    // I computer puntano i trampolini (senza si finisce nel vallone) e alcuni anche le strisce
+    const target = map.target;
+    map.target = function (r, t, mind) {
+      const ramps = pads.filter((q) => q.kind === "salto");
+      const q = ramps[mind.branch % ramps.length];
+      if (r.y < q.y1 && r.y > q.y0 - 34) return { x: (q.x0 + q.x1) / 2, y: q.y1 };
+      if (mind.branch % 3 === 0) {
+        const s = pads.find((p) => p.kind === "turbo" && (p.y0 < 150 || p.y0 > 250) && r.y < p.y0 && r.y > p.y0 - 9 && Math.abs(r.x - (p.x0 + p.x1) / 2) < 3);
+        if (s) return { x: (s.x0 + s.x1) / 2, y: s.y1 };
+      }
+      return target(r, t, mind);
+    };
+
+    // I livelli: in FACILE si va più piano e con qualche intoppo in meno, in DIFFICILE ancora più forte
     const ease = map.ease;
     map.ease = function (k, less) {
       ease(k, less);
-      map.slide.speed = SPEED * (less > 1 ? 0.84 : less === 1 ? 0.93 : 1);
-      if (less) map.solids = solids.filter((s, i) => i % (less > 1 ? 3 : 5) !== 1);
+      map.slide.speed = SPEED * (less > 1 ? 0.84 : less === 1 ? 0.97 : 1.06);
+      map.solids = less > 1 ? solids.filter((s, i) => i % 3 !== 1) : solids;
       return map;
     };
     return map;
@@ -329,6 +372,36 @@
       A.text(c, label, p[0], p[1] - h * 0.25, Math.max(5, 0.48 * s), "#fdfcf8", "center", w - 4);
     }
 
+    // La striscia gialla che accelera: frecce che corrono in avanti
+    function strip(q) {
+      const ya = Math.max(q.y0, near());
+      if (ya >= q.y1) return;
+      const mid = (q.x0 + q.x1) / 2;
+      poly([P(q.x0, ya, 0.01), P(q.x1, ya, 0.01), P(q.x1, q.y1, 0.01), P(q.x0, q.y1, 0.01)], "rgba(255, 209, 102, 0.55)");
+      const run = (K.clock() * 3) % 1.3;
+      for (let y = q.y0 + run; y < q.y1 - 0.7; y += 1.3) {
+        if (y < near()) continue;
+        poly([P(q.x0 + 0.2, y, 0.02), P(mid, y + 0.9, 0.02), P(q.x1 - 0.2, y, 0.02), P(q.x1 - 0.2, y + 0.35, 0.02), P(mid, y + 1.25, 0.02), P(q.x0 + 0.2, y + 0.35, 0.02)], "#f08c1a");
+      }
+    }
+
+    // Il trampolino: uno scivolo di neve che sale, con il bordo rosso
+    function kicker(q) {
+      const ya = Math.max(q.y0, near());
+      if (ya >= q.y1) return;
+      const z = (y) => ((y - q.y0) / (q.y1 - q.y0)) * 1.1;
+      poly([P(q.x0, ya, 0), P(q.x0, q.y1, 0), P(q.x0, q.y1, 1.1), P(q.x0, ya, z(ya))], "#8fb4d6");
+      poly([P(q.x1, ya, 0), P(q.x1, q.y1, 0), P(q.x1, q.y1, 1.1), P(q.x1, ya, z(ya))], "#8fb4d6");
+      poly([P(q.x0, ya, z(ya)), P(q.x1, ya, z(ya)), P(q.x1, q.y1, 1.1), P(q.x0, q.y1, 1.1)], "#dcedfb");
+      for (let y = q.y0 + 1; y < q.y1; y += 1.4) {
+        if (y < near()) continue;
+        const mid = (q.x0 + q.x1) / 2;
+        line(P(mid - 0.8, y, z(y)), P(mid, y + 0.7, z(y + 0.7)), "#c1121f", 2.5);
+        line(P(mid, y + 0.7, z(y + 0.7)), P(mid + 0.8, y, z(y)), "#c1121f", 2.5);
+      }
+      line(P(q.x0, q.y1, 1.1), P(q.x1, q.y1, 1.1), "#c1121f", 4);
+    }
+
     // Il rifugio in fondo alla pista
     function hut(x, y) {
       if (y < near()) return;
@@ -444,13 +517,13 @@
         const mid = map.pathX(y);
         const fork = y > 164 && y < 252;
         [-1, 1].forEach((side) => {
-          if (y > 364 && y < 400) return;
+          if (y > 428 && y < 466) return;
           const off = (fork ? (side < 0 ? 12 : 13.5) : 8.5) + noise(i * 7 + side) * 4;
           add(y, () => pine(P(mid + side * off, y, -3), 1.25 + noise(i + side * 3) * 0.6));
         });
       }
       // i crepacci: pareti di ghiaccio e buio
-      [[78, 81, -11, -1], [94, 97.2, -11, -1], [104, 107, -11, -6], [210, 213, -7.7, -4.3], [228, 231, -7.7, -4.3], [340, 343, -6, 2]].forEach(([y0, y1, x0, x1]) => {
+      map.gaps.forEach(([y0, y1, x0, x1, ramps]) => {
         add(y1 + 0.002, () => {
           const ya = Math.max(y0, near() - 1);
           if (ya >= y1) return;
@@ -467,11 +540,12 @@
           line(q(x0, 0, ya), q(x1, 0, ya), "#4a7aa5", 2);
         });
         // il paletto che avvisa
-        [x0 + 0.2, x1 - 0.2].forEach((x) => add(y0 - 3, () => {
+        if (!ramps) [x0 + 0.2, x1 - 0.2].forEach((x) => add(y0 - 3, () => {
           if (y0 - 3 < near()) return;
           line(P(x, y0 - 3, 0), P(x, y0 - 3, 1.1), "#ff7a2a", Math.max(2, 0.14 * P(x, y0 - 3, 0)[2]));
         }));
       });
+      map.slide.pads.forEach((q) => add(q.y1 + 0.004, () => (q.kind === "turbo" ? strip(q) : kicker(q))));
       map.solids.forEach((s) => add(s.y, () => {
         if (s.kind === "abete") {
           if (s.y >= near()) pine(P(s.x, s.y, 0), 0.9);
@@ -495,7 +569,7 @@
         const [a, b] = map.lanes[i];
         add(183, () => sign((a + b) / 2, 183, label, color));
       });
-      add(391, () => hut(-2, 391));
+      add(456, () => hut(-2, 456));
     }
 
     return {
