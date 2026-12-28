@@ -225,16 +225,29 @@
   // Disegna il gigante di quella pista, con i piedi nascosti dietro al fondo
   function draw(c, kind, map, P, clock) {
     const base = P(0, map.Y1 + 0.6, 0);
-    const u = 1.9 * clamp(base[2] / 9.6, 0.8, 1.2);
+    const u = 1.9 * clamp(base[2] / 9.6, 0.8, 2.05);
     const feel = map.mood;
     const age = feel ? clock - feel.at : 99;
-    const mood = feel && age >= 0 && age < (feel.kind === "laugh" ? LAUGH : ANGER) ? feel.kind : "calm";
+    let mood = feel && age >= 0 && age < (feel.kind === "laugh" ? LAUGH : ANGER) ? feel.kind : "calm";
     const hot = clamp((map.speed / (map.baseSpeed || map.speed) - 1) / 0.9);
     let { hand, charge, flash } = throwPose(map);
     if (mood === "angry") {
       // pugni in aria che tremano
       hand = [27 + Math.sin(clock * 30) * 1.2, 31 + Math.cos(clock * 26) * 1.5];
       charge = 0;
+    }
+    // La presentazione: spunta dalle nuvole (o dal fumo), carica e scaglia la prima fila
+    const show = map.intro;
+    let rise = 0;
+    if (show !== undefined) {
+      const up = clamp((show - 0.2) / 1);
+      rise = (1 - up * up * (3 - 2 * up)) * 50;
+      const k = clamp((show - 1.3) / 1);
+      const down = clamp((show - 2.45) / 0.2);
+      hand = down > 0 ? mix(HIGH, DOWN, down) : mix(REST, HIGH, k);
+      charge = down > 0 ? 1 - down : k;
+      flash = show > 2.5 ? clamp(1 - (show - 2.5) / 0.9) : 0;
+      if (show > 3 && kind === "inferno") mood = "laugh";
     }
     const bob = mood === "laugh" ? Math.round(Math.abs(Math.sin(clock * 13)) * 2) : Math.round(Math.sin(clock * 2) * 0.8);
     const shake = mood === "angry" || hot > 0.8 ? Math.sin(clock * 40) * u * 0.4 : 0;
@@ -243,7 +256,7 @@
     c.beginPath();
     c.rect(-20, -20, c.canvas.width, base[1] + 20);
     c.clip();
-    const p = painter(c, base[0] + shake, base[1], u);
+    const p = painter(c, base[0] + shake, base[1] + rise * u, u);
     (kind === "paradiso" ? god : devil)(p, { t: clock, mood, hot, hand, charge, bob });
     c.restore();
 

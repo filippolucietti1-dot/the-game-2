@@ -413,7 +413,10 @@
     function block(b, me) {
       const map = K.map();
       const cam = K.cam();
-      const fall = b.drop * b.drop * 9;
+      // nella presentazione la prima fila non c'è finché il gigante non la scaglia
+      if (map.intro !== undefined && map.intro < 2.55) return;
+      const thrown = map.intro !== undefined ? Math.max(0, 3 - map.intro) * 14 : 0;
+      const fall = b.drop * b.drop * 9 - thrown;
       const z0 = -fall;
       const z1 = b.h - fall;
       const y = b.y;

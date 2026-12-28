@@ -20,6 +20,7 @@
   const IDS = ["nick", "pippo", "crose", "albi", "face", "ema", "cri"];
   const FLY_T = 6;            // volo della telecamera sulla pista
   const COUNT_T = 3.2;        // 3, 2, 1, VIA!
+  const SHOW_T = 5;           // presentazione di Fossa, Paradiso e Inferno
   const AFTER_ME = 10;         // quanto si aspettano gli altri quando sono arrivato
   const AFTER_FIRST = 60;     // e quanto ho io dopo il primo arrivato
   const LEVELS = [
@@ -326,10 +327,43 @@
     cam.x = race.me.x * 0.6;
     cam.y = race.me.y - pitCam().back;
     cam.z = pitCam().up;
-    setPhase("count");
+    setPhase("fly");
+    sfx(map.blocks ? "gong" : "roar");
   }
 
   const pitCam = () => map.cam || { up: PIT_UP, back: PIT_BACK, hor: PIT_HOR };
+
+  // Dove guarda la telecamera di gioco: segue te, o chi è rimasto, e scende di piano con lui.
+  // "hold" tiene l'inquadratura un po' ferma verso il bordo pericoloso, per vederlo arrivare;
+  // se no, venendo verso il basso dello schermo arretra ancora un po', per farti vedere dove vai
+  function pitAim(who) {
+    const view = pitCam();
+    const look = view.hold ? who.y + (map.Y0 + 4 - who.y) * view.hold : who.y + clamp(who.vy, -6, 0) * 0.45;
+    return { x: who.x * 0.75, y: look - view.back, z: map.layers[map.layerOf(who.z)] + view.up };
+  }
+
+  // La presentazione: nella Fossa si guarda un piano alla volta, dal fondo; in Paradiso e
+  // Inferno si parte dal gigante che lancia la prima fila
+  const showLevel = (t) => (t < 1.5 ? 2 : t < 2.7 ? 1 : 0);
+  function showCamera(t) {
+    const goal = pitAim(race.me);
+    const view = pitCam();
+    const mix = (a, b, k) => a + (b - a) * k;
+    if (map.blocks) {
+      const k = ease(between(t, 3.2, SHOW_T - 0.2));
+      const near = { x: 0, y: map.Y1 + 0.6 - 14, z: 8, hor: 51 };
+      return { x: mix(near.x, goal.x, k), y: mix(near.y, goal.y, k), z: mix(near.z, goal.z, k), hor: mix(near.hor, view.hor, k) };
+    }
+    const k = ease(between(t, 2.4, SHOW_T - 0.2));
+    // l'altezza scende un piano alla volta
+    const level = map.layers[2] + (map.layers[1] - map.layers[2]) * ease(between(t, 1.2, 1.9)) + (map.layers[0] - map.layers[1]) * ease(between(t, 2.4, 3.1));
+    return {
+      x: mix(Math.sin(t * 1.1) * 5, goal.x, k),
+      y: mix(goal.y - 9 + t * 0.8, goal.y, k),
+      z: level + mix(21, view.up, k),
+      hor: view.hor
+    };
+  }
   // alive = il turno è finito e lui era ancora in piedi: ha il suo tempo ma non sta cadendo
   const upright = (r) => r.time === null || r.alive;
   const standing = () => race.runners.filter(upright);
@@ -1063,6 +1097,7 @@
   function drawYou() {
     const r = race.me;
     if (r.state === "out" || r.y < near() - 1) return;
+    if (map.intro !== undefined && map.intro < (map.blocks ? 4.3 : 3.4)) return;   // prima si guarda la pista
     const top = P(r.x, r.y, (map.survive ? r.z : Math.max(0, r.z)) + 2.25);
     const label = phase === "race" ? "TU" : `TU SEI ${nameOf(r.id).toUpperCase()}`;
     const size = phase === "race" ? 9 : 11;
@@ -2232,7 +2267,7 @@
   // La Fossa: un piano alla volta, dal più basso. I piani sopra di te si vedono appena
   function drawPitWorld() {
     const who = upright(race.me) ? race.me : standing()[0] || race.me;
-    const mineLevel = map.layerOf(who.z);
+    const mineLevel = map.intro !== undefined && !map.blocks ? showLevel(map.intro) : map.layerOf(who.z);
     if (theme.scene) theme.scene(standing(), drawRunner, who);
     for (let k = theme.scene ? -1 : map.layers.length - 1; k >= 0; k--) {
       const depth = k - mineLevel;
@@ -2296,7 +2331,7 @@
     if (finale > 0.02) drawThrone();
     if (map.survive) drawPitWorld();
     else drawWorld();
-    if (race.me.state !== "out" && !(map.survive && !upright(race.me))) drawRunner(race.me, true);
+    if (race.me.state !== "out" && !(map.survive && (!upright(race.me) || map.intro !== undefined))) drawRunner(race.me, true);
     // Foschia in fondo
     const mist = theme.haze || "251, 233, 189";
     const haze = c.createLinearGradient(0, hor - 4, 0, hor + 34);
@@ -2304,7 +2339,7 @@
     haze.addColorStop(0.3, `rgba(${mist}, 0.62)`);
     haze.addColorStop(1, `rgba(${mist}, 0)`);
     c.fillStyle = haze;
-    c.fillRect(-10, hor - 4, W + 20, 38);
+    if (!map.survive) c.fillRect(-10, hor - 4, W + 20, 38);   // viste dall'alto non hanno un fondo da sfumare
     if (theme.air) theme.air();   // quello che sta in aria (le scintille di Riese)
     drawYou();
     c.restore();
@@ -2575,7 +2610,7 @@
     lastT = ts;
     clock += dt;
 
-    if (phase === "fly" && now() > FLY_T) setPhase("count");
+    if (phase === "fly" && now() > (map.survive ? SHOW_T : FLY_T)) setPhase("count");
     else if (phase === "count" && now() > COUNT_T - 0.8) {
       // Il VIA resta scritto mentre si corre già
       const keep = { ...holders };
@@ -2625,17 +2660,25 @@
     else {
       // Telecamera
       if (phase !== "race") finale = 0;
-      if (map.survive) {
-        // la telecamera segue te, o chi è rimasto, e scende di piano con lui
-        const who = upright(race.me) ? race.me : standing()[0] || race.me;
-        const view = pitCam();
+      let show = null;
+      map.intro = undefined;
+      if (map.survive && phase === "fly") {
+        map.intro = t;
+        show = showCamera(t);
+        cam.x = show.x;
+        cam.y = show.y;
+        cam.z = show.z;
+        if (map.blocks) once("throw", 2.6, () => sfx("boom"));
+        else {
+          once("floor1", 1.5, () => sfx("tick"));
+          once("floor0", 2.7, () => sfx("tick"));
+        }
+      } else if (map.survive) {
+        const goal = pitAim(upright(race.me) ? race.me : standing()[0] || race.me);
         const k = phase === "count" ? 1 : Math.min(1, dt * 7);
-        cam.x += (who.x * 0.75 - cam.x) * k;
-        // se vieni verso il basso dello schermo arretra ancora un po', per farti vedere dove vai
-        // "hold" tiene l'inquadratura un po' ferma verso il bordo pericoloso, per vederlo arrivare
-        const look = view.hold ? who.y + (map.Y0 + 4 - who.y) * view.hold : who.y + clamp(who.vy, -6, 0) * 0.45;
-        cam.y += (look - view.back - cam.y) * k;
-        cam.z += (map.layers[map.layerOf(who.z)] + view.up - cam.z) * Math.min(1, dt * 3);
+        cam.x += (goal.x - cam.x) * k;
+        cam.y += (goal.y - cam.y) * k;
+        cam.z += (goal.z - cam.z) * Math.min(1, dt * 3);
       } else if (phase === "fly") {
         const k = ease(t / FLY_T);
         cam.y = (map.finish - 14) * (1 - k) + (race.me.y - BACK) * k;
@@ -2663,12 +2706,19 @@
         }
       }
       const tilt = finale * finale * (3 - 2 * finale);
-      hor = map.survive ? pitCam().hor : HOR + (HOR_END - HOR) * tilt;
+      hor = show ? show.hor : map.survive ? pitCam().hor : HOR + (HOR_END - HOR) * tilt;
       drop = DROP_END * tilt;
       drawScene(dt);
       if (phase === "fly") {
-        A.title(c, map.name, 240, 92, 30, GOLD);
-        A.title(c, tour ? `${T.title(tour)}: ${T.goal(tour).toLowerCase()}` : "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
+        // sotto, quando in alto c'è il gigante
+        const y = map.blocks ? 246 : 92;
+        const about = { fossa: "Le mattonelle cadono: resta in piedi", paradiso: "Dio lancia i blocchi: non farti buttare giù", inferno: "Il demonio lancia i blocchi: occhio alla lava" }[map.id] || "Arriva in fondo prima degli altri";
+        // quando la telecamera torna sui corridori la scritta lascia il posto
+        c.save();
+        if (map.blocks) c.globalAlpha = 1 - between(t, 3.4, 3.9);
+        A.title(c, map.name, 240, y, 30, GOLD);
+        A.title(c, tour ? `${T.title(tour)}: ${T.goal(tour).toLowerCase()}` : about, 240, y + 20, 12, "#fdf3d3");
+        c.restore();
       } else {
         if (map.survive) drawPitHud();
         else {
