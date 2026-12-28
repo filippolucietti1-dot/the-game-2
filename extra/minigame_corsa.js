@@ -73,7 +73,9 @@
   let me = "nick";
   let bots = 4;
   let level = 1;
-  let phase = "menu";     // menu | fly | count | race | death | results
+  let phase = "menu";     // menu | wheel | fly | count | race | death | results | board | crown
+  let tour = null;        // il Torneo in corso (vedi corsa_torneo.js); null = pista singola
+  const T = CORSA_TORNEO;
   let since = 0;
   let overlay = "";       // "" | "quit"
   let focusId = "";
@@ -230,9 +232,10 @@
   }
 
   function startRace() {
-    map = (M.LIST[pick] || M.LIST[Math.floor(Math.random() * M.LIST.length)]).make();
+    const chosen = tour ? M.LIST[tour.map] : M.LIST[pick];
+    map = (chosen || M.LIST[Math.floor(Math.random() * M.LIST.length)]).make();
     theme = THEMES[map.id] || {};
-    const ids = lineup();
+    const ids = tour ? tour.alive.slice() : lineup();
     const lv = LEVELS[level];
     map.ease(lv.ease, lv.less);
     if (map.survive) {
@@ -242,11 +245,11 @@
     // Posti di partenza mescolati, su due file
     const spots = ids.map((id, i) => ({ x: ((i % 4) - (Math.min(4, ids.length) - 1) / 2) * 1.7 + (i >= 4 ? 0.7 : 0), y: i >= 4 ? -1.4 : 0.3 }));
     spots.sort(() => Math.random() - 0.5);
-    const runners = ids.map((id, i) => E.newRunner(id, spots[i].x, spots[i].y, { cpu: id !== me, pace: id === me ? 1 : rand(...lv.pace), out: false }));
+    const runners = ids.map((id, i) => E.newRunner(id, spots[i].x, spots[i].y, { cpu: id !== me, pace: id === me ? 1 : paceOf(id, lv), out: false }));
     race = {
       runners,
       me: runners[0],
-      minds: runners.map((r) => (r.cpu ? E.newMind(rand(...lv.skill)) : null)),
+      minds: runners.map((r) => (r.cpu ? E.newMind(skillOf(r.id, lv)) : null)),
       t: 0, acc: 0, first: null, mine: null, order: null, record: false
     };
     death = null;
@@ -260,6 +263,46 @@
     setPhase("fly");
   }
 
+  // Nel Torneo ognuno tiene la sua bravura da un turno all'altro
+  const paceOf = (id, lv) => (tour ? tour.pace[id] : rand(...lv.pace));
+  const skillOf = (id, lv) => (tour ? tour.skill[id] : rand(...lv.skill));
+
+  // ---- Il Torneo ----
+  function startTour() {
+    tour = T.create(lineup(), LEVELS[level]);
+    spinWheel();
+  }
+
+  function spinWheel() {
+    race = null;
+    toast = null;
+    T.spin(tour, M.LIST.length);
+    tour.slot = -1;
+    setPhase("wheel");
+  }
+
+  function toMenu() {
+    tour = null;
+    race = null;
+    setPhase("menu");
+  }
+
+  // Finito il turno: chi passa, e se ne resta uno solo si incorona
+  function endRound() {
+    T.close(tour, race.order);
+    if (tour.champion) crownChampion();
+    else {
+      setPhase("board");
+      sfx(tour.board.mine ? "cheer" : "lose");
+    }
+  }
+
+  function crownChampion() {
+    setPhase("crown");
+    sfx("boato");
+    tune(tour.champion === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 494, 587, 784], 110);
+  }
+
   // ---- La Fossa: niente traguardo, resta l'ultimo ----
   // telecamera alta e guardando in giù: tu stai un po' sotto il centro e vedi il pavimento tutto intorno
   const PIT_UP = 14;        // quanto sta in alto sopra al tuo piano
@@ -269,11 +312,11 @@
   function startSurvival(ids, lv) {
     const spots = map.spots(ids.length);
     spots.sort(() => Math.random() - 0.5);
-    const runners = ids.map((id, i) => E.newRunner(id, spots[i].x, spots[i].y, { cpu: id !== me, pace: (id === me ? 1 : rand(...lv.pace)) * (map.pace || 0.72), out: false }));
+    const runners = ids.map((id, i) => E.newRunner(id, spots[i].x, spots[i].y, { cpu: id !== me, pace: (id === me ? 1 : paceOf(id, lv)) * (map.pace || 0.72), out: false }));
     race = {
       runners,
       me: runners[0],
-      minds: runners.map((r) => (r.cpu ? { skill: rand(...lv.skill), wait: 0, move: { x: 0, y: 0 } } : null)),
+      minds: runners.map((r) => (r.cpu ? { skill: skillOf(r.id, lv), wait: 0, move: { x: 0, y: 0 } } : null)),
       t: 0, acc: 0, first: null, mine: null, order: null, record: false
     };
     death = null;
@@ -288,7 +331,9 @@
   }
 
   const pitCam = () => map.cam || { up: PIT_UP, back: PIT_BACK, hor: PIT_HOR };
-  const standing = () => race.runners.filter((r) => r.time === null);
+  // alive = il turno è finito e lui era ancora in piedi: ha il suo tempo ma non sta cadendo
+  const upright = (r) => r.time === null || r.alive;
+  const standing = () => race.runners.filter(upright);
 
   // Un passo della Fossa per tutti quelli ancora in piedi
   function survivalStep(mine, emit) {
@@ -315,13 +360,20 @@
       });
     }
     race.t += E.STEP;
-    // Ne è rimasto uno solo: ha vinto
+    // Ne è rimasto uno solo (nel Torneo: quanti ne passano): il turno è finito
     const alive = standing();
-    if (race.order === null && alive.length <= 1) {
-      if (alive[0]) alive[0].time = race.t;
+    const keep = tour ? T.need(tour) : 1;
+    if (race.order === null && alive.length <= keep) {
+      alive.forEach((r) => {
+        r.time = race.t;
+        r.alive = true;
+      });
       race.order = ranking();
       race.endAt = clock + 1.8;
-      if (emit) say(race.order[0] === race.me ? "HAI VINTO!" : "FINE!", GOLD, 2);
+      if (emit) {
+        if (keep > 1) say(race.me.alive ? "QUALIFICATO!" : "ELIMINATO!", race.me.alive ? "#06d6a0" : "#ef476f", 2);
+        else say(race.order[0] === race.me ? "HAI VINTO!" : "FINE!", GOLD, 2);
+      }
     }
   }
 
@@ -454,10 +506,15 @@
     const all = race.runners.every((r) => r.time !== null);
     const doneAfterMe = race.mine !== null && race.t - race.mine > AFTER_ME;
     const late = race.first !== null && race.t - race.first > AFTER_FIRST;
-    if (race.order === null && (all || doneAfterMe || late)) {
+    const full = tour !== null && race.runners.filter((r) => r.time !== null).length >= T.need(tour);
+    if (race.order === null && (all || full || doneAfterMe || late)) {
       race.order = ranking();
-      race.endAt = clock + (all ? 1.8 : 1);
-      if (!all && race.mine === null) say("TEMPO SCADUTO", "#ef476f", 2);
+      race.endAt = clock + (all || full ? 1.8 : 1);
+      if (full) {
+        const through = race.mine !== null && race.order.indexOf(race.me) < T.need(tour);
+        const last = T.need(tour) === 1;
+        say(through ? (last ? "HAI VINTO!" : "QUALIFICATO!") : (last ? "FINE!" : "ELIMINATO!"), through ? "#06d6a0" : "#ef476f", 2);
+      } else if (!all && race.mine === null) say("TEMPO SCADUTO", "#ef476f", 2);
     }
     if (race.order && clock >= race.endAt) finishRace();
   }
@@ -477,6 +534,10 @@
   }
 
   function showResults() {
+    if (tour) {
+      endRound();
+      return;
+    }
     setPhase("results");
     const won = race.order[0].id === me;
     sfx("cheer");
@@ -534,8 +595,7 @@
         btn("stay", "RESTO", 98, 156, 134, 34, "green", () => { overlay = ""; }),
         btn("leave", "ESCO", 248, 156, 134, 34, "red", () => {
           overlay = "";
-          race = null;
-          setPhase("menu");
+          toMenu();
         })
       ];
     }
@@ -547,7 +607,8 @@
         btn("more", "+ COMPUTER", 130, 206, 108, 30, "blue", () => { bots++; }, { disabled: bots >= pool }),
         btn("level", LEVELS[level].name, 16, 244, 92, 34, "gold", () => { level = (level + 1) % LEVELS.length; }),
         btn("map", `PISTA: ${pickName()}`, 114, 244, 124, 34, "blue", () => { pick = (pick + 1) % (M.LIST.length + 1); }),
-        btn("start", "CORRI!", 250, 206, 214, 72, "green", startRace)
+        btn("tour", `TORNEO: ${T.rounds(lineup().length)} ${T.rounds(lineup().length) === 1 ? "TURNO" : "TURNI"}`, 250, 206, 214, 34, "gold", startTour),
+        btn("start", "CORRI SU QUESTA PISTA", 250, 244, 214, 34, "green", startRace)
       ];
     }
     const quit = btn("quit", "ESCI", 428, 6, 46, 20, "red", askQuit);
@@ -555,11 +616,24 @@
     if (phase === "death") return now() > 1 ? [btn("next", "SALTA", 412, 254, 60, 26, "dark", showResults)] : [];
     if (phase === "results") {
       return now() > 1.2 ? [
-        btn("menu", "MENU", 248, 250, 100, 30, "blue", () => {
-          race = null;
-          setPhase("menu");
-        }),
+        btn("menu", "MENU", 248, 250, 100, 30, "blue", toMenu),
         btn("again", "RIVINCITA", 356, 250, 114, 30, "green", startRace)
+      ] : [];
+    }
+    if (phase === "wheel") return now() > T.SPIN + 0.3 ? [quit, btn("go", "VIA!", 388, 254, 82, 28, "green", startRace)] : [quit];
+    if (phase === "board") {
+      if (now() < 1.2) return [];
+      return [
+        btn("menu", "MENU", 8, 254, 70, 28, "blue", toMenu),
+        tour.board.mine
+          ? btn("next", "PROSSIMO TURNO", 300, 252, 170, 30, "green", spinWheel)
+          : btn("champ", "CHI VINCE?", 300, 252, 170, 30, "gold", () => { T.decide(tour); crownChampion(); })
+      ];
+    }
+    if (phase === "crown") {
+      return now() > 2 ? [
+        btn("menu", "MENU", 8, 254, 70, 28, "blue", toMenu),
+        btn("again", "NUOVO TORNEO", 344, 254, 128, 28, "green", startTour)
       ] : [];
     }
     if (phase === "race" && map.survive && race.me.time !== null && !race.order) return [quit, btn("end", "VAI ALLA FINE", 356, 254, 118, 28, "gold", skipSurvival)];
@@ -616,7 +690,7 @@
     } else if (action === "b") {
       if (overlay) overlay = "";
       else if (phase === "menu") closeCorsa();
-      else if (phase === "results") press("menu");
+      else if (phase === "results" || phase === "board" || phase === "crown") press("menu");
       else if (phase === "death") press("next");
       else askQuit();
     } else moveFocus(action);
@@ -663,7 +737,7 @@
       initAudio();
       el.classList.add("active");
       if (action === "menu") {
-        if (!overlay && phase !== "menu" && phase !== "results") askQuit();
+        if (!overlay && !["menu", "results", "board", "crown"].includes(phase)) askQuit();
       } else if (racing()) {
         if (action === "a") pressJump();
         else pressDive();
@@ -2158,20 +2232,20 @@
 
   // La Fossa: un piano alla volta, dal più basso. I piani sopra di te si vedono appena
   function drawPitWorld() {
-    const who = race.me.time === null ? race.me : standing()[0] || race.me;
+    const who = upright(race.me) ? race.me : standing()[0] || race.me;
     const mineLevel = map.layerOf(who.z);
     if (theme.scene) theme.scene(standing(), drawRunner, who);
     for (let k = theme.scene ? -1 : map.layers.length - 1; k >= 0; k--) {
       const depth = k - mineLevel;
       theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t, mineLevel);
       race.runners
-        .filter((r) => r.time === null && map.layerOf(r.z) === k)
+        .filter((r) => upright(r) && map.layerOf(r.z) === k)
         .sort((a, b) => b.y - a.y)
         .forEach((r) => drawRunner(r));
     }
     // chi sta precipitando nella fossa
     race.runners.forEach((r) => {
-      if (r.time === null) return;
+      if (upright(r)) return;
       const since = race.t - r.time;
       if (since > 1) return;
       const p = P(r.x, r.y, Math.max(map.pit, map.fallOut - since * 6));
@@ -2223,7 +2297,7 @@
     if (finale > 0.02) drawThrone();
     if (map.survive) drawPitWorld();
     else drawWorld();
-    if (race.me.state !== "out" && !(map.survive && race.me.time !== null)) drawRunner(race.me, true);
+    if (race.me.state !== "out" && !(map.survive && !upright(race.me))) drawRunner(race.me, true);
     // Foschia in fondo
     const mist = theme.haze || "251, 233, 189";
     const haze = c.createLinearGradient(0, hor - 4, 0, hor + 34);
@@ -2343,6 +2417,7 @@
     // tempo
     drawPanel(356, 6, 66, 20);
     A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
+    if (tour && finale < 0.5) drawNeed(6, 44);
     if (race.first !== null && race.mine === null && !race.order) {
       const left = Math.max(0, Math.ceil(AFTER_FIRST - (race.t - race.first)));
       if (left <= 15) A.title(c, `ANCORA ${left}`, finale > 0.5 ? 390 : 240, 46, 15, "#ef476f");
@@ -2350,15 +2425,22 @@
     drawTouch();
   }
 
+  function drawNeed(x, y) {
+    drawPanel(x, y, 100, 20);
+    const n = T.need(tour);
+    A.text(c, n === 1 ? "NE RESTA UNO" : `PASSANO IN ${n}`, x + 50, y + 14, 10, "#06d6a0", "center", 92);
+  }
+
   function drawPitHud() {
     const left = standing().length;
     drawPanel(6, 6, 100, 24);
-    A.text(c, `IN PIEDI ${left}/${race.runners.length}`, 56, 22, 11, race.me.time === null ? GOLD : "#fdfcf8", "center", 92);
+    A.text(c, `IN PIEDI ${left}/${race.runners.length}`, 56, 22, 11, upright(race.me) ? GOLD : "#fdfcf8", "center", 92);
+    if (tour) drawNeed(6, map.blocks ? 62 : 34);
     // sulle piste a blocchi il centro resta libero: in fondo c'è il gigante
     const px = map.blocks ? 6 : 190;
     const py = map.blocks ? 34 : 6;
     drawPanel(px, py, 100, 24);
-    A.text(c, race.me.time !== null ? "SEI FUORI" : map.hud ? map.hud() : `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}`, px + 50, py + 16, 11, race.me.time === null ? "#fdfcf8" : "#ef476f", "center", 92);
+    A.text(c, !upright(race.me) ? "SEI FUORI" : map.hud ? map.hud() : `PIANO ${map.layerOf(race.me.z) + 1} DI ${map.layers.length}`, px + 50, py + 16, 11, upright(race.me) ? "#fdfcf8" : "#ef476f", "center", 92);
     drawPanel(356, 6, 66, 20);
     A.text(c, clockText(race.me.time !== null ? race.me.time : race.t), 389, 20, 11.5, "#fdfcf8");
     if (race.me.time === null) drawTouch();
@@ -2440,6 +2522,9 @@
     if (t > 3.2) A.pill(c, death.line, 240, 272, 11.5, "#fdf3d3", "rgba(26, 11, 16, 0.92)", "#c9962f");
   }
 
+  // attrezzi per le schermate del Torneo
+  const KIT = { c, A, W, nameOf, clockText, drawPanel, dim, clock: () => clock };
+
   function drawResults(t) {
     A.drawArena(c, "tramonto", clock, 0.9);
     dim(0.25);
@@ -2504,6 +2589,16 @@
       say("VIA!", "#06d6a0", 0.8);
       sfx("go");
     } else if (phase === "death" && now() > A.DEATH_TIME) showResults();
+    else if (phase === "wheel") {
+      // un "tic" a ogni spicchio che passa sotto la freccia
+      const slot = T.under(tour.spin, T.angle(tour.spin, now()));
+      if (slot !== tour.slot) {
+        tour.slot = slot;
+        sfx("tick");
+      }
+      if (now() >= T.SPIN) once("stop", T.SPIN, () => sfx("finish"));
+      if (now() > T.SPIN + T.HOLD) startRace();
+    }
     if (phase === "race" && !overlay) {
       if (map.survive) stepSurvival(dt);
       else stepRace(dt);
@@ -2518,12 +2613,15 @@
     if (phase === "menu") drawMenu();
     else if (phase === "death") drawDeath(t);
     else if (phase === "results") drawResults(t);
+    else if (phase === "wheel") T.drawWheel(KIT, tour, M.LIST, t);
+    else if (phase === "board") T.drawBoard(KIT, tour, t);
+    else if (phase === "crown") T.drawCrown(KIT, tour, t);
     else {
       // Telecamera
       if (phase !== "race") finale = 0;
       if (map.survive) {
         // la telecamera segue te, o chi è rimasto, e scende di piano con lui
-        const who = race.me.time === null ? race.me : standing()[0] || race.me;
+        const who = upright(race.me) ? race.me : standing()[0] || race.me;
         const view = pitCam();
         const k = phase === "count" ? 1 : Math.min(1, dt * 7);
         cam.x += (who.x * 0.75 - cam.x) * k;
@@ -2564,7 +2662,7 @@
       drawScene(dt);
       if (phase === "fly") {
         A.title(c, map.name, 240, 92, 30, GOLD);
-        A.title(c, "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
+        A.title(c, tour ? `${T.title(tour)}: ${T.goal(tour).toLowerCase()}` : "Arriva in fondo prima degli altri", 240, 112, 12, "#fdf3d3");
       } else {
         if (map.survive) drawPitHud();
         else {
@@ -2576,6 +2674,7 @@
           const n = 3 - Math.floor(t / 0.8);
           once(`n${n}`, (3 - n) * 0.8, () => sfx("tick"));
           if (n > 0) A.title(c, String(n), 240, 74, 46 - ((t % 0.8) / 0.8) * 12, GOLD);
+          if (tour) A.pill(c, `${T.title(tour)}: ${T.goal(tour).toLowerCase()}`, 200, 272, 11.5, "#fdf3d3", "rgba(26, 11, 16, 0.92)", "#c9962f");
         }
         drawToast();
       }
@@ -2586,11 +2685,11 @@
     if (overlay === "quit") {
       drawPanel(80, 92, 320, 112);
       A.text(c, "IN PAUSA", 240, 118, 17, GOLD);
-      A.text(c, "Se esci la gara finisce qui", 240, 138, 11, "#fdf3d3");
+      A.text(c, tour ? "Se esci il torneo finisce qui" : "Se esci la gara finisce qui", 240, 138, 11, "#fdf3d3");
     }
     const buttons = getButtons();
     if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
-      const first = buttons.find((b) => ["start", "again", "next", "stay", "ok"].includes(b.id)) || buttons.find((b) => !b.disabled && b.id !== "quit");
+      const first = buttons.find((b) => ["start", "again", "next", "stay", "ok", "go", "champ"].includes(b.id)) || buttons.find((b) => !b.disabled && b.id !== "quit");
       focusId = first ? first.id : "";
     }
     buttons.forEach(drawButton);
@@ -2664,8 +2763,9 @@
         text: "Come si gioca?",
         action: () => game.say("CANCELLO I • AI LEONI!", [
           "Corsa a ostacoli: ti muovi, salti e ti tuffi. Se cadi in acqua riparti dall'ultima bandierina.",
-          "Quattro piste: Colosseo, Vallà, Vedelago e Riese. Ognuna ha le sue trappole.",
-          "Chi arriva primo vince l'alloro. Chi arriva ultimo viene giustiziato alla romana."
+          "Sette piste: Colosseo, Vallà, Vedelago, Riese, La Fossa, Paradiso e Inferno.",
+          "Chi arriva primo vince l'alloro. Chi arriva ultimo viene giustiziato alla romana.",
+          "Nel Torneo la ruota sceglie la pista, a ogni turno gli ultimi escono e chi vince la finale è incoronato."
         ])
       },
       { text: "Magari dopo", action: () => {} }
@@ -2676,6 +2776,6 @@
     open: openCorsa,
     close: closeCorsa,
     isOpen: () => active,
-    getState: () => ({ phase, race, map, overlay, focusId, t: now(), cam })
+    getState: () => ({ phase, race, map, tour, overlay, focusId, t: now(), cam })
   };
 })();
