@@ -117,7 +117,7 @@
     }
     A.drawRays(c, W / 2, 160, 210, K.clock(), 0.35);
     const rise = Math.min(1, t / 1.4);
-    if (typeof CORSA_ALIENO !== "undefined") CORSA_ALIENO.face(c, W / 2, 162 + (1 - rise) * 160, 2.6, K.clock());
+    if (typeof CORSA_ALIENO !== "undefined") CORSA_ALIENO.face(c, W / 2, 130 + (1 - rise) * 180, 1.9, K.clock());
     A.title(c, title(tour), W / 2, 34, 28, "#ffd166");
     A.title(c, goal(tour), W / 2, 54, 12, "#fdf3d3");
     A.title(c, "BATTI L'ALIENO!", W / 2, 262, 24, "#7fd468");

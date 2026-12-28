@@ -216,6 +216,7 @@
     toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
     dinamite: ["KABOOM!", "boom"],
     pugno: ["SPIACCICATO!", "boom"], spazzata: ["SPAZZATO VIA!", "boom"], laser: ["ZAP!", "launch"],
+    battimani: ["CIAC!", "boom"], scossa: ["CHE SCOSSA!", "boom"], risucchio: ["VOLA!", "launch"], omino: ["PUM!", "smash"],
     abete: ["STONK!"], roccia: ["SBAM!"], pupazzo: ["PUF!"], mucca: ["MUUUU!", "roar"], palla: ["PATAPUM!", "boom"], neve: ["BRRR!", "splash"], slavina: ["PUF!", "splash"],
     tappo: ["STAPPATO!", "boom"], schiuma: ["SPLASH!", "splash"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
     chiodata: ["AHI!", "clank"], onda: ["SCOTTA!", "splash"], brace: ["SCOTTA!", "launch"], meteora: ["BOOM!", "boom"],
@@ -383,6 +384,8 @@
     });
     E.bump(standing(), emit);
     map.tick(race.t, race.runners);
+    // quello che succede nella finale: rumori, scosse, scritte
+    if (map.events) map.events.splice(0).forEach((e) => { if (emit) onBoss(e); });
     // blocchi sfondati col tuffo: schegge e rumore
     if (map.broken) {
       map.broken.splice(0).forEach((b) => {
@@ -413,6 +416,25 @@
         if (keep > 1) say(race.me.alive ? "QUALIFICATO!" : "ELIMINATO!", race.me.alive ? "#06d6a0" : "#ef476f", 2);
         else say(race.order[0] === race.me ? "HAI VINTO!" : "FINE!", GOLD, 2);
       }
+    }
+  }
+
+  const ATTACK_SOUND = {
+    pugni: () => sfx("tick"), meteore: () => noise(0.9, 2400, 300, 0.06), braccio: () => noise(0.8, 200, 900, 0.07),
+    battimani: () => tune([220, 196], 140, "sawtooth"), omini: () => tune([660, 880, 1100], 70), onda: () => noise(1, 120, 500, 0.08),
+    lancetta: () => tune([300, 450, 600, 750], 90, "sawtooth", 0.04), risucchio: () => noise(2.6, 200, 1800, 0.06)
+  };
+  function onBoss(e) {
+    if (theme.event) theme.event(e);
+    if (e.kind === "attack") ATTACK_SOUND[e.type]();
+    else if (e.kind === "impact") {
+      shake = Math.max(shake, e.type === "meteora" ? 2 : 5);
+      sfx(e.type === "meteora" ? "tick" : "boom");
+    } else if (e.kind === "repair") tune([523, 659, 784], 60, "triangle", 0.04);
+    else if (e.kind === "phase") {
+      say(e.n === 3 ? "FASE 3: È FURIOSO!" : "FASE 2!", e.n === 3 ? "#ff5a3c" : "#ff7ad9", 2);
+      shake = 7;
+      sfx("roar");
     }
   }
 
