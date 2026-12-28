@@ -299,8 +299,7 @@
 
   function crownChampion() {
     setPhase("crown");
-    sfx("boato");
-    tune(tour.champion === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 494, 587, 784], 110);
+    tune([262, 330, 392, 523], 180, "triangle", 0.06);   // sale la scalinata
   }
 
   // ---- La Fossa: niente traguardo, resta l'ultimo ----
@@ -631,7 +630,7 @@
       ];
     }
     if (phase === "crown") {
-      return now() > 2 ? [
+      return now() > T.LAND + 0.8 ? [
         btn("menu", "MENU", 8, 254, 70, 28, "blue", toMenu),
         btn("again", "NUOVO TORNEO", 344, 254, 128, 28, "green", startTour)
       ] : [];
@@ -2589,7 +2588,14 @@
       say("VIA!", "#06d6a0", 0.8);
       sfx("go");
     } else if (phase === "death" && now() > A.DEATH_TIME) showResults();
-    else if (phase === "wheel") {
+    else if (phase === "crown" && now() >= T.LAND) {
+      // la corona si posa: gong, boato e trombe
+      once("land", T.LAND, () => {
+        sfx("gong");
+        sfx("boato");
+        tune(tour.champion === me ? [523, 523, 523, 659, 784, 659, 784, 1047] : [392, 392, 494, 587, 784], 140, "square", 0.06);
+      });
+    } else if (phase === "wheel") {
       // un "tic" a ogni spicchio che passa sotto la freccia
       const slot = T.under(tour.spin, T.angle(tour.spin, now()));
       if (slot !== tour.slot) {
