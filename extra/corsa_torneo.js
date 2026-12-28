@@ -93,7 +93,7 @@
   // ----------------------------------------
   const COLORS = {
     colosseo: "#c9962f", valla: "#3f8f5a", vedelago: "#c46a2d", riese: "#b3271b",
-    fossa: "#6b4a34", paradiso: "#3f97dd", inferno: "#4a1030"
+    fossa: "#6b4a34", paradiso: "#3f97dd", inferno: "#4a1030", grappa: "#2f7f8f"
   };
   const TAU = Math.PI * 2;
   const INK = "#1a0b10";

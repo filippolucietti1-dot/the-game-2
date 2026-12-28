@@ -98,6 +98,32 @@
     if (emit) emit("hit", r);
   }
 
+  // La discesa sulla neve (map.slide): di pancia non ci si ferma. Si sterza con un po' di inerzia,
+  // si saltella, e la spinta (il "tuffo") va più veloce ma per un attimo sterza la metà
+  function slide(r, inp, ix, dt, grounded, map, emit) {
+    const s = map.slide;
+    if (r.boost > 0) r.boost -= dt;
+    if (r.cool > 0) r.cool -= dt;
+    let top = s.speed * (s.at ? s.at(r.x, r.y) : 1) * (0.55 + 0.45 * (r.pace || 1)) + (r.boost > 0 ? s.push : 0);
+    if (r.time !== null) top = r.y < map.finish + 5 ? 3 : 0;          // arrivato: si ferma
+    r.vy += (top - r.vy) * Math.min(1, (grounded ? 1.8 : 0.4) * dt);
+    const grip = s.grip * (grounded ? 1 : 0.5) * (r.boost > 0 ? 0.5 : 1);
+    r.vx += (ix * s.side - r.vx) * Math.min(1, grip * dt);
+    if (r.time !== null) return;
+    if (inp.jump && (grounded || (r.coy > 0 && r.vz <= 0))) {
+      r.coy = 0;
+      r.vz = 6.8;
+      r.air = true;
+      if (emit) emit("jump", r);
+    }
+    if (inp.dive && !(r.cool > 0)) {
+      r.boost = 0.9;
+      r.cool = 2.4;
+      r.vy += 2.5;
+      if (emit) emit("dive", r);
+    }
+  }
+
   // inp: { x: -1..1, y: -1..1 (1 = avanti), jump: true una volta, dive: true una volta }
   // emit(nome, corridore, dati) serve a suoni ed effetti: nelle prove del computer manca
   function step(r, inp, t, dt, map, emit) {
@@ -136,7 +162,10 @@
       iy = r.y < map.finish + 4 ? 0.4 : 0;
     }
 
-    if (r.state === "run") {
+    if (map.slide && r.state !== "hit") {
+      r.state = "run";
+      slide(r, inp, ix, dt, grounded, map, emit);
+    } else if (r.state === "run") {
       const top = RUN * (r.pace || 1);
       const k = Math.min(1, (grounded ? 13 : 5) * dt);
       r.vx += (ix * top - r.vx) * k;
@@ -169,7 +198,9 @@
     } else if (r.state === "hit") {
       const drag = Math.min(1, (grounded ? 5 : 0.8) * dt);
       r.vx *= 1 - drag;
-      r.vy *= 1 - drag;
+      // sulla neve anche da intontiti si continua a scivolare
+      if (map.slide) r.vy += (map.slide.speed * 0.4 - r.vy) * Math.min(1, 2 * dt);
+      else r.vy *= 1 - drag;
       r.timer -= dt;
       if (r.timer <= 0 && grounded) {
         r.state = "run";
@@ -227,7 +258,15 @@
     if (r.time === null && r.state !== "hit" && r.z > -0.3) {
       const hit = (r.immune <= 0 && map.hazard(r, t)) || (!(r.dazed > 0) && map.caught(r, t));
       // la freccia dell'Imperatore è sempre piena: se no converrebbe farsi colpire e tirare dritto
-      if (hit) knock(r, hit, emit, hit.kind === "freccia" ? 1 : map.soft);
+      if (hit) {
+        knock(r, hit, emit, hit.kind === "freccia" ? 1 : map.soft);
+        if (map.slide) {              // non si rimbalza indietro: si gira su sé stessi e si rallenta
+          r.vy = map.slide.speed * 0.4;
+          r.vx *= 0.6;
+          r.vz = Math.min(r.vz, 3.4);
+          r.boost = 0;
+        }
+      }
     }
 
     const speed = Math.hypot(r.vx, r.vy);
@@ -297,6 +336,13 @@
     { a: 0, jumpAt: 0.15 }, { a: 0, jumpAt: 0.3 }, { a: 0, jumpAt: 0.45 }
   ];
 
+  // Di pancia contano solo lo sterzo, il saltello (anche in ritardo) e la spinta
+  const SLIDE_MOVES = [
+    { a: 0 }, { a: 0.3 }, { a: -0.3 }, { a: 0.7 }, { a: -0.7 }, { a: 1.5 }, { a: -1.5 }, { a: 0.7, hold: 0.25 }, { a: -0.7, hold: 0.25 },
+    { a: 0, jump: true }, { a: 0.5, jump: true }, { a: -0.5, jump: true }, { a: 0, jumpAt: 0.12 }, { a: 0, jumpAt: 0.24 }, { a: 0, jumpAt: 0.36 },
+    { a: 0, dive: true }
+  ];
+
   function command(move, heading) {
     if (move.stop) return { x: 0, y: 0 };
     return { x: Math.cos(heading + move.a), y: Math.sin(heading + move.a) };
@@ -307,6 +353,7 @@
     const dt = 1 / 30;
     const inp = command(move, heading);
     inp.jump = move.jump;
+    inp.dive = move.dive;
     let worstHit = 0;
     for (let i = 0; i < 27; i++) {
       if (move.hold && i * dt >= move.hold) {
@@ -319,10 +366,12 @@
       }
       step(s, inp, t + i * dt, dt, map, null);
       inp.jump = false;
+      inp.dive = false;
       if (s.state === "out" || s.z < -0.35) return -100 + i * 0.5;
       if (s.hits > r.hits && !worstHit) worstHit = 40 - i * 0.6;
     }
-    const gain = Math.hypot(goal.x - r.x, goal.y - r.y) - Math.hypot(goal.x - s.x, goal.y - s.y);
+    // sulla neve tutti vanno avanti: conta quanta strada si fa e quanto si resta in linea
+    const gain = map.slide ? (s.y - r.y) * 0.5 - Math.abs(goal.x - s.x) * 0.45 : Math.hypot(goal.x - r.x, goal.y - r.y) - Math.hypot(goal.x - s.x, goal.y - s.y);
     let score = gain - worstHit;
     if (!s.air) score += 0.4;
     if (move.jump || move.jumpAt) score -= 0.25;
@@ -356,7 +405,7 @@
     }
     let best = null;
     let bestScore = -Infinity;
-    MOVES.forEach((m) => {
+    (map.slide ? SLIDE_MOVES : MOVES).forEach((m) => {
       const score = rate(r, m, t, map, goal, heading) + rng() * (stuck ? 1.8 : 0.25);
       if (score > bestScore) {
         bestScore = score;
@@ -364,12 +413,12 @@
       }
     });
     mind.move = command(best, heading);
-    return { x: mind.move.x, y: mind.move.y, jump: best.jump };
+    return { x: mind.move.x, y: mind.move.y, jump: best.jump, dive: best.dive };
   }
 
   const newMind = (skill) => ({
     skill, wait: 0.2 * Math.random(), move: { x: 0, y: 1 }, mark: 0, since: 0,
-    branch: Math.floor(Math.random() * 2), door: {}, tried: {}
+    branch: Math.floor(Math.random() * 6), door: {}, tried: {}
   });
 
   root.CORSA_MOTORE = { RUN, STEP, newRunner, respawn, step, bump, think, newMind };

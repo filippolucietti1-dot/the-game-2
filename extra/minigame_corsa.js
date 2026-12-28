@@ -215,6 +215,7 @@
     campana: ["DONG!", "gong"], pallone: ["BOING!"], vaso: ["CRASH!", "smash"], portone: ["SBAM!"], tombino: ["FLUSH!", "splash"],
     toro: ["MUUUU!", "roar"], treno: ["CIUF CIUF!", "boom"], rovo: ["AHIA!"], barile: ["SBAM!"], serpente: ["SSSS!", "slash"],
     dinamite: ["KABOOM!", "boom"],
+    abete: ["STONK!"], roccia: ["SBAM!"], pupazzo: ["PUF!"], mucca: ["MUUUU!", "roar"], palla: ["PATAPUM!", "boom"], neve: ["BRRR!", "splash"], slavina: ["PUF!", "splash"],
     tappo: ["STAPPATO!", "boom"], schiuma: ["SPLASH!", "splash"], ruota: ["SBAM!"], cannone: ["BOOM!", "boom"], fuoco: ["SCOTTA!", "launch"], diavolo: ["EHEHEH!"],
     chiodata: ["AHI!", "clank"], onda: ["SCOTTA!", "splash"], brace: ["SCOTTA!", "launch"], meteora: ["BOOM!", "boom"],
     forcone: ["AHI!", "slash"], fiamme: ["SCOTTA!", "launch"], lapillo: ["SCOTTA!", "launch"], fiamma: ["SCOTTA!", "launch"]
@@ -883,7 +884,9 @@
   // Dal mondo (metri) allo schermo. s = quanti pixel vale un metro a quella distanza
   function P(x, y, z) {
     const s = FOCAL / Math.max(1.5, y - cam.y);
-    return [W / 2 + (x - cam.x) * s, hor + (cam.z - drop - z) * s, s];
+    // map.tilt = pendenza solo per gli occhi: quello che è lontano scende (la discesa sul Grappa)
+    const slope = map && map.tilt ? map.tilt * (y - cam.y - 8) : 0;
+    return [W / 2 + (x - cam.x) * s, hor + (cam.z - drop - z + slope) * s, s];
   }
 
   function poly(points, fill) {
@@ -1160,10 +1163,21 @@
     if (r.immune > 0 && r.state !== "hit" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.45 * solid * veil;
     c.translate(p[0], p[1]);
     const mid = 14 * k;
+    let lying = false;
     if (r.state === "hit") {
       c.translate(0, -mid);
       c.rotate((0.85 - r.timer) * 13 * (r.vx < 0 ? -1 : 1));
       c.translate(0, mid);
+    } else if (map.slide && r.state === "run") {
+      if (!r.air && r.vy > 2) {
+        for (let i = 0; i < (r.boost > 0 ? 6 : 3); i++) {
+          const k = (clock * 3 + i * 0.37 + r.lane) % 1;
+          A.ellipse(c, (i % 2 ? 1 : -1) * (6 + k * 9) * (s / 24) - r.vx * k * s * 0.05, 1 + k * 0.25 * s, (1.5 + k * 2.5) * (s / 24), (1.2 + k * 2) * (s / 24), `rgba(255, 255, 255, ${0.95 - k * 0.8})`);
+        }
+      }
+      c.rotate(r.vx * 0.05);
+      drawBelly(img, k, r.id, mine && !ghost);
+      lying = true;
     } else if (r.state === "dive" || r.state === "slide") {
       const side = Math.abs(r.vx) > Math.abs(r.vy) ? Math.sign(r.vx) : 0;
       c.translate(0, -mid * 0.5);
@@ -1171,13 +1185,13 @@
       else c.scale(1.08, 0.62);
       c.translate(0, mid * 0.5);
     } else if (r.state === "out") c.rotate(r.timer * 5);
-    if (mine && !ghost) {
+    if (mine && !ghost && !lying) {
       const white = outlineOf(img);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
         c.drawImage(white, -20 * k + dx * 1.3, -36 * k + dy * 1.3, 40 * k, 44 * k);
       }
     }
-    c.drawImage(img, -20 * k, -36 * k, 40 * k, 44 * k);
+    if (!lying) c.drawImage(img, -20 * k, -36 * k, 40 * k, 44 * k);
     c.restore();
     if (ghost || (r.state === "out" && r.z <= -3) || solid < 1) return;
     const top = P(r.x, r.y, (map.survive ? r.z : Math.max(0, r.z)) + 2.25);
@@ -1185,6 +1199,49 @@
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
       A.text(c, nameOf(r.id).toUpperCase(), top[0], top[1], 7.5, "#fdf3d3");
     }
+  }
+
+  // Di pancia sulla neve, visto da dietro: suole in primo piano, schiena, braccia in avanti e la testa
+  // del suo disegno (con capelli, cappelli e occhiali di ognuno). Misure in pixel del disegno, k = ingrandimento
+  function drawBelly(img, k, id, mine) {
+    const prof = getCharacterProfile(id) || FRIENDS_DB[id] || NICK_PROFILE;
+    const shirt = prof.shirtColor || "#2b2d42";
+    const pants = prof.pantsColor || "#2b2d42";
+    const shoe = prof.shoeColor || "#f8f9fa";
+    const skin = prof.skinColor || "#ffcdb2";
+    const shape = (pts, color) => {
+      c.beginPath();
+      pts.forEach(([x, y], i) => (i ? c.lineTo(x * k, y * k) : c.moveTo(x * k, y * k)));
+      c.closePath();
+      c.strokeStyle = mine ? "#ffffff" : INK;
+      c.lineWidth = mine ? 3.4 : 2;
+      c.lineJoin = "round";
+      c.stroke();
+      c.fillStyle = color;
+      c.fill();
+    };
+    const parts = [];
+    [-1, 1].forEach((d) => {
+      // braccio teso in avanti, con la mano
+      parts.push([[[d * 6, -14], [d * 15, -19], [d * 17, -15.5], [d * 8, -9]], shirt]);
+      parts.push([[[d * 14.5, -20], [d * 18.5, -20.5], [d * 19.5, -16.5], [d * 16, -15]], skin]);
+      parts.push([[[d * 1, -8], [d * 6.5, -8], [d * 7.5, -3], [d * 2, -3]], pants]);
+      parts.push([[[d * 2, -3.5], [d * 8, -3.5], [d * 8, 0.5], [d * 2.5, 0.5]], shoe]);
+    });
+    parts.push([[[-6.5, -7], [6.5, -7], [8.5, -15], [-8.5, -15]], shirt]);
+    parts.forEach(([pts, color]) => shape(pts, color));
+    // la suola delle scarpe
+    c.fillStyle = INK;
+    [-7, 3].forEach((x) => c.fillRect(x * k, -1.3 * k, 4 * k, 1.2 * k));
+    // la testa: le prime 21 righe del disegno
+    const head = [0, 0, img.width, (img.height * 21) / 44];
+    if (mine) {
+      const white = outlineOf(img);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, -1], [1, -1], [-1, -1]]) {
+        c.drawImage(white, ...head, -20 * k + dx * 1.3, -33 * k + dy * 1.3, 40 * k, 21 * k);
+      }
+    }
+    c.drawImage(img, ...head, -20 * k, -33 * k, 40 * k, 21 * k);
   }
 
   function drawRaft(q) {
@@ -2351,6 +2408,7 @@
   };
   const THEMES = CORSA_TEMI(TOOLS);
   if (window.CORSA_FOSSA_TEMA) THEMES.fossa = CORSA_FOSSA_TEMA(TOOLS);
+  if (window.CORSA_GRAPPA_TEMA) THEMES.grappa = CORSA_GRAPPA_TEMA(TOOLS);
   if (window.CORSA_BLOCCHI_TEMA) ["paradiso", "inferno"].forEach((id) => { THEMES[id] = CORSA_BLOCCHI_TEMA(TOOLS, id); });
 
   // ----------------------------------------
@@ -2404,7 +2462,7 @@
     A.drawArena(c, "tramonto", clock, 0.25);
     dim(0.3);
     A.title(c, "AI LEONI!", 240, 52, 44, GOLD);
-    A.title(c, "4 PISTE, LA FOSSA, IL PARADISO E L'INFERNO", 240, 74, 11.5, "#fdf3d3");
+    A.title(c, "8 PISTE, DAL COLOSSEO AL GRAPPA", 240, 74, 11.5, "#fdf3d3");
     drawPanel(16, 86, 448, 110);
     const ids = lineup();
     const step = Math.min(66, 440 / ids.length);
@@ -2492,7 +2550,7 @@
       A.text(c, label, o.x, o.y + size * 0.34, size, "#fdfcf8");
     };
     round(TOUCH.jump, "rgba(196, 133, 26, 0.8)", "SALTA", 11);
-    round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", "TUFFO", 9);
+    round(TOUCH.dive, "rgba(34, 97, 143, 0.8)", map.slide ? "SPINTA" : "TUFFO", 9);
   }
 
   const nearEmperor = () => {
@@ -2706,13 +2764,13 @@
         }
       }
       const tilt = finale * finale * (3 - 2 * finale);
-      hor = show ? show.hor : map.survive ? pitCam().hor : HOR + (HOR_END - HOR) * tilt;
+      hor = show ? show.hor : map.survive ? pitCam().hor : (map.hor || HOR) + (HOR_END - HOR) * tilt;
       drop = DROP_END * tilt;
       drawScene(dt);
       if (phase === "fly") {
         // sotto, quando in alto c'è il gigante
         const y = map.blocks ? 246 : 92;
-        const about = { fossa: "Le mattonelle cadono: resta in piedi", paradiso: "Dio lancia i blocchi: non farti buttare giù", inferno: "Il demonio lancia i blocchi: occhio alla lava" }[map.id] || "Arriva in fondo prima degli altri";
+        const about = { fossa: "Le mattonelle cadono: resta in piedi", paradiso: "Dio lancia i blocchi: non farti buttare giù", inferno: "Il demonio lancia i blocchi: occhio alla lava" }[map.id] || map.about || "Arriva in fondo prima degli altri";
         // quando la telecamera torna sui corridori la scritta lascia il posto
         c.save();
         if (map.blocks) c.globalAlpha = 1 - between(t, 3.4, 3.9);
@@ -2819,7 +2877,7 @@
         text: "Come si gioca?",
         action: () => game.say("CANCELLO I • AI LEONI!", [
           "Corsa a ostacoli: ti muovi, salti e ti tuffi. Se cadi in acqua riparti dall'ultima bandierina.",
-          "Sette piste: Colosseo, Vallà, Vedelago, Riese, La Fossa, Paradiso e Inferno.",
+          "Otto piste: Colosseo, Vallà, Vedelago, Riese, La Fossa, Paradiso, Inferno e Il Grappa.",
           "Chi arriva primo vince l'alloro. Chi arriva ultimo viene giustiziato alla romana.",
           "Nel Torneo la ruota sceglie la pista, a ogni turno gli ultimi escono e chi vince la finale è incoronato."
         ])
