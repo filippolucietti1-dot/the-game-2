@@ -1109,7 +1109,7 @@
     const prof = FRIENDS_DB[id] || NICK_PROFILE;
     drawCharacter(4, 8, dir, prof.shirtColor, prof.hairColor, frame > 0, frame === 2 ? 1 : 0, prof.hairStyle, id, frame > 0 ? 0.35 : 0, g);
     g.ellipse = ellipseFn;
-    sprites[key] = buf;
+    sprites[key] = TIENI(buf);
     return buf;
   }
 
@@ -1126,7 +1126,7 @@
     g.globalCompositeOperation = "source-in";
     g.fillStyle = "#fdfcf8";
     g.fillRect(0, 0, buf.width, buf.height);
-    outlines.set(img, buf);
+    outlines.set(img, TIENI(buf));
     return buf;
   }
 

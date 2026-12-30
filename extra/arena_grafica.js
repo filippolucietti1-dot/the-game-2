@@ -198,7 +198,7 @@
         c.fillRect(x + 1, y + 1, 1, 1);
       }
     }
-    return buf;
+    return TIENI(buf);
   }
 
   const SPR = {
@@ -438,7 +438,7 @@
       front.c.fillStyle = th.tint;
       front.c.fillRect(0, 0, W, H);
     }
-    return { back: back.buf, crowd: crowd.map((b) => b.buf), front: th.tint ? front.buf : null, torch: th.torch };
+    return { back: TIENI(back.buf), crowd: crowd.map((b) => TIENI(b.buf)), front: th.tint ? TIENI(front.buf) : null, torch: th.torch };
   }
 
   function rowY(r, x) {

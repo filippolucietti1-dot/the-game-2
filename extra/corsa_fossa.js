@@ -261,6 +261,7 @@
         fill.addColorStop(1, "rgba(255, 140, 40, 0)");
         g.fillStyle = fill;
         g.fillRect(0, 0, 96, 96);
+        TIENI(halo);
       }
       c.save();
       c.imageSmoothingEnabled = true;
@@ -476,7 +477,7 @@
         hex(0.42, shade(st.mark, tone));
         hex(0.3, shade(st.top, tone * 1.04));
       }
-      faces.set(id, img);
+      faces.set(id, TIENI(img));
       return img;
     }
 

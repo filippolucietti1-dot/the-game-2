@@ -39,6 +39,7 @@
   bezel.appendChild(canvas);
   const c = canvas.getContext("2d");
   c.scale(ART.SCALE, ART.SCALE);
+  TIENI(canvas);   // se il browser azzera le tele, torna anche l'ingrandimento
 
   let active = false;
   let rafId = null;

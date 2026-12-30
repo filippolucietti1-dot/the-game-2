@@ -200,7 +200,9 @@
         canvas = document.createElement("canvas");
         canvas.width = w;
         canvas.height = h;
-        canvas.getContext("2d").putImageData(new ImageData(data, w, h), 0, 0);
+        const image = new ImageData(data, w, h);
+        canvas.getContext("2d").putImageData(image, 0, 0);
+        TIENI(canvas, image);
       }
       return canvas;
     };
@@ -571,7 +573,7 @@
       }
     }
     g.putImageData(img, 0, 0);
-    return cv;
+    return TIENI(cv, img);
   }
 
   const SKY_W = 600, SKY_H = 300;
@@ -618,7 +620,7 @@
         g.fillRect(x, y - 2, 1, 5);
       }
     }
-    return cv;
+    return TIENI(cv);
   }
 
   // Un pianeta: per ogni punto della sfera il colore e poi la luce
@@ -684,7 +686,7 @@
     ring(Math.PI, TAU);
     g.drawImage(planet, 55 - planet.width / 2, 35 - planet.height / 2);
     ring(0, Math.PI);
-    return cv;
+    return TIENI(cv);
   }
 
   // ----------------------------------------
