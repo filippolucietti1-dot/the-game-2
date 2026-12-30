@@ -40,6 +40,13 @@
     return (3 - Math.floor(card / 10)) * 10 + (card % 10);
   }
 
+  // Se la gioco adesso passo in testa? Chi gioca dopo può ancora superarla.
+  // Con il tavolo vuoto vale solo per l'asso di denari: detto alto, non lo batte nessuno
+  function takes(card, trick) {
+    if (!trick.length) return card === ACE;
+    return trick.every((q) => power(card, true) > power(q.card, q.high));
+  }
+
   const cardName = (card) => `${RANKS[card % 10]} di ${SUITS[Math.floor(card / 10)].toLowerCase()}`;
 
   // ----------------------------------------
@@ -428,6 +435,6 @@
   window.BISCA = {
     MIN_LIVES, MAX_LIVES, START_LIVES, HAND_SIZES, ACE, SUITS, RANKS,
     newGame, startHand, seenBy, bid, forbidden, bidSum, flip, play, advance, voidHand,
-    power, cardName, alive, botMove
+    power, takes, cardName, alive, botMove
   };
 })();

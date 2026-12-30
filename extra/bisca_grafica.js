@@ -81,6 +81,17 @@
     if (opts.angle) c.rotate(opts.angle);
     c.scale(Math.max(0.04, Math.abs(Math.cos(Math.PI * flip))) * (opts.scale || 1), opts.scale || 1);
     if (opts.dim) c.globalAlpha *= opts.dim;
+    if (opts.halo) {
+      // Luce morbida tutto intorno (halo = quanto è forte, da 0 a 1)
+      const alpha = c.globalAlpha;
+      c.fillStyle = opts.glow;
+      [5.5, 4, 2.5].forEach((r) => {
+        c.globalAlpha = alpha * opts.halo * 0.3;
+        roundRect(c, -w / 2 - r, -h / 2 - r, w + r * 2, h + r * 2, w * 0.08 + r);
+        c.fill();
+      });
+      c.globalAlpha = alpha;
+    }
     c.fillStyle = "rgba(0, 0, 0, 0.3)";
     roundRect(c, -w / 2 + 1, -h / 2 + 2, w, h, w * 0.08);
     c.fill();

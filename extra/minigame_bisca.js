@@ -1223,11 +1223,14 @@
       if (fx.handX[card] === undefined) fx.handX[card] = goal;
       fx.handX[card] += (goal - fx.handX[card]) * 0.2;
       const chosen = myTurn && (askAce ? card === BISCA.ACE : focusId === `card${card}`);
+      // Si illuminano solo le carte che, giocate adesso, passano in testa
+      const takes = myTurn && !askAce && BISCA.takes(card, game.trick);
       const lift = chosen ? 6 : 0;
       const x = 240 - HAND.w / 2 + (fx.handX[card] - 240 + HAND.w / 2) * k;
       const y = 90 + (HAND.y - lift - 90) * k;
       CARDS.drawCard(c, card, x, y, HAND.w, HAND.h, {
-        flip: clamp((since - 260) / 220), glow: chosen ? GOLD : myTurn ? "#06d6a0" : "", dim: myTurn && askAce && !chosen ? 0.5 : 0
+        flip: clamp((since - 260) / 220), dim: myTurn && askAce && !chosen ? 0.5 : 0,
+        glow: takes ? "#06d6a0" : chosen ? "#fdfcf8" : "", halo: takes ? 0.75 + Math.sin(t / 260) * 0.25 : 0
       });
     });
   }
@@ -1524,7 +1527,7 @@
       ART.text(c, name.toUpperCase(), x, 72, 8.5, "#cfd3e6");
       if (s < 3) ART.text(c, ">", x + 43, 55, 15, GOLD);
     });
-    row(92, "CARTE", ["Prima conta il seme, poi il valore:", "Re, Cavallo, Fante, 7, 6, 5, 4, 3, 2, Asso.", "Non devi rispondere al seme: giochi quella che vuoi."]);
+    row(92, "CARTE", ["Prima conta il seme, poi il valore:", "Re, Cavallo, Fante, 7, 6, 5, 4, 3, 2, Asso.", "Giochi quella che vuoi. Se si illumina, passa in testa."]);
     row(136, "ASSO DENARI", ["Quando lo giochi scegli tu: batte tutte,", "oppure perde contro tutte."]);
     row(168, "PRESE", ["Dici quante ne farai. L'ultimo a parlare non può", "far tornare i conti: qualcuno sbaglia sempre."]);
     row(200, "VITE", ["Ne perdi una per ogni presa di differenza."]);
@@ -1665,7 +1668,7 @@
         text: "Come si gioca?",
         action: () => game.say("CANCELLO III • BISCA", [
           "Si danno 5 carte, poi 4, 3, 2, 1, e si ricomincia. Prima di giocare ognuno dice quante prese farà. L'ultimo a parlare non può far tornare i conti.",
-          "La carta più alta prende. Conta prima il seme: denari, coppe, spade, bastoni. Poi il valore, dal re all'asso. Puoi giocare la carta che vuoi.",
+          "La carta più alta prende. Conta prima il seme: denari, coppe, spade, bastoni. Poi il valore, dal re all'asso. Puoi giocare la carta che vuoi: quelle illuminate, giocate adesso, passano in testa.",
           "L'asso di denari è speciale: quando lo giochi decidi tu se batte tutte o se perde contro tutte.",
           "Hai detto 3 e ne hai fatte 1? Perdi 2 vite. Chi le finisce è fuori, vince l'ultimo che resta.",
           "Nella mano da una carta te la metti in fronte: vedi quelle degli altri ma non la tua. Buona fortuna."
