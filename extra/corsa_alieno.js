@@ -19,7 +19,8 @@
   const STEP_X = Math.sqrt(3) * SIZE;
   const STEP_Y = 1.5 * SIZE;
   const PHASE = [17, 36];               // quando l'alieno cambia fase (secondi)
-  const SUDDEN = 66;                    // poi niente più pezzi nuovi e la piattaforma cede
+  const SUDDEN = 60;                    // poi niente più pezzi nuovi e la piattaforma cede
+  const ARM = 6.2;                      // metri al secondo del braccio che spazza
 
   const center = (q, r) => ({ x: STEP_X * (q + r / 2), y: CY + STEP_Y * r });
   function hexAt(x, y) {
@@ -54,7 +55,7 @@
     type: kind, x, y, radius, born, at, end: at + 0.75, broke: false,
     hit(r, t) {
       if (t < this.at || t > this.at + 0.16 || r.z > 1.5) return null;
-      return dist(r.x, r.y, this.x, this.y) < this.radius ? push(r.x - this.x || 0.1, r.y - this.y, force, 6, kind) : null;
+      return dist(r.x, r.y, this.x, this.y) < this.radius ? push(r.x - this.x || 0.1, r.y - this.y, force, 4.6, kind) : null;
     },
     fear(px, py, t) {
       return t > this.at + 0.2 ? 0 : Math.max(0, this.radius + 0.7 - dist(px, py, this.x, this.y));
@@ -63,11 +64,11 @@
 
   // Il braccio che attraversa la piattaforma da un lato
   const sweep = (dir, born, at) => ({
-    type: "braccio", dir, born, at, end: at + 2.9, jump: true,
-    front(t) { return t < this.at ? null : this.dir * (-RX - 1.5 + (t - this.at) * 8.2); },
+    type: "braccio", dir, born, at, end: at + (RX * 2 + 3) / ARM, jump: true,
+    front(t) { return t < this.at ? null : this.dir * (-RX - 1.5 + (t - this.at) * ARM); },
     hit(r, t) {
       const f = this.front(t);
-      return f !== null && r.z < 0.75 && Math.abs(r.x - f) < 0.6 ? { vx: this.dir * 7.5, vy: 0, vz: 4.6, kind: "spazzata" } : null;
+      return f !== null && r.z < 0.6 && Math.abs(r.x - f) < 0.45 ? { vx: this.dir * 3.8, vy: 0, vz: 3.8, kind: "spazzata" } : null;
     },
     fear() { return 0; },
     soon(r, t) {
@@ -81,7 +82,7 @@
     type: "battimani", y, half: 1.35, born, at, end: at + 0.9, broke: false,
     hit(r, t) {
       if (t < this.at || t > this.at + 0.18 || r.z > 2) return null;
-      return Math.abs(r.y - this.y) < this.half ? { vx: 0, vy: (r.y >= this.y ? 1 : -1) * 7, vz: 6.5, kind: "battimani" } : null;
+      return Math.abs(r.y - this.y) < this.half ? { vx: 0, vy: (r.y >= this.y ? 1 : -1) * 4.2, vz: 4.8, kind: "battimani" } : null;
     },
     fear(px, py, t) {
       return t > this.at + 0.2 ? 0 : Math.max(0, this.half + 0.5 - Math.abs(py - this.y)) * 1.2;
@@ -90,12 +91,12 @@
 
   // Il colpo a due pugni sul bordo lontano: un anello che si allarga, da saltare
   const wave = (born, at) => ({
-    type: "onda", x: 0, y: CY + RY + 0.6, born, at, end: at + 2.4, jump: true, broke: false,
-    radius(t) { return t < this.at ? null : (t - this.at) * 7.2; },
+    type: "onda", x: 0, y: CY + RY + 0.6, born, at, end: at + 2.8, jump: true, broke: false,
+    radius(t) { return t < this.at ? null : (t - this.at) * 6; },
     hit(r, t) {
       const q = this.radius(t);
-      if (q === null || r.z > 0.7) return null;
-      return Math.abs(dist(r.x, r.y, this.x, this.y) - q) < 0.45 ? push(r.x - this.x, r.y - this.y, 6.8, 4.6, "scossa") : null;
+      if (q === null || r.z > 0.55) return null;
+      return Math.abs(dist(r.x, r.y, this.x, this.y) - q) < 0.35 ? push(r.x - this.x, r.y - this.y, 3.8, 3.8, "scossa") : null;
     },
     fear() { return 0; },
     soon(r, t) {
@@ -109,7 +110,7 @@
   // Il raggio che gira come una lancetta, da un disco volante in mezzo
   const spinner = (dir, phase, born, at) => ({
     type: "lancetta", x: 0, y: CY, dir, born, at, end: at + 4.4, jump: true,
-    angle(t) { return phase + this.dir * Math.max(0, t - this.at) * 1.75; },
+    angle(t) { return phase + this.dir * Math.max(0, t - this.at) * 1.35; },
     off(px, py, t) {
       const a = this.angle(t);
       const dx = px - this.x;
@@ -119,9 +120,9 @@
       return Math.abs(-dx * Math.sin(a) + dy * Math.cos(a));
     },
     hit(r, t) {
-      if (t < this.at || t > this.end - 0.3 || r.z > 0.7 || this.off(r.x, r.y, t) > 0.42) return null;
+      if (t < this.at || t > this.end - 0.3 || r.z > 0.55 || this.off(r.x, r.y, t) > 0.34) return null;
       const a = this.angle(t) + this.dir * Math.PI / 2;
-      return { vx: Math.cos(a) * 7, vy: Math.sin(a) * 7, vz: 4.6, kind: "laser" };
+      return { vx: Math.cos(a) * 3.8, vy: Math.sin(a) * 3.8, vz: 3.8, kind: "laser" };
     },
     fear(px, py, t) { return t < this.at ? Math.max(0, 0.9 - this.off(px, py, this.at)) : 0; },
     soon(r, t) { return t + 0.18 > this.at && t < this.end - 0.3 && this.off(r.x, r.y, t + 0.18) < 0.75; }
@@ -132,7 +133,7 @@
     type: "risucchio", x, y, born, at, end: at + 3.3, pull: 6.5, core: 1.5,
     hit(r, t) {
       if (t < this.at + 2.6 || t > this.at + 2.78 || r.z > 2) return null;
-      return dist(r.x, r.y, this.x, this.y) < this.core ? push(r.x - this.x || 0.2, r.y - this.y || -0.5, 7.5, 9, "risucchio") : null;
+      return dist(r.x, r.y, this.x, this.y) < this.core ? push(r.x - this.x || 0.2, r.y - this.y || -0.5, 4.5, 7.5, "risucchio") : null;
     },
     fear(px, py, t) {
       return t > this.at + 2.8 ? 0 : Math.max(0, this.core + 2 - dist(px, py, this.x, this.y)) * 0.8;
@@ -148,7 +149,7 @@
       this.popAt = t;
       this.end = t + 0.5;
       // chi lo prende col tuffo lo calcia via
-      return r.state === "dive" ? null : push(r.x - this.x || 0.2, r.y - this.y, 6.5, 5, "omino");
+      return r.state === "dive" ? null : push(r.x - this.x || 0.2, r.y - this.y, 3.5, 3.8, "omino");
     },
     fear(px, py) { return this.popAt !== null ? 0 : Math.max(0, 2.2 - dist(px, py, this.x, this.y)) * 0.9; }
   });
@@ -160,6 +161,15 @@
   ];
   // la prima cosa che si vede in ogni fase è quella nuova
   const OPENING = ["pugni", "battimani", "lancetta"];
+
+  // Quanto è cattivo l'alieno: secondi di avviso, respiro tra un attacco e l'altro, quanto reggono
+  // le mattonelle, forza dei colpi, spallate dei computer, da che fase il pugno allarga il buco,
+  // attacchi doppi nella terza fase, quante meteore
+  const LEVELS = [
+    { warn: 1.6, calm: 1.3, delay: 1.25, force: 1, shove: 0.004, wide: 3, doubles: false, meteors: 6 },   // FACILE
+    { warn: 1.35, calm: 1.1, delay: 1, force: 1.3, shove: 0.012, wide: 2, doubles: false, meteors: 7 },   // NORMALE
+    { warn: 1.1, calm: 0.95, delay: 0.85, force: 1.4, shove: 0.025, wide: 2, doubles: true, meteors: 9 }  // DIFFICILE
+  ];
 
   // ----------------------------------------
   // 3. LA MAPPA
@@ -177,11 +187,10 @@
       }
     }
 
-    let warn = 1.05;              // quanto avvisa un attacco
-    let calm = 1;                 // più è alto, più respiro c'è tra un attacco e l'altro
+    let level = LEVELS[1];
     let now = 0;
     let phase = 1;
-    let nextAttack = 2;
+    let nextAttack = 3;
     let nextRepair = 8;
     let nextCrumble = SUDDEN;
     let queue = [OPENING[0]];     // i prossimi attacchi della fase, mescolati
@@ -195,7 +204,7 @@
       cam: { up: 15.5, back: 16.5, hor: -29, hold: 0.25 },
       show: { x: 0, y: CY + RY + 0.6 - 13.6, z: 8, hor: 66 },
       layers: [0], pit: -14, fallOut: -3,
-      coyote: 0.14, soft: 1, pace: 0.85, delay: 0.75,
+      coyote: 0.18, soft: 1, pace: 0.85, delay: 1.15,
       finish: 1e9, end: 40, total: 1,
       about: "Scappa, salta e resta in piedi più di tutti",
       fallText: "NELLO SPAZIO!", fallWord: "NELLO SPAZIO", fallColor: "#4cc9f0", fallSound: "launch",
@@ -234,7 +243,8 @@
     map.hazard = function (r, t) {
       for (let i = 0; i < map.attacks.length; i++) {
         const hit = map.attacks[i].hit(r, t);
-        if (hit) return hit;
+        // il livello decide quanto forte ti sbatte
+        if (hit) return { ...hit, vx: hit.vx * level.force, vy: (hit.vy || 0) * level.force };
       }
       return null;
     };
@@ -261,51 +271,53 @@
         // tre colpi in fila, uno dietro l'altro
         for (let i = 0; i < 3; i++) {
           const p = aim(runners, 0.45);
-          add(drop("pugno", p.x, p.y, t + i * 0.55, t + i * 0.55 + warn, 1.75, 7.5));
+          add(drop("pugno", p.x, p.y, t + i * 0.65, t + i * 0.65 + level.warn, 1.6, 4.5));
         }
-        return 2.2;
+        return 2.5;
       }
       if (kind === "meteore") {
-        for (let i = 0; i < 9; i++) {
+        for (let i = 0; i < level.meteors; i++) {
           const p = i % 3 === 0 ? aim(runners, 0.5) : somewhere();
-          add(drop("meteora", p.x, p.y, t + i * 0.22, t + i * 0.22 + warn, 1.05, 6.5));
+          add(drop("meteora", p.x, p.y, t + i * 0.25, t + i * 0.25 + level.warn, 1.05, 4));
         }
         return 2.6;
       }
       if (kind === "braccio") {
         const dir = random() < 0.5 ? 1 : -1;
-        add(sweep(dir, t, t + warn));
-        // arrabbiato: e poi torna dall'altra parte
-        if (phase === 3) add(sweep(-dir, t + 1.9, t + 1.9 + warn));
-        return phase === 3 ? 3.6 : 2.4;
+        add(sweep(dir, t, t + level.warn));
+        // a DIFFICILE, arrabbiato, poi torna dall'altra parte
+        const back = level.doubles && phase === 3;
+        if (back) add(sweep(-dir, t + 2.4, t + 2.4 + level.warn));
+        return back ? 4.6 : 3;
       }
       if (kind === "battimani") {
         const p = aim(runners, 0.4);
-        add(clap(p.y, t, t + warn + 0.15));
-        if (phase === 3) add(clap(p.y > CY ? p.y - 3.4 : p.y + 3.4, t + 0.9, t + 0.9 + warn + 0.15));
-        return phase === 3 ? 2.6 : 1.9;
+        add(clap(p.y, t, t + level.warn + 0.15));
+        const two = level.doubles && phase === 3;
+        if (two) add(clap(p.y > CY ? p.y - 3.4 : p.y + 3.4, t + 0.9, t + 0.9 + level.warn + 0.15));
+        return two ? 2.8 : 2.2;
       }
       if (kind === "onda") {
-        add(wave(t, t + warn + 0.1));
-        if (phase === 3) add(wave(t + 1, t + 1 + warn + 0.1));
-        return 2.9;
+        add(wave(t, t + level.warn + 0.1));
+        if (level.doubles && phase === 3) add(wave(t + 1, t + 1 + level.warn + 0.1));
+        return 3.2;
       }
       if (kind === "lancetta") {
-        add(spinner(random() < 0.5 ? 1 : -1, random() * Math.PI * 2, t, t + warn + 0.3));
+        add(spinner(random() < 0.5 ? 1 : -1, random() * Math.PI * 2, t, t + level.warn + 0.3));
         return 4.2;
       }
       if (kind === "risucchio") {
         const p = aim(runners, 0);
-        add(beam(clamp(p.x, -4.5, 4.5), clamp(p.y, CY - 2.5, CY + 2.5), t, t + warn));
+        add(beam(clamp(p.x, -4.5, 4.5), clamp(p.y, CY - 2.5, CY + 2.5), t, t + level.warn));
         return 3.4;
       }
       // gli omini
-      const n = phase === 3 ? 4 : 3;
+      const n = level.doubles && phase === 3 ? 4 : 2 + (level.warn < 1.5 ? 1 : 0);
       for (let i = 0; i < n; i++) {
         const p = somewhere();
-        add(imp(p.x, p.y, t + i * 0.2, t + i * 0.2 + warn));
+        add(imp(p.x, p.y, t + i * 0.2, t + i * 0.2 + level.warn));
       }
-      return 2.3;
+      return 2.5;
     }
 
     function nextKind() {
@@ -347,7 +359,7 @@
         map.events.push({ kind: "phase", n: phase });
         nextAttack = t + 2.2;
       }
-      if (t >= nextAttack) nextAttack = t + start(nextKind(), t, runners) * calm;
+      if (t >= nextAttack) nextAttack = t + start(nextKind(), t, runners) * level.calm;
       if (t >= nextRepair && t < SUDDEN) {
         nextRepair = t + 6 + random() * 2.5;
         repair(t, 3 + Math.floor(random() * 2));
@@ -358,9 +370,10 @@
         if ((a.type === "pugno" || a.type === "meteora") && !a.broke && t >= a.at) {
           a.broke = true;
           smash(a.x, a.y, t);
-          if (a.type === "pugno") {
+          // il pugno arrabbiato si porta via anche il pezzo accanto
+          if (a.type === "pugno" && phase >= level.wide) {
             const side = random() * Math.PI * 2;
-            [0, 2.2].forEach((turn, i) => smash(a.x + Math.cos(side + turn) * 2, a.y + Math.sin(side + turn) * 2, t, 0.12 + i * 0.1));
+            smash(a.x + Math.cos(side) * 2, a.y + Math.sin(side) * 2, t, 0.12);
           }
           map.events.push({ kind: "impact", type: a.type, x: a.x, y: a.y });
         }
@@ -421,9 +434,8 @@
     });
 
     map.ease = function (k, less) {
-      warn = less >= 2 ? 1.35 : less === 1 ? 1.05 : 0.86;
-      calm = less >= 2 ? 1.25 : less === 1 ? 1 : 0.85;
-      map.delay = less >= 2 ? 1 : less === 1 ? 0.75 : 0.6;
+      level = LEVELS[clamp(2 - less, 0, 2)];
+      map.delay = level.delay;
       return map;
     };
 
@@ -477,7 +489,7 @@
         const dy = o.y - r.y;
         const d = Math.hypot(dx, dy);
         if (d > 2.4 || d < 0.5 || !solidAt(r.x + (dx / d) * 2, r.y + (dy / d) * 2)) return;
-        if (!solidAt(o.x + (dx / d) * 1.8, o.y + (dy / d) * 1.8) && rng() < mind.skill * 0.07) {
+        if (t > 12 && !solidAt(o.x + (dx / d) * 1.8, o.y + (dy / d) * 1.8) && rng() < mind.skill * level.shove) {
           dive = true;
           mind.move = best = { x: dx / d, y: dy / d };
         }

@@ -428,12 +428,13 @@
     if (theme.event) theme.event(e);
     if (e.kind === "attack") ATTACK_SOUND[e.type]();
     else if (e.kind === "impact") {
-      shake = Math.max(shake, e.type === "meteora" ? 2 : 5);
+      // "shake" si conta in secondi: oltre mezzo secondo lo schermo balla troppo
+      if (e.type === "pugno") shake = Math.max(shake, 0.18);
       sfx(e.type === "meteora" ? "tick" : "boom");
     } else if (e.kind === "repair") tune([523, 659, 784], 60, "triangle", 0.04);
     else if (e.kind === "phase") {
       say(e.n === 3 ? "FASE 3: È FURIOSO!" : "FASE 2!", e.n === 3 ? "#ff5a3c" : "#ff7ad9", 2);
-      shake = 7;
+      shake = 0.4;
       sfx("roar");
     }
   }
