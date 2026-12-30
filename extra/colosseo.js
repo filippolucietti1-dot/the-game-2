@@ -28,7 +28,7 @@
   const GATES = [
     { id: "cancello_arena_1", num: "I", sign: "AI LEONI!", col: 7, open: true },
     { id: "cancello_arena_2", num: "II", sign: "POKER", col: 11, open: true },
-    { id: "cancello_arena_3", num: "III", sign: "PRESTO", col: 15 }
+    { id: "cancello_arena_3", num: "III", sign: "BISCA", col: 15, open: true }
   ];
 
   function makeBuffer(w, h) {
@@ -944,6 +944,47 @@
     paintSprite(c, LION, LION_COLORS, cx - 10, base - 22);
   }
 
+  // Dietro il cancello della bisca: il sole di denari su una carta trevigiana e un'ombra di vino
+  const SUN_CARD = [
+    ".kkkkkkkkkk.",
+    "kwwwwwwwwwwk",
+    "kwwwwrrwwwwk",
+    "kwwrwyywrwwk",
+    "kwwwyyyywwwk",
+    "kwwyyrryywwk",
+    "kwryrwwryrwk",
+    "kwryrwwryrwk",
+    "kwwyyrryywwk",
+    "kwwwyyyywwwk",
+    "kwwrwyywrwwk",
+    "kwwwwrrwwwwk",
+    "kwwwwwwwwwwk",
+    "kwbbbbbbbbwk",
+    "kwwbbbbbbwwk",
+    "kwwwwwwwwwwk",
+    ".kkkkkkkkkk."
+  ];
+  const WINE_GLASS = ["kkkkkkkk", "kccccwck", "kcccccck", "kvvvvwvk", "kvvvvvvk", "kvvvvvvk", "kuuuuuuk", ".kkkkkk."];
+  const TAVERN_COLORS = {
+    k: "#1d1a26", w: "#fffaf0", y: "#f0b429", r: "#c8322b", b: "#d8a13a", c: "#cfe3ee", v: "#a3263f", u: "#701528"
+  };
+  function paintTavern(c, cx, base) {
+    c.fillStyle = "#5a331c";
+    c.fillRect(cx - 11, base - 24, 22, 24);
+    c.fillStyle = "#e8a24a";
+    c.fillRect(cx - 7, base - 32, 14, 8);
+    c.fillStyle = "#7a4828";
+    c.fillRect(cx - 11, base - 24, 22, 16);
+    c.fillStyle = "#a2673a";
+    c.fillRect(cx - 11, base - 6, 22, 6);
+    c.fillStyle = "#c98a50";
+    c.fillRect(cx - 11, base - 6, 22, 1);
+    paintSprite(c, SUN_CARD, TAVERN_COLORS, cx - 10, base - 20);
+    paintSprite(c, WINE_GLASS, TAVERN_COLORS, cx + 3, base - 10);
+  }
+
+  const GATE_ART = { I: paintLionDen, II: paintPokerRoom, III: paintTavern };
+
   function paintGate(c, gate) {
     const cx = gate.col * TILE_SIZE + 16;
     const base = Math.round(wallFaceY(cx)) + 3;
@@ -963,7 +1004,7 @@
     c.beginPath();
     c.arc(cx, base - 23, 11, Math.PI, 0);
     c.fill();
-    if (gate.open) (gate.num === "I" ? paintLionDen : paintPokerRoom)(c, cx, base);
+    if (gate.open) GATE_ART[gate.num](c, cx, base);
     // Sbarre di ferro (alzate se il gioco è aperto)
     const barH = gate.open ? 7 : 31;
     for (let gx = -9; gx <= 7; gx += 4) {
@@ -1689,7 +1730,8 @@
     });
   });
 
-  // Cancelli dei minigiochi: I = la corsa "Ai Leoni!" (minigame_corsa.js), II = poker (minigame_poker.js), il III è chiuso. Quando arriva una sfida basta
+  // Cancelli dei minigiochi: I = la corsa "Ai Leoni!" (minigame_corsa.js), II = poker (minigame_poker.js),
+  // III = la Bisca (minigame_bisca.js). Per una sfida nuova basta
   // EXTRA.setInteract("colosseo", "cancello_arena_1", (game) => { ... })
   const GATE_LINES = {
     I: "Dietro le sbarre qualcuno sta tirando a lucido qualcosa. O qualcuno.",

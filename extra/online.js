@@ -21,7 +21,11 @@
   const REQUEST_TIMEOUT_MS = 9000;
   const WALK_SPEED = 5.0;      // stesse velocità di game.js
   const RUN_SPEED = 8.5;
-  const AT_TABLE = 2;          // valore di "v" per chi è al tavolo da poker (0 = cammina, 1 = corre)
+  // Valore di "v" per chi è seduto a un tavolo del Colosseo (0 = cammina, 1 = corre)
+  const TABLES = {
+    2: { game: "poker", place: "da poker", icon: "🃏" },
+    3: { game: "bisca", place: "della Bisca", icon: "🍷" }
+  };
   const MAX_CATCHUP_TILES = 8; // se resta più indietro di così, lo riposiziona
 
   const CAST = [
@@ -67,7 +71,7 @@
   let sending = false;
   let sendAgain = false;
   let lastTick = 0;
-  let atTable = false;       // sono seduto al tavolo da poker
+  let atTable = 0;           // tavolo a cui sono seduto (numero di TABLES, 0 = nessuno)
   const others = {};         // id personaggio -> giocatore remoto
 
   function castOf(id) {
@@ -150,7 +154,7 @@
       x: player.isMoving ? player.targetX : state.x,
       y: player.isMoving ? player.targetY : state.y,
       d: state.dir,
-      v: atTable ? AT_TABLE : player.isMoving && inputDown.b ? 1 : 0
+      v: atTable ? atTable : player.isMoving && inputDown.b ? 1 : 0
     };
   }
 
@@ -276,10 +280,11 @@
     } else {
       queuePath(o, p);
     }
-    if (p.v === AT_TABLE && !o.atTable && !atTable) {
-      toast(`${castOf(id).name} è al tavolo da poker del Colosseo!`, "🃏", "gold");
+    const table = TABLES[p.v];
+    if (table && !o.atTable && !atTable) {
+      toast(`${castOf(id).name} è al tavolo ${table.place} del Colosseo!`, table.icon, "gold");
     }
-    o.atTable = p.v === AT_TABLE;
+    o.atTable = Boolean(table);
     o.s = p.s;
     o.seenAt = performance.now();
   }
@@ -369,7 +374,7 @@
     if (heartbeatTimer) clearInterval(heartbeatTimer);
     heartbeatTimer = null;
     room = null;
-    atTable = false;
+    atTable = 0;
     window.dispatchEvent(new Event("online-room-closed"));
     Object.keys(others).forEach((id) => delete others[id]);
   }
@@ -987,10 +992,14 @@
     getCharacter: () => (active ? character : "nick"),
     getActors,
     drawNames,
-    // Per i giochi della stanza (poker)
+    // Per i giochi della stanza (poker e bisca)
     getRoom: () => (active && room ? { code: room, session: sessionId, url: `${DB_URL}/stanze/${room}` } : null),
     getOthers: () => Object.keys(others),
     request,
-    setAtTable: (on) => { atTable = Boolean(on); }
+    // true = poker, "bisca" = bisca, false = mi sono alzato
+    setAtTable: (on) => {
+      const game = on === true ? "poker" : on;
+      atTable = Number(Object.keys(TABLES).find((v) => TABLES[v].game === game)) || 0;
+    }
   };
 })();
