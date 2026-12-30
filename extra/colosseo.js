@@ -724,6 +724,8 @@
       o.paint(over);
       over.restore();
     });
+    TIENI(plazaUnder);
+    TIENI(plazaOver);
   }
 
   // Getto d'acqua: gocce che scorrono su un arco da (x0, y0) a (x1, y1)
@@ -1392,7 +1394,7 @@
       const fuori = Math.hypot((col + 0.5) / 11.5 - 1, (row + 0.5) / 8.5 - 1) > 0.82;
       if (fuori) baseDrawTile("#", col, row, sx, sy, map);
       if (!arenaBuf) {
-        arenaBuf = paintArena();
+        arenaBuf = TIENI(paintArena());
         crowd = buildCrowd();
       }
       ctx.drawImage(arenaBuf, col * TILE_SIZE, row * TILE_SIZE, TILE_SIZE, TILE_SIZE, sx, sy, TILE_SIZE, TILE_SIZE);

@@ -462,7 +462,7 @@
     const flip = opts.flip === undefined ? 1 : opts.flip;
     const front = flip >= 0.5 ? card : -1;
     const key = `${front}|${w}|${h}`;
-    if (!cache.has(key)) cache.set(key, buildCard(front, w, h));
+    if (!cache.has(key)) cache.set(key, TIENI(buildCard(front, w, h)));
     c.save();
     c.translate(x + w / 2, y + h / 2);
     if (opts.angle) c.rotate(opts.angle);
@@ -638,7 +638,7 @@
   }
 
   function drawRoom(c, t) {
-    if (!room) room = buildRoom();
+    if (!room) room = TIENI(buildRoom());
     c.drawImage(room, 0, 0, W, H);
     // Luce della lampada che trema appena
     const k = 0.16 + Math.sin(t * 2.3) * 0.012 + Math.sin(t * 7.1) * 0.006;

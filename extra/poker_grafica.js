@@ -149,7 +149,7 @@
     const flip = opts.flip === undefined ? 1 : opts.flip;
     const face = flip >= 0.5 ? card : -1;
     const key = `${face}|${w}|${h}`;
-    if (!cardCache.has(key)) cardCache.set(key, buildCard(face, w, h));
+    if (!cardCache.has(key)) cardCache.set(key, TIENI(buildCard(face, w, h)));
     const squeeze = Math.max(0.04, Math.abs(Math.cos(Math.PI * flip)));
     c.save();
     c.translate(x + w / 2, y + h / 2);
@@ -335,7 +335,7 @@
   }
 
   function drawRoom(c, t) {
-    if (!room) room = buildRoom();
+    if (!room) room = TIENI(buildRoom());
     c.drawImage(room, 0, 0, W, H);
     drawTorch(c, 30, 50, t);
     drawTorch(c, 450, 50, t);
@@ -504,7 +504,10 @@
 
   // closed: 0 = tutto aperto, 1 = chiuso
   function drawCurtain(c, closed) {
-    if (!curtain) curtain = buildCurtain();
+    if (!curtain) {
+      curtain = buildCurtain();
+      TIENI(curtain.buf);
+    }
     const { buf, w } = curtain;
     const x = -w + (w - 4) * closed;
     c.drawImage(buf, x, 0, w, H);

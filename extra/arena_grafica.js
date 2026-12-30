@@ -198,7 +198,7 @@
         c.fillRect(x + 1, y + 1, 1, 1);
       }
     }
-    return buf;
+    return TIENI(buf);
   }
 
   const SPR = {
@@ -438,7 +438,7 @@
       front.c.fillStyle = th.tint;
       front.c.fillRect(0, 0, W, H);
     }
-    return { back: back.buf, crowd: crowd.map((b) => b.buf), front: th.tint ? front.buf : null, torch: th.torch };
+    return { back: TIENI(back.buf), crowd: crowd.map((b) => TIENI(b.buf)), front: th.tint ? TIENI(front.buf) : null, torch: th.torch };
   }
 
   function rowY(r, x) {
@@ -706,14 +706,18 @@
 
   // ----------------------------------------
   // 4. LE SEI MORTI ROMANE (s = secondi dall'inizio, durano DEATH_TIME)
+  // ids = tutti quelli che escono insieme: nel Torneo possono essere anche due o tre
   // ----------------------------------------
   const DEATH_TIME = 5.2;
   const MID = 240;
   const FEET = 226;
 
-  function scared(s) {
-    return { x: MID + Math.sin(s * 46) * 1.6, dir: Math.floor(s * 2.4) % 2 ? "left" : "right" };
+  function scared(s, x = MID) {
+    return { x: x + Math.sin(s * 46) * 1.6, dir: Math.floor(s * 2.4) % 2 ? "left" : "right" };
   }
+
+  // I posti delle vittime, una accanto all'altra
+  const spread = (ids, gap, mid = MID) => ids.map((id, i) => ({ id, i, x: mid + (i - (ids.length - 1) / 2) * gap }));
 
   function leftSandals(c, s, from, x = MID, y = FEET) {
     if (s < from) return;
@@ -733,168 +737,200 @@
     }
   }
 
+  // Una botola con il suo sventurato. wait = di quanto ritarda rispetto alla prima
+  function trapdoor(c, s, id, x, wait) {
+    const t = s - wait;
+    const open = ease(between(t, 1.2, 1.45));
+    const shut = ease(between(t, 3.5, 3.8));
+    const k = open * (1 - shut);
+    ellipse(c, x, FEET - 2, 58, 19, "#7a5230");
+    ellipse(c, x, FEET - 2, 54, 16.5, k > 0.05 ? "#120a10" : "#a9743f");
+    if (k > 0.05) {
+      c.save();
+      c.beginPath();
+      c.rect(0, 0, W, FEET - 2);
+      c.ellipse(x, FEET - 2, 54, 16.5, 0, 0, Math.PI);
+      c.clip();
+      const hang = t < 1.75;
+      const fall = Math.max(0, t - 1.75);
+      if (fall < 0.9) {
+        const v = scared(s * 1.4, x);
+        drawHero(c, id, hang ? v.x : x, FEET - 2 + fall * fall * 420, 2, { dir: hang ? "down" : "up", ...(hang ? stride(s, 16) : {}) });
+      }
+      c.restore();
+      c.fillStyle = "#6d3f18";
+      for (const side of [-1, 1]) {
+        c.save();
+        c.translate(x + side * 54, FEET - 2);
+        c.fillRect(side < 0 ? 0 : -54 * (1 - k), -3, 54 * (1 - k), 5);
+        c.restore();
+      }
+    } else {
+      c.strokeStyle = "#5b3220";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(x, FEET - 18);
+      c.lineTo(x, FEET + 14);
+      c.stroke();
+      if (t < 1.2) {
+        const v = scared(s, x);
+        drawHero(c, id, v.x, FEET, 2, { dir: v.dir });
+      }
+    }
+    if (t > 3.05) drawDust(c, x, FEET - 14, 44, between(t, 3.05, 4), 8);
+    if (t > 2.1 && t < 3.1) pill(c, "aaaaaaah...", x, FEET - 40 - (t - 2.1) * 12, 13 - (t - 2.1) * 4, "#fdf3d3", "rgba(20, 10, 20, 0.8)");
+  }
+
   const DEATHS = [
     {
-      id: "leoni", title: "SBRANATO DAI LEONI", cue: [[0.2, "roar"], [1.7, "crunch"], [2.3, "crunch"], [3.7, "burp"]],
-      draw(c, s, id) {
+      id: "leoni", title: "SBRANATO DAI LEONI", many: "SBRANATI DAI LEONI",
+      hit: 1.75, cue: [[0.2, "roar"], [1.7, "crunch"], [2.3, "crunch"], [3.7, "burp"]],
+      draw(c, s, ids) {
         const run = between(s, 0.1, 1.7);
+        const spots = spread(ids, 46);
+        const extra = ids.length - 1;
         if (s < 1.7) {
-          const v = scared(s);
-          shadow(c, MID, FEET, 22);
-          drawHero(c, id, v.x, FEET, 2, { dir: v.dir });
+          spots.forEach(({ id, i, x }) => {
+            const v = scared(s + i * 0.4, x);
+            shadow(c, x, FEET, 22);
+            drawHero(c, id, v.x, FEET, 2, { dir: v.dir });
+          });
         }
         if (s < 1.75) {
-          drawSprite(c, "roar", -50 + run * 258, FEET + 4, 2.6, { frame: Math.floor(s * 9) });
-          drawSprite(c, "roar", 530 - run * 258, FEET + 8, 2.6, { frame: Math.floor(s * 9) + 1, flip: true });
+          drawSprite(c, "roar", -50 + run * (258 - extra * 22), FEET + 4, 2.6, { frame: Math.floor(s * 9) });
+          drawSprite(c, "roar", 530 - run * (258 - extra * 22), FEET + 8, 2.6, { frame: Math.floor(s * 9) + 1, flip: true });
           drawSprite(c, "roar", 560 - run * 292, FEET - 20, 2.1, { frame: Math.floor(s * 9), flip: true });
+          if (extra) drawSprite(c, "roar", -90 + run * 292, FEET - 22, 2.1, { frame: Math.floor(s * 9) + 1 });
         } else if (s < 3.4) {
-          drawBrawl(c, MID, FEET - 34, 48, s);
+          drawBrawl(c, MID, FEET - 34, 48 + extra * 20, s);
         } else {
-          drawDust(c, MID, FEET - 24, 62, between(s, 3.4, 4.2), 3);
-          leftSandals(c, s, 3.4);
-          drawSprite(c, "lion", 128, FEET + 8, 2.6, { frame: 0 });
-          drawSprite(c, "lion", 352, FEET + 8, 2.6, { frame: 0, flip: true });
-          if (s > 3.7 && s < 4.7) pill(c, "BURP!", 366, FEET - 62, 14, "#1a0b10", "#fdf3d3", "#1a0b10");
+          drawDust(c, MID, FEET - 24, 62 + extra * 20, between(s, 3.4, 4.2), 3);
+          spots.forEach(({ x }) => leftSandals(c, s, 3.4, x));
+          drawSprite(c, "lion", 128 - extra * 16, FEET + 8, 2.6, { frame: 0 });
+          drawSprite(c, "lion", 352 + extra * 16, FEET + 8, 2.6, { frame: 0, flip: true });
+          if (s > 3.7 && s < 4.7) pill(c, "BURP!", 366 + extra * 16, FEET - 62, 14, "#1a0b10", "#fdf3d3", "#1a0b10");
+          if (extra && s > 4 && s < 5) pill(c, "BURP!", 114, FEET - 62, 14, "#1a0b10", "#fdf3d3", "#1a0b10");
         }
       }
     },
     {
-      id: "botola", title: "INGHIOTTITO DALLA BOTOLA", cue: [[1.2, "clank"], [1.7, "fall"], [3.1, "boom"]],
-      draw(c, s, id) {
-        const open = ease(between(s, 1.2, 1.45));
-        const shut = ease(between(s, 3.5, 3.8));
-        const k = open * (1 - shut);
-        ellipse(c, MID, FEET - 2, 58, 19, "#7a5230");
-        ellipse(c, MID, FEET - 2, 54, 16.5, k > 0.05 ? "#120a10" : "#a9743f");
-        if (k > 0.05) {
-          c.save();
-          c.beginPath();
-          c.rect(0, 0, W, FEET - 2);
-          c.ellipse(MID, FEET - 2, 54, 16.5, 0, 0, Math.PI);
-          c.clip();
-          const hang = s < 1.75;
-          const fall = Math.max(0, s - 1.75);
-          if (fall < 0.9) {
-            const v = scared(s * 1.4);
-            drawHero(c, id, hang ? v.x : MID, FEET - 2 + fall * fall * 420, 2, { dir: hang ? "down" : "up", ...(hang ? stride(s, 16) : {}) });
-          }
-          c.restore();
-          c.fillStyle = "#6d3f18";
-          for (const side of [-1, 1]) {
-            c.save();
-            c.translate(MID + side * 54, FEET - 2);
-            c.fillRect(side < 0 ? 0 : -54 * (1 - k), -3, 54 * (1 - k), 5);
-            c.restore();
-          }
-        } else {
-          c.strokeStyle = "#5b3220";
-          c.lineWidth = 2;
-          c.beginPath();
-          c.moveTo(MID, FEET - 18);
-          c.lineTo(MID, FEET + 14);
-          c.stroke();
-          if (s < 1.2) {
-            const v = scared(s);
-            drawHero(c, id, v.x, FEET, 2, { dir: v.dir });
-          }
-        }
-        if (s > 3.05) drawDust(c, MID, FEET - 14, 44, between(s, 3.05, 4), 8);
-        if (s > 2.1 && s < 3.1) pill(c, "aaaaaaah...", MID, FEET - 40 - (s - 2.1) * 12, 13 - (s - 2.1) * 4, "#fdf3d3", "rgba(20, 10, 20, 0.8)");
+      id: "botola", title: "INGHIOTTITO DALLA BOTOLA", many: "INGHIOTTITI DALLA BOTOLA",
+      hit: 1.9, cue: [[1.2, "clank"], [1.7, "fall"], [3.1, "boom"]],
+      draw(c, s, ids) {
+        spread(ids, ids.length > 2 ? 122 : 136).forEach(({ id, i, x }) => trapdoor(c, s, id, x, i * 0.22));
         if (s > 3.9) {
-          // Sbuca un braccio con il pollice in giù
+          // Il biglietto di addio
           const up = ease(between(s, 3.9, 4.2)) * 4;
-          text(c, "VUOTO A RENDERE", MID, FEET + 34 - up, 11, "#fdf3d3");
+          text(c, ids.length > 1 ? "VUOTI A RENDERE" : "VUOTO A RENDERE", MID, FEET + 34 - up, 11, "#fdf3d3");
         }
       }
     },
     {
-      id: "catapulta", title: "SPEDITO IN CATAPULTA", cue: [[0.5, "clank"], [1.6, "launch"], [1.7, "fall"], [4.1, "ding"]],
-      draw(c, s, id) {
+      id: "catapulta", title: "SPEDITO IN CATAPULTA", many: "SPEDITI IN CATAPULTA",
+      hit: 1.65, cue: [[0.5, "clank"], [1.6, "launch"], [1.7, "fall"], [4.1, "ding"]],
+      draw(c, s, ids) {
         const arm = s < 1.6 ? 0 : clamp((s - 1.6) / 0.13, 0, 1) - Math.sin(clamp((s - 1.73) / 0.5, 0, 1) * Math.PI) * 0.08;
         const spoon = drawCatapult(c, 170, FEET + 6, 1.7, arm);
-        if (s < 1.62) {
-          drawHero(c, id, spoon.x, spoon.y + 2 + Math.sin(s * 40) * 0.8, 1.8, { dir: "right" });
-        } else {
-          const k = (s - 1.62) / 2.4;
-          if (k < 1) {
-            const x = spoon.x + (400 - spoon.x) * ease(k * 1.05);
-            const y = 150 - Math.sin(Math.min(1, k * 1.15) * Math.PI * 0.62) * 138 + k * 4;
-            const sc = Math.max(0.12, 1.8 * (1 - k * 0.95));
-            for (let i = 1; i < 6; i++) ellipse(c, x - i * 9 * sc, y + i * 6 * sc, 5 * sc, 4 * sc, `rgba(255, 250, 235, ${0.4 - i * 0.06})`);
-            drawHero(c, id, x, y, sc, { dir: "down", angle: s * 13 });
-          } else {
-            const b = between(s, 4.05, 4.6);
-            if (b < 1) drawStar(c, 402, 26, 14 * Math.sin(b * Math.PI) + 1, "#ffffff");
+        const size = ids.length > 1 ? 1.6 : 1.8;
+        spread(ids, 24, spoon.x).forEach(({ id, i, x }) => {
+          if (s < 1.62) {
+            drawHero(c, id, x, spoon.y + 2 + Math.sin(s * 40 + i * 2) * 0.8, size, { dir: "right" });
+            return;
           }
-        }
-        if (s > 4.3) pill(c, "SALUTAMI VEDELAGO!", MID, 176, 13, "#1a0b10", "#fdf3d3", "#1a0b10");
+          const k = (s - 1.62) / (2.4 + i * 0.35);
+          // ognuno prende la sua strada: uno finisce in cielo più a destra, l'altro più in alto
+          const end = 400 - i * 72;
+          const top = 96 - i * 26;
+          if (k < 1) {
+            const px = x + (end - x) * ease(k * 1.05);
+            const py = 150 - Math.sin(Math.min(1, k * 1.15) * Math.PI * 0.62) * top + k * 4;
+            const sc = Math.max(0.12, size * (1 - k * 0.95));
+            for (let n = 1; n < 6; n++) ellipse(c, px - n * 9 * sc, py + n * 6 * sc, 5 * sc, 4 * sc, `rgba(255, 250, 235, ${0.4 - n * 0.06})`);
+            drawHero(c, id, px, py, sc, { dir: "down", angle: s * (13 - i * 3) });
+          } else {
+            const b = between(s, 4.05 + i * 0.35, 4.6 + i * 0.35);
+            if (b < 1) drawStar(c, end + 2, 150 - top * 0.93, 14 * Math.sin(b * Math.PI) + 1, "#ffffff");
+          }
+        });
+        if (s > 4.3) pill(c, ids.length > 1 ? "SALUTATEMI VEDELAGO!" : "SALUTAMI VEDELAGO!", MID, 176, 13, "#1a0b10", "#fdf3d3", "#1a0b10");
       }
     },
     {
-      id: "toro", title: "INCORNATO DAL TORO", cue: [[0.2, "snort"], [0.8, "snort"], [1.9, "boom"], [2, "fall"], [4, "ding"]],
-      draw(c, s, id) {
+      id: "toro", title: "INCORNATO DAL TORO", many: "INCORNATI DAL TORO",
+      hit: 2, cue: [[0.2, "snort"], [0.8, "snort"], [1.9, "boom"], [2, "fall"], [4, "ding"]],
+      draw(c, s, ids) {
         const run = between(s, 1.1, 1.9);
         const bx = s < 1.1 ? 54 + Math.sin(s * 30) * 1.5 : 54 + run * run * 150 + Math.max(0, s - 1.9) * 420;
-        if (s < 1.9) {
-          const v = scared(s);
-          shadow(c, MID, FEET, 22);
-          drawHero(c, id, v.x, FEET, 2, { dir: "left" });
-          if (s < 1.3) {
-            // Il drappo rosso
-            c.fillStyle = "#15111c";
-            c.fillRect(MID - 46, FEET - 45, 25, 34);
-            c.fillStyle = "#e5383b";
-            c.fillRect(MID - 45 + Math.sin(s * 9), FEET - 44, 23, 31);
+        spread(ids, 52).forEach(({ id, i, x }) => {
+          const at = 1.9 + i * 0.12;      // il toro li prende uno dopo l'altro
+          if (s < at) {
+            const v = scared(s + i * 0.4, x);
+            shadow(c, x, FEET, 22);
+            drawHero(c, id, v.x, FEET, 2, { dir: "left" });
+            if (s < 1.3 && i === 0) {
+              // Il drappo rosso
+              c.fillStyle = "#15111c";
+              c.fillRect(x - 46, FEET - 45, 25, 34);
+              c.fillStyle = "#e5383b";
+              c.fillRect(x - 45 + Math.sin(s * 9), FEET - 44, 23, 31);
+            }
+          } else if (s < at + 2.2) {
+            const k = (s - at) / 2.2;
+            drawHero(c, id, x + (90 + i * 70) * k, FEET - 40 - Math.sin(k * Math.PI) * (132 - i * 40), 2 * (1 - k * 0.5), { dir: "down", angle: s * (11 - i * 18) });
+          } else {
+            drawStar(c, x + 90 + i * 70, FEET - 42 - i * 18, 12 * Math.sin(between(s, at + 2.2, at + 2.7) * Math.PI) + 0.5, "#ffffff");
           }
-        } else if (s < 4.1) {
-          const k = (s - 1.9) / 2.2;
-          drawHero(c, id, MID + 90 * k, FEET - 40 - Math.sin(k * Math.PI) * 190, 2 * (1 - k * 0.5), { dir: "down", angle: s * 11 });
-        } else {
-          drawStar(c, 330, FEET - 42, 12 * Math.sin(between(s, 4.1, 4.6) * Math.PI) + 0.5, "#ffffff");
-        }
+          leftSandals(c, s, at + 0.2, x);
+        });
         if (bx < 560) {
           drawSprite(c, "bull", bx, FEET + 6, 3, { frame: s < 1.1 ? 0 : Math.floor(s * 12) });
           if (s < 1.1) for (let i = 0; i < 2; i++) ellipse(c, bx + 46 + ((s * 40 + i * 9) % 20), FEET - 18, 4, 3, "rgba(255, 255, 255, 0.55)");
           else drawDust(c, bx - 46, FEET, 24, (s * 3) % 1, Math.floor(s * 3));
         }
-        leftSandals(c, s, 2.1);
       }
     },
     {
-      id: "gladiatore", title: "SPIACCICATO DAL GLADIATORE", cue: [[0.35, "step"], [0.8, "step"], [1.25, "step"], [2.25, "boom"], [4, "cheer"]],
-      draw(c, s, id) {
+      id: "gladiatore", title: "SPIACCICATO DAL GLADIATORE", many: "SPIACCICATI DAL GLADIATORE",
+      hit: 2.25, cue: [[0.35, "step"], [0.8, "step"], [1.25, "step"], [2.25, "boom"], [4, "cheer"]],
+      draw(c, s, ids) {
         const walk = ease(between(s, 0, 1.5));
         const gx = 540 - walk * 178;
         const hitAt = 2.25;
-        // La clava parte dietro la testa e scende sulla vittima
+        const spots = spread(ids, 40, MID - (ids.length - 1) * 8);
+        // La clava parte dietro la testa e scende sulle vittime
         const swing = s < 1.6 ? -2.9 + Math.sin(s * 7) * 0.06 : s < hitAt - 0.13 ? -2.9 - ease(between(s, 1.6, 2.05)) * 0.8 : -3.7 + ease(between(s, hitAt - 0.13, hitAt)) * 2.8;
         const shake = s > hitAt && s < hitAt + 0.4 ? Math.sin(s * 90) * 4 * (1 - (s - hitAt) / 0.4) : 0;
         c.save();
         c.translate(0, shake);
-        if (s < hitAt) {
-          const v = scared(s);
-          shadow(c, MID, FEET, 22);
-          drawHero(c, id, v.x, FEET, 2, { dir: "right" });
-        } else {
-          const flat = between(s, hitAt, hitAt + 0.08);
-          drawHero(c, id, MID, FEET + 2, 2, { dir: "down", squash: 0.86 * flat });
-          for (let i = 0; i < 4; i++) {
-            const a = s * 5 + (i * TAU) / 4;
-            drawStar(c, MID + Math.cos(a) * 26, FEET - 16 + Math.sin(a) * 7, 5, i % 2 ? "#ffffff" : GOLD);
+        spots.forEach(({ id, i, x }) => {
+          if (s < hitAt) {
+            const v = scared(s + i * 0.4, x);
+            shadow(c, x, FEET, 22);
+            drawHero(c, id, v.x, FEET, 2, { dir: "right" });
+          } else {
+            const flat = between(s, hitAt, hitAt + 0.08);
+            drawHero(c, id, x, FEET + 2, 2, { dir: "down", squash: 0.86 * flat });
+            for (let n = 0; n < 4; n++) {
+              const a = s * 5 + (n * TAU) / 4 + i;
+              drawStar(c, x + Math.cos(a) * 22, FEET - 16 + Math.sin(a) * 7, 5, n % 2 ? "#ffffff" : GOLD);
+            }
           }
-        }
+        });
         c.save();
         c.translate(gx, FEET + 10 - Math.abs(Math.sin(s * 7)) * 4 * (s < 1.5 ? 1 : 0));
+        // con più vittime la clava si allarga, per prenderle tutte
+        const reach = 1.75 + (ids.length - 1) * 0.2;
         c.scale(-1, 1);
-        drawGiant(c, 0, 0, 1.75, s > 3.1 ? -0.9 - ease(between(s, 3.1, 3.5)) * 2 + Math.sin(s * 8) * 0.12 : swing);
+        drawGiant(c, 0, 0, reach, s > 3.1 ? -0.9 - ease(between(s, 3.1, 3.5)) * 2 + Math.sin(s * 8) * 0.12 : swing);
         c.restore();
-        drawDust(c, MID, FEET - 6, 56, between(s, hitAt, hitAt + 0.9), 12);
+        drawDust(c, MID, FEET - 6, 56 + (ids.length - 1) * 22, between(s, hitAt, hitAt + 0.9), 12);
         c.restore();
       }
     },
     {
-      id: "coccodrilli", title: "MERENDA PER COCCODRILLI", cue: [[1.3, "fall"], [1.95, "splash"], [2.5, "crunch"], [3, "crunch"], [3.8, "burp"]],
-      draw(c, s, id) {
+      id: "coccodrilli", title: "MERENDA PER COCCODRILLI", many: "MERENDA PER COCCODRILLI",
+      hit: 2.1, cue: [[1.3, "fall"], [1.95, "splash"], [2.5, "crunch"], [3, "crunch"], [3.8, "burp"]],
+      draw(c, s, ids) {
         // Vasca davanti, trampolino a sinistra
         ellipse(c, 290, FEET + 14, 158, 38, "#7a5230");
         ellipse(c, 290, FEET + 14, 150, 33, "#1d5a63");
@@ -916,31 +952,36 @@
         const bite = s > 1.95;
         const chomp = Math.floor(s * 7) % 2;
         const croc = (x, y, flip, i) => {
-          const open = bite ? (s < 3.4 ? chomp === i % 2 : false) : Math.sin(s * 5 + i * 2) > 0;
+          const open = bite ? (s < 3.6 ? chomp === i % 2 : false) : Math.sin(s * 5 + i * 2) > 0;
           drawSprite(c, open ? "crocOpen" : "crocShut", x, y, 2, { flip });
         };
         const near = ease(between(s, 1.6, 2.2)) * 44;
         croc(212 - 30 + near, FEET + 14, false, 0);
         croc(398 + 30 - near, FEET + 18, true, 1);
-        if (s < 1.3) {
-          const k = between(s, 0.2, 1.2);
-          drawHero(c, id, 112 + k * 62, FEET - 56, 1.9, { dir: k < 1 ? "right" : "down", ...stride(s, 5) });
-        } else if (s < 1.95) {
-          const k = (s - 1.3) / 0.65;
-          drawHero(c, id, 176 + k * 114, FEET - 56 - Math.sin(k * Math.PI) * 34 + k * k * 66, 1.9, { dir: "down", angle: k * 5 });
-        } else if (s < 2.4) {
-          const k = (s - 1.95) / 0.45;
-          for (let i = 0; i < 12; i++) {
-            const a = Math.PI + (i / 11) * Math.PI;
-            ellipse(c, 290 + Math.cos(a) * 58 * k, FEET + 4 + Math.sin(a) * 66 * Math.sin(k * Math.PI), 4, 5, i % 2 ? "#d5f5f2" : "#7fd1cc");
+        ids.forEach((id, i) => {
+          const t = s - i * 0.35;           // in fila sul trampolino, si buttano uno alla volta
+          const back = i * 34;              // chi è dietro parte più indietro
+          const into = 290 - i * 44;
+          if (t < 1.3) {
+            const k = between(t, 0.2, 1.2);
+            drawHero(c, id, 112 - back + k * 62, FEET - 56, 1.9, { dir: k < 1 ? "right" : "down", ...stride(s, 5) });
+          } else if (t < 1.95) {
+            const k = (t - 1.3) / 0.65;
+            const from = 174 - back;
+            drawHero(c, id, from + k * (into - from), FEET - 56 - Math.sin(k * Math.PI) * 34 + k * k * 66, 1.9, { dir: "down", angle: k * 5 });
+          } else if (t < 2.4) {
+            const k = (t - 1.95) / 0.45;
+            for (let n = 0; n < 12; n++) {
+              const a = Math.PI + (n / 11) * Math.PI;
+              ellipse(c, into + Math.cos(a) * 58 * k, FEET + 4 + Math.sin(a) * 66 * Math.sin(k * Math.PI), 4, 5, n % 2 ? "#d5f5f2" : "#7fd1cc");
+            }
+          } else if (t < 3.4) {
+            drawBrawl(c, into, FEET - 4, 30, s, 0.95);
+          } else {
+            for (let n = 0; n < 6; n++) ellipse(c, into - 22 + n * 9, FEET + 4 - ((s * 18 + n * 7) % 22), 2.4, 2.4, "rgba(225, 255, 250, 0.7)");
+            drawSprite(c, "sandals", into, FEET + 8 + Math.sin(s * 4 + i * 2) * 1.5, 1.8);
           }
-        } else if (s < 3.4) {
-          drawBrawl(c, 290, FEET - 4, 30, s, 0.95);
-        }
-        if (s >= 3.4) {
-          for (let i = 0; i < 6; i++) ellipse(c, 268 + i * 9, FEET + 4 - ((s * 18 + i * 7) % 22), 2.4, 2.4, "rgba(225, 255, 250, 0.7)");
-          drawSprite(c, "sandals", 290, FEET + 8 + Math.sin(s * 4) * 1.5, 1.8);
-        }
+        });
         if (s > 3.8 && s < 4.8) pill(c, "BURP!", 410, FEET - 26, 14, "#1a0b10", "#fdf3d3", "#1a0b10");
       }
     }

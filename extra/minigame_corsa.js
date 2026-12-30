@@ -40,6 +40,18 @@
     "Alea iacta est. Male, ma iacta.",
     "In cassa ha lasciato da pagare due caffè."
   ];
+  // e quando escono in due o più
+  const EPITAPHS_MANY = [
+    "Avevano detto: «tanto è facile».",
+    "Lasciano un mucchio di sandali quasi nuovi.",
+    "Il pubblico chiede se c'è il bis.",
+    "Il Don sta già arrivando.",
+    "Erano arrivati per lo spritz.",
+    "Vennero, videro... e basta.",
+    "Il Comune declina ogni responsabilità.",
+    "Alea iacta est. Male, ma iacta.",
+    "In cassa hanno lasciato da pagare i caffè."
+  ];
   const BEST_KEY = "THE_GAME_2_corsa_best";
 
   // Telecamera: dietro e sopra al corridore
@@ -297,7 +309,6 @@
     if (tour.champion) crownChampion();
     else {
       setPhase("board");
-      sfx(tour.board.mine ? "cheer" : "lose");
     }
   }
 
@@ -580,13 +591,15 @@
   }
 
   function finishRace() {
-    const last = race.order[race.order.length - 1];
-    if (race.order.length > 1) {
+    // Nel Torneo escono tutti quelli sotto il taglio, nella gara singola solo l'ultimo
+    const out = tour ? race.order.slice(T.need(tour)) : race.order.slice(-1);
+    if (race.order.length > 1 && out.length) {
+      const lines = out.length > 1 ? EPITAPHS_MANY : EPITAPHS;
       death = {
-        id: last.id,
+        ids: out.map((r) => r.id),
         // dalla Fossa si finisce per forza dai leoni
         def: map.id === "fossa" ? A.DEATHS.find((d) => d.id === "leoni") : A.DEATHS[Math.floor(Math.random() * A.DEATHS.length)],
-        line: EPITAPHS[Math.floor(Math.random() * EPITAPHS.length)],
+        line: lines[Math.floor(Math.random() * lines.length)],
         theme: ["giorno", "tramonto", "notte"][Math.floor(Math.random() * 3)]
       };
       setPhase("death");
@@ -1109,7 +1122,7 @@
     const prof = FRIENDS_DB[id] || NICK_PROFILE;
     drawCharacter(4, 8, dir, prof.shirtColor, prof.hairColor, frame > 0, frame === 2 ? 1 : 0, prof.hairStyle, id, frame > 0 ? 0.35 : 0, g);
     g.ellipse = ellipseFn;
-    sprites[key] = buf;
+    sprites[key] = TIENI(buf);
     return buf;
   }
 
@@ -1126,7 +1139,7 @@
     g.globalCompositeOperation = "source-in";
     g.fillStyle = "#fdfcf8";
     g.fillRect(0, 0, buf.width, buf.height);
-    outlines.set(img, buf);
+    outlines.set(img, TIENI(buf));
     return buf;
   }
 
@@ -2655,16 +2668,75 @@
   }
 
   function drawDeath(t) {
+    const { ids, def } = death;
     A.drawArena(c, death.theme, clock, between(t, 0.3, 1.2) * 0.8);
-    death.def.cue.forEach(([at, name], i) => once(`cue${i}`, at, () => sfx(name)));
-    death.def.draw(c, t, death.id);
-    A.title(c, `ULTIMO: ${nameOf(death.id).toUpperCase()}`, 240, 34, 20, "#ef476f");
-    if (t > 1.2) A.title(c, death.def.title, 240, 62, 17, GOLD);
+    def.cue.forEach(([at, name], i) => once(`cue${i}`, at, () => sfx(name)));
+    def.draw(c, t, ids);
+    drawFallen(t, ids, def.hit);
+    // il modo in cui è finita arriva addosso e si ferma
+    if (t > 1.2) {
+      const k = ease(between(t, 1.2, 1.45));
+      c.save();
+      c.translate(240, 59);
+      c.scale(2.2 - 1.2 * k, 2.2 - 1.2 * k);
+      c.globalAlpha = k;
+      A.title(c, ids.length > 1 ? def.many : def.title, 0, 0, 18, GOLD, 440);
+      c.restore();
+    }
     if (t > 3.2) A.pill(c, death.line, 240, 272, 11.5, "#fdf3d3", "rgba(26, 11, 16, 0.92)", "#c9962f");
   }
 
+  // In cima chi esce, con faccia e nome: quando tocca a lui ci si stampa sopra una croce
+  function drawFallen(t, ids, hit) {
+    const head = 92;
+    const chip = 98;
+    const gap = 5;
+    let x = 240 - (head + ids.length * (chip + gap)) / 2;
+    const y = 9 - 44 * (1 - ease(between(t, 0, 0.35)));
+    const plate = (px, w, fill, edge) => {
+      c.fillStyle = INK;
+      A.roundRect(c, px - 2, y - 2, w + 4, 31, 8);
+      c.fill();
+      c.fillStyle = edge;
+      A.roundRect(c, px, y, w, 27, 7);
+      c.fill();
+      c.fillStyle = fill;
+      A.roundRect(c, px + 2, y + 2, w - 4, 23, 5);
+      c.fill();
+    };
+    plate(x, head, "#b3273f", "#ffd166");
+    A.title(c, ids.length > 1 ? "ELIMINATI" : tour ? "ELIMINATO" : "ULTIMO", x + head / 2, y + 18, 12.5, "#fdfcf8", head - 10);
+    x += head + gap;
+    ids.forEach((id, i) => {
+      const at = hit + i * 0.14;
+      plate(x, chip, t > at ? "#4a1420" : "#2a1a24", "#c9962f");
+      A.drawPortrait(c, id, x + 15, y + 13.5, 10, { ring: "#ef476f" });
+      A.text(c, nameOf(id).toUpperCase(), x + 29, y + 18, 11.5, "#fdfcf8", "left", chip - 34);
+      if (t > at) {
+        once(`cross${i}`, at, () => sfx("clank"));
+        const k = 2.8 - 1.8 * ease(between(t, at, at + 0.16));
+        c.save();
+        c.translate(x + 15, y + 13.5);
+        c.scale(k, k);
+        c.lineCap = "round";
+        [[INK, 6], ["#ff4d5e", 3.5]].forEach(([color, w]) => {
+          c.strokeStyle = color;
+          c.lineWidth = w;
+          c.beginPath();
+          c.moveTo(-8, -8);
+          c.lineTo(8, 8);
+          c.moveTo(8, -8);
+          c.lineTo(-8, 8);
+          c.stroke();
+        });
+        c.restore();
+      }
+      x += chip + gap;
+    });
+  }
+
   // attrezzi per le schermate del Torneo
-  const KIT = { c, A, W, nameOf, clockText, drawPanel, dim, clock: () => clock };
+  const KIT = { c, A, W, nameOf, clockText, drawPanel, dim, clock: () => clock, total: () => (race && map.total) || 1 };
 
   function drawResults(t) {
     A.drawArena(c, "tramonto", clock, 0.9);
@@ -2736,6 +2808,14 @@
         sfx("gong");
         sfx("boato");
         tune(tour.champion === me ? [523, 523, 523, 659, 784, 659, 784, 1047] : [392, 392, 494, 587, 784], 140, "square", 0.06);
+      });
+    } else if (phase === "board") {
+      // un colpo per ogni colonna che sale, poi il verdetto
+      const n = tour.board.rows.length;
+      for (let i = 0; i < n; i++) once(`rise${i}`, T.riseAt(i, n), () => beep(220 + (n - i) * 70, 0.09, "square", 0.05));
+      once("verdict", T.verdictAt(n), () => {
+        sfx("boom");
+        sfx(tour.board.mine ? "boato" : "lose");
       });
     } else if (phase === "wheel") {
       // un "tic" a ogni spicchio che passa sotto la freccia

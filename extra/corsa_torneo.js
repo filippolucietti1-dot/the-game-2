@@ -192,36 +192,6 @@
     if (stopped) A.title(c, `${maps[tour.map].name}!`, x, 277, 20, "#ffd166");
   }
 
-  // Tra un turno e l'altro: chi passa e chi va fuori
-  function drawBoard(K, tour, t) {
-    const { c, A, W } = K;
-    const b = tour.board;
-    A.drawArena(c, "tramonto", K.clock(), b.mine ? 0.8 : 0.2);
-    K.dim(0.4);
-    A.title(c, b.mine ? "PASSI IL TURNO!" : "SEI ELIMINATO", W / 2, 30, 24, b.mine ? "#06d6a0" : "#ef476f");
-    A.title(c, `TURNO ${b.round + 1} DI ${tour.cuts.length}`, W / 2, 49, 11.5, "#fdf3d3");
-    K.drawPanel(80, 56, 320, 14 + b.rows.length * 24);
-    b.rows.forEach((r, i) => {
-      // le righe entrano una alla volta, dalla prima
-      const k = Math.max(0, Math.min(1, (t - 0.1 - i * 0.12) * 5));
-      if (!k) return;
-      const y = 78 + i * 24;
-      c.save();
-      c.globalAlpha = k;
-      c.fillStyle = r.id === tour.me ? "rgba(6, 214, 160, 0.28)" : r.pass ? "rgba(255, 255, 255, 0.06)" : "rgba(239, 71, 111, 0.16)";
-      c.fillRect(86, y - 15, 308, 22);
-      A.text(c, `${i + 1}°`, 104, y, 12, i === 0 ? "#ffd166" : "#fdf3d3");
-      A.drawPortrait(c, r.id, 134, y - 4, 9.5, { ring: r.pass ? "#06d6a0" : "#ef476f" });
-      A.text(c, K.nameOf(r.id).toUpperCase(), 152, y, 12, "#fdfcf8", "left", 90);
-      if (r.time !== null && r.time !== undefined) A.text(c, K.clockText(r.time), 306, y, 11, "#b9a9b4", "right");
-      c.fillStyle = r.pass ? "#0a9d74" : "#b3273f";
-      A.roundRect(c, 322, y - 13, 66, 18, 5);
-      c.fill();
-      A.text(c, r.pass ? "PASSA" : "FUORI", 355, y, 11, "#fdfcf8");
-      c.restore();
-    });
-  }
-
   // ---- L'incoronazione ----
   const CLIMB = 0.5;      // il campione sale la scalinata
   const DROP = 1.7;       // la corona comincia a scendere
@@ -560,7 +530,219 @@
     }
   }
 
-  const api = { SPIN, spinTime, HOLD, LAND, rounds, cuts, create, need, isFinal, spin, angle, under, close, decide, title, goal, drawWheel, drawBoard, drawCrown };
+  // ---- Tra un turno e l'altro: la classifica sulle colonne ----
+  // Le colonne salgono dall'ultimo al primo, poi arriva il verdetto: alloro a chi passa,
+  // timbro e nuvola nera a chi va a casa
+  const RISE = 0.3;       // parte la prima colonna
+  const STEP = 0.2;       // una dopo l'altra
+  const FLOOR = 220;
+  const riseAt = (rank, count) => RISE + (count - 1 - rank) * STEP;
+  const verdictAt = (count) => RISE + count * STEP + 0.35;
+
+  // In alto la strada del torneo: un tondo per turno, l'ultimo è la finale
+  function path(K, tour, y) {
+    const { c, A } = K;
+    const n = tour.cuts.length;
+    const gap = 62;
+    const x = 240 - ((n - 1) * gap) / 2;
+    for (let i = 0; i < n; i++) {
+      const px = x + i * gap;
+      const done = i < tour.round;
+      const next = i === tour.round;
+      if (i < n - 1) {
+        c.fillStyle = INK;
+        c.fillRect(px + 8, y - 2.5, gap - 16, 5);
+        c.fillStyle = done ? "#ffd166" : "#6b5a66";
+        c.fillRect(px + 8, y - 1, gap - 16, 2);
+      }
+      const r = 9 + (next ? Math.sin(K.clock() * 5) * 1.2 : 0);
+      A.ellipse(c, px, y, r + 2, r + 2, INK);
+      A.ellipse(c, px, y, r, r, done ? "#ffd166" : next ? "#b3273f" : "#4a3a46");
+      if (done) {
+        c.strokeStyle = "#4a2a0a";
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.moveTo(px - 4, y);
+        c.lineTo(px - 1, y + 3.5);
+        c.lineTo(px + 4.5, y - 3.5);
+        c.stroke();
+      } else if (i === n - 1) crown(K, px, y + 5, 0.26, K.clock());
+      else A.text(c, `${i + 1}`, px, y + 4, 11, "#fdfcf8");
+    }
+  }
+
+  // Una colonna di marmo alta h, con il capitello e il numero del posto
+  function pillar(K, x, w, h, rank, mood) {
+    const { c, A } = K;
+    if (h < 3) return;
+    const top = FLOOR - h;
+    const tone = mood === "out" ? ["#7b5a66", "#8f6b77", "#5c3f4b"] : mood === "pass" && rank === 0 ? ["#f2c14e", "#ffe08a", "#b8861f"] : ["#d8cfbb", "#f7f1e2", "#a99e86"];
+    box(c, x - w / 2, top, w, h, tone[0]);
+    c.fillStyle = tone[1];
+    c.fillRect(x - w / 2 + 2, top, 4, h);
+    c.fillStyle = tone[2];
+    for (let px = x - w / 2 + 12; px < x + w / 2 - 6; px += 10) c.fillRect(px, top + 6, 2, h - 6);
+    c.fillRect(x + w / 2 - 6, top, 6, h);
+    box(c, x - w / 2 - 3, top - 2, w + 6, 6, tone[1]);
+    if (h > 19) {
+      const y = top + 15;
+      A.ellipse(c, x, y, 11, 9, INK);
+      A.ellipse(c, x, y, 9.5, 7.5, rank === 0 ? "#ffd166" : "#fdf3d3");
+      A.text(c, `${rank + 1}°`, x, y + 4, 10.5, "#4a2a0a");
+    }
+  }
+
+  function stormCloud(K, x, y, clock) {
+    const { c, A } = K;
+    // la pioggia cade dalla nuvola fin sulla testa
+    c.fillStyle = "#8fd3ff";
+    for (let i = 0; i < 7; i++) {
+      const k = (clock * 1.6 + hash(i + x)) % 1;
+      c.fillRect(x - 13 + i * 4.4, y + 5 + k * 26, 1.5, 5);
+    }
+    [[-11, 2, 8], [0, -3, 11], [12, 1, 9], [2, 3, 12]].forEach(([dx, dy, r]) => A.ellipse(c, x + dx, y + dy, r + 1.5, r * 0.75 + 1.5, INK));
+    [[-11, 2, 8], [0, -3, 11], [12, 1, 9], [2, 3, 12]].forEach(([dx, dy, r]) => A.ellipse(c, x + dx, y + dy, r, r * 0.75, "#6d6a80"));
+    A.ellipse(c, x - 2, y - 6, 6, 3, "#8b889e");
+    if ((clock * 1.3 + x) % 1 < 0.12) shape(c, [[x + 2, y + 6], [x - 4, y + 17], [x, y + 16], [x - 3, y + 26], [x + 7, y + 13], [x + 2, y + 14], [x + 7, y + 6]], "#ffe066", INK, 1);
+  }
+
+  // Il timbro "FUORI" che si schianta storto
+  function stamp(K, x, y, k, size) {
+    const { c, A } = K;
+    c.save();
+    c.translate(x, y);
+    c.rotate(-0.16);
+    c.scale(k, k);
+    const w = size * 4.4;
+    c.fillStyle = INK;
+    A.roundRect(c, -w / 2 - 2, -size * 0.95 - 2, w + 4, size * 1.45 + 4, 5);
+    c.fill();
+    c.fillStyle = "#d92b45";
+    A.roundRect(c, -w / 2, -size * 0.95, w, size * 1.45, 4);
+    c.fill();
+    c.strokeStyle = "#ffd7dc";
+    c.lineWidth = 1;
+    A.roundRect(c, -w / 2 + 2.5, -size * 0.95 + 2.5, w - 5, size * 1.45 - 5, 3);
+    c.stroke();
+    A.text(c, "FUORI", 0, size * 0.2, size, "#ffffff");
+    c.restore();
+  }
+
+  function drawBoard(K, tour, t) {
+    const { c, A, W } = K;
+    const b = tour.board;
+    const n = b.rows.length;
+    const clock = K.clock();
+    const verdict = verdictAt(n);
+    const after = t - verdict;
+    const said = after >= 0;
+    const slot = Math.min(84, 462 / n);
+    const wide = Math.min(48, slot - 14);
+    const left = W / 2 - ((n - 1) * slot) / 2;
+
+    // il colpo del timbro fa tremare un attimo la scena
+    const jolt = said && after < 0.25 ? Math.sin(after * 110) * 2.5 * (1 - after / 0.25) : 0;
+    c.save();
+    c.translate(0, jolt);
+    A.drawArena(c, "tramonto", clock, said && b.mine ? 1 : 0.3);
+    K.dim(0.46);
+    if (said) A.drawRays(c, left, 150, 130, clock, 0.4 * part(after, 0, 0.5));
+
+    // il pavimento di marmo
+    box(c, -4, FLOOR, W + 8, 7, "#d8cfbb");
+    c.fillStyle = "#f7f1e2";
+    c.fillRect(0, FLOOR, W, 2);
+    box(c, -4, FLOOR + 8, W + 8, 64, "rgba(26, 11, 16, 0.72)", null);
+
+    // la linea del taglio, tra l'ultimo che passa e il primo che esce
+    const keep = b.rows.filter((r) => r.pass).length;
+    if (said && keep < n) {
+      const x = left + (keep - 0.5) * slot;
+      const down = soft(part(after, 0, 0.3));
+      for (let y = 74; y < 74 + (FLOOR - 74) * down; y += 11) box(c, x - 1.5, y, 3, 6, "#ff4d5e");
+    }
+
+    b.rows.forEach((r, i) => {
+      const x = left + i * slot;
+      const k = soft(part(t, riseAt(i, n), riseAt(i, n) + 0.35));
+      if (!k) return;
+      const mine = r.id === tour.me;
+      const out = said && !r.pass;
+      const full = n > 1 ? 74 - i * (50 / (n - 1)) : 60;
+      // chi esce sprofonda un po' con la sua colonna
+      const h = full * k - (out ? Math.min(8, full - 16) * soft(part(after, 0.1, 0.4)) : 0);
+      if (mine) {
+        const glow = c.createRadialGradient(x, FLOOR - h, 4, x, FLOOR - h, 56);
+        glow.addColorStop(0, "rgba(6, 214, 160, 0.55)");
+        glow.addColorStop(1, "rgba(6, 214, 160, 0)");
+        c.fillStyle = glow;
+        c.fillRect(x - 56, FLOOR - h - 56, 112, 112);
+      }
+      pillar(K, x, wide, h, i, out ? "out" : said ? "pass" : "");
+
+      // il personaggio: saltella se passa, si affloscia se esce
+      const size = n > 5 ? 1.7 : 1.9;
+      const hop = said && r.pass ? Math.abs(Math.sin(clock * 6 + i * 1.3)) * 7 : 0;
+      const feet = FLOOR - h - 2 - hop;
+      A.shadow(c, x, FLOOR - h - 1, 13);
+      const squash = out ? 0.16 * soft(part(after, 0.1, 0.35)) : 0;
+      A.drawHero(c, r.id, x, feet, size, out ? { dir: "down", squash } : said ? { dir: "down", ...A.stride(clock + i * 0.2, 5) } : { dir: "down" });
+      const headY = feet - 27 * size;
+
+      if (said && r.pass) {
+        // l'alloro scende sulla testa
+        const fall = soft(part(after, 0.05 + i * 0.07, 0.45 + i * 0.07));
+        if (fall) A.drawLaurel(c, x, headY + 4 - (1 - fall) * 70, size * 0.5, 0.65);
+      }
+      if (out) stormCloud(K, x, headY - 16 + (1 - soft(part(after, 0.15, 0.5))) * -50, clock);
+
+      // nome e tempo sotto il pavimento
+      A.text(c, K.nameOf(r.id).toUpperCase(), x, 238, n > 5 ? 10 : 11.5, mine ? "#06d6a0" : "#fdfcf8", "center", slot - 6);
+      const how = r.time !== null && r.time !== undefined ? K.clockText(r.time) : `al ${Math.max(0, Math.min(99, Math.round((r.prog / K.total()) * 100)))}%`;
+      A.text(c, how, x, 249, 8.5, "#b9a9b4", "center", slot - 6);
+
+      // il cartellino TU, sempre sopra a tutto
+      if (mine) {
+        const y = headY - (out ? 38 : said ? 16 : 10) + Math.sin(clock * 6) * 2;
+        box(c, x - 11, y - 10, 22, 13, "#06d6a0");
+        shape(c, [[x - 4, y + 4], [x + 4, y + 4], [x, y + 9]], "#06d6a0", INK, 1);
+        A.text(c, "TU", x, y, 9.5, "#06251c");
+      }
+    });
+
+    // i timbri per ultimi, così stanno sopra alle colonne vicine
+    b.rows.forEach((r, i) => {
+      if (r.pass) return;
+      const k = part(after, 0.18 + (i - keep) * 0.14, 0.34 + (i - keep) * 0.14);
+      if (k) stamp(K, left + i * slot, FLOOR - 7, 3 - 2 * soft(k), n > 5 ? 10.5 : 12);
+    });
+
+    // il titolo: prima si aspetta, poi il verdetto
+    if (!said) A.title(c, "CLASSIFICA", W / 2, 34, 26, "#ffd166");
+    else {
+      const k = soft(part(after, 0, 0.25));
+      c.save();
+      c.translate(W / 2, 34);
+      c.scale(2 - k, 2 - k);
+      A.title(c, b.mine ? "PASSI IL TURNO!" : "SEI ELIMINATO", 0, 0, 26, b.mine ? "#06d6a0" : "#ef476f", 440);
+      c.restore();
+    }
+    path(K, tour, 53);
+
+    // coriandoli se passo
+    if (said && b.mine) {
+      for (let i = 0; i < 46; i++) {
+        const fall = after * (50 + hash(i) * 60) - hash(i + 3) * 90;
+        if (fall < 0 || fall > 290) continue;
+        const x = (hash(i + 9) * 480 + Math.sin(clock * 2 + i) * 12 + 480) % 480;
+        c.fillStyle = CONFETTI[i % CONFETTI.length];
+        c.fillRect(x, fall - 8, 4, 1 + Math.abs(Math.sin(clock * 7 + i)) * 5);
+      }
+    }
+    c.restore();
+  }
+
+  const api = { SPIN, spinTime, HOLD, LAND, rounds, cuts, create, need, isFinal, spin, angle, under, close, decide, title, goal, drawWheel, drawBoard, drawCrown, riseAt, verdictAt };
   root.CORSA_TORNEO = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);
