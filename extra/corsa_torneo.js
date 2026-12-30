@@ -531,8 +531,8 @@
   }
 
   // ---- Tra un turno e l'altro: la classifica sulle colonne ----
-  // Le colonne salgono dall'ultimo al primo, poi arriva il verdetto: alloro a chi passa,
-  // timbro e nuvola nera a chi va a casa
+  // Le colonne salgono dall'ultimo al primo, poi arriva il verdetto: timbro verde a chi passa,
+  // timbro rosso e nuvola nera a chi va a casa
   const RISE = 0.3;       // parte la prima colonna
   const STEP = 0.2;       // una dopo l'altra
   const FLOOR = 220;
@@ -606,25 +606,25 @@
     if ((clock * 1.3 + x) % 1 < 0.12) shape(c, [[x + 2, y + 6], [x - 4, y + 17], [x, y + 16], [x - 3, y + 26], [x + 7, y + 13], [x + 2, y + 14], [x + 7, y + 6]], "#ffe066", INK, 1);
   }
 
-  // Il timbro "FUORI" che si schianta storto
-  function stamp(K, x, y, k, size) {
+  // Il timbro che si schianta storto: verde "PASSA" o rosso "FUORI"
+  function stamp(K, x, y, k, size, pass) {
     const { c, A } = K;
     c.save();
     c.translate(x, y);
-    c.rotate(-0.16);
+    c.rotate(pass ? 0.12 : -0.16);
     c.scale(k, k);
     const w = size * 4.4;
     c.fillStyle = INK;
     A.roundRect(c, -w / 2 - 2, -size * 0.95 - 2, w + 4, size * 1.45 + 4, 5);
     c.fill();
-    c.fillStyle = "#d92b45";
+    c.fillStyle = pass ? "#0a9d74" : "#d92b45";
     A.roundRect(c, -w / 2, -size * 0.95, w, size * 1.45, 4);
     c.fill();
-    c.strokeStyle = "#ffd7dc";
+    c.strokeStyle = pass ? "#c9ffe9" : "#ffd7dc";
     c.lineWidth = 1;
     A.roundRect(c, -w / 2 + 2.5, -size * 0.95 + 2.5, w - 5, size * 1.45 - 5, 3);
     c.stroke();
-    A.text(c, "FUORI", 0, size * 0.2, size, "#ffffff");
+    A.text(c, pass ? "PASSA" : "FUORI", 0, size * 0.2, size, "#ffffff");
     c.restore();
   }
 
@@ -689,11 +689,6 @@
       A.drawHero(c, r.id, x, feet, size, out ? { dir: "down", squash } : said ? { dir: "down", ...A.stride(clock + i * 0.2, 5) } : { dir: "down" });
       const headY = feet - 27 * size;
 
-      if (said && r.pass) {
-        // l'alloro scende sulla testa
-        const fall = soft(part(after, 0.05 + i * 0.07, 0.45 + i * 0.07));
-        if (fall) A.drawLaurel(c, x, headY + 4 - (1 - fall) * 70, size * 0.5, 0.65);
-      }
       if (out) stormCloud(K, x, headY - 16 + (1 - soft(part(after, 0.15, 0.5))) * -50, clock);
 
       // nome e tempo sotto il pavimento
@@ -711,10 +706,11 @@
     });
 
     // i timbri per ultimi, così stanno sopra alle colonne vicine
+    // prima i verdi, uno dopo l'altro, poi i rossi
     b.rows.forEach((r, i) => {
-      if (r.pass) return;
-      const k = part(after, 0.18 + (i - keep) * 0.14, 0.34 + (i - keep) * 0.14);
-      if (k) stamp(K, left + i * slot, FLOOR - 7, 3 - 2 * soft(k), n > 5 ? 10.5 : 12);
+      const from = r.pass ? 0.05 + i * 0.07 : 0.18 + keep * 0.07 + (i - keep) * 0.14;
+      const k = part(after, from, from + 0.16);
+      if (k) stamp(K, left + i * slot, FLOOR - (r.pass ? 6 : 7), 3 - 2 * soft(k), r.pass ? (n > 5 ? 9.5 : 11) : (n > 5 ? 10.5 : 12), r.pass);
     });
 
     // il titolo: prima si aspetta, poi il verdetto
