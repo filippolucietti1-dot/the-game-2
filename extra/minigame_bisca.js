@@ -32,8 +32,8 @@
 
   const canvas = document.createElement("canvas");
   canvas.id = "biscaCanvas";
-  canvas.width = W * ART.SCALE;
-  canvas.height = H * ART.SCALE;
+  canvas.width = W * CARDS.SCALE;
+  canvas.height = H * CARDS.SCALE;
   Object.assign(canvas.style, {
     position: "absolute",
     inset: "0",
@@ -1388,8 +1388,8 @@
   function drawLobby() {
     drawPanel(16, 34, W - 32, 184, "");
     if (net) ART.pill(c, `STANZA ${net.code}`, 60, 17, 11, GOLD, "rgba(17, 13, 16, 0.9)", "#c9962f");
-    ART.text(c, "LA BISCA", W / 2, 60, 20, GOLD);
-    [[0, 136], [1, 160], [2, 320], [3, 344]].forEach(([s, x]) => CARDS.drawSuit(c, s, x, 54, 17));
+    ART.text(c, "BISCA", W / 2, 60, 22, GOLD);
+    [[0, 148], [1, 178], [2, 302], [3, 332]].forEach(([s, x]) => CARDS.drawSuit(c, s, x, 53, s === 0 ? 22 : 25));
     // Chi apre il tavolo ha i cinque pulsanti, gli altri leggono cosa ha scelto
     if (host) ART.text(c, "VITE", 112, 87, 12, "#cfd3e6");
     else {
@@ -1503,8 +1503,8 @@
     });
     const pop = s < 1 ? Math.max(0, s - 0.75) / 0.25 : 1 + Math.max(0, 1.15 - s) * 0.8;
     if (pop > 0.05) {
-      ART.text(c, "LA BISCA", 241.5, 187.5, 38 * pop, "#3a0a12");
-      ART.text(c, "LA BISCA", 240, 186, 38 * pop, GOLD);
+      ART.text(c, "BISCA", 241.5, 187.5, 40 * pop, "#3a0a12");
+      ART.text(c, "BISCA", 240, 186, 40 * pop, GOLD);
     }
     const { lives, players } = view.game;
     if (s > 1.1) ART.text(c, `${players.length} GIOCATORI • ${lives} ${lives === 1 ? "VITA" : "VITE"} A TESTA`, 240, 210, 13, "#fdf3d3");
@@ -1545,7 +1545,7 @@
   function loop(t) {
     if (!active) return;
     // Il browser a volte azzera il canvas: la scala si rimette a ogni fotogramma
-    c.setTransform(ART.SCALE, 0, 0, ART.SCALE, 0, 0);
+    c.setTransform(CARDS.SCALE, 0, 0, CARDS.SCALE, 0, 0);
     updateBits(Math.min(0.05, (t - fx.lastT) / 1000 || 0));
     fx.lastT = t;
     CARDS.drawRoom(c, t / 1000);

@@ -946,43 +946,60 @@
     paintSprite(c, LION, LION_COLORS, cx - 10, base - 22);
   }
 
-  // Dietro il cancello della bisca: il sole di denari su una carta trevigiana e un'ombra di vino
-  const SUN_CARD = [
-    ".kkkkkkkkkk.",
-    "kwwwwwwwwwwk",
-    "kwwwwrrwwwwk",
-    "kwwrwyywrwwk",
-    "kwwwyyyywwwk",
-    "kwwyyrryywwk",
-    "kwryrwwryrwk",
-    "kwryrwwryrwk",
-    "kwwyyrryywwk",
-    "kwwwyyyywwwk",
-    "kwwrwyywrwwk",
-    "kwwwwrrwwwwk",
-    "kwwwwwwwwwwk",
-    "kwbbbbbbbbwk",
-    "kwwbbbbbbwwk",
-    "kwwwwwwwwwwk",
-    ".kkkkkkkkkk."
+  // Dietro il cancello della bisca: il denaro delle carte trevigiane, con spada e bastone incrociati
+  const COIN_COLORS = { k: "#1c1720", g: "#efb52f", l: "#ffe08a", d: "#b87a14", r: "#c3272b", m: "#861820", b: "#2f6cc4", w: "#fffaf0" };
+  const COIN = [
+    "......kkkkkkk......",
+    "....kklllggggkk....",
+    "...kllgrrrrrggdk...",
+    "..klgrrrgggrrrgdk..",
+    ".klgrwrrgdgrrwrgdk.",
+    ".klrwrrrgdgrrrwrdk.",
+    "klgrrggrgdgrggrrgdk",
+    "klrrrgdggdggdgrrrdk",
+    "klrggggdkkkdggggrdk",
+    "kgrgdddkbbbkdddgrdk",
+    "kgrggggdkbkdggggrdk",
+    "kgrrrgdggdggdgrrrdk",
+    "kggrrggrgdgrggrrddk",
+    ".kgrwrrrgdgrrrwrdk.",
+    ".kggrwrrgdgrrwrddk.",
+    "..kggrrrgggrrrddk..",
+    "...kggdrrrrrdddk...",
+    "....kkdddddddkk....",
+    "......kkkkkkk......"
   ];
-  const WINE_GLASS = ["kkkkkkkk", "kccccwck", "kcccccck", "kvvvvwvk", "kvvvvvvk", "kvvvvvvk", "kuuuuuuk", ".kkkkkk."];
-  const TAVERN_COLORS = {
-    k: "#1d1a26", w: "#fffaf0", y: "#f0b429", r: "#c8322b", b: "#d8a13a", c: "#cfe3ee", v: "#a3263f", u: "#701528"
-  };
   function paintTavern(c, cx, base) {
-    c.fillStyle = "#5a331c";
-    c.fillRect(cx - 11, base - 24, 22, 24);
-    c.fillStyle = "#e8a24a";
-    c.fillRect(cx - 7, base - 32, 14, 8);
-    c.fillStyle = "#7a4828";
-    c.fillRect(cx - 11, base - 24, 22, 16);
-    c.fillStyle = "#a2673a";
-    c.fillRect(cx - 11, base - 6, 22, 6);
-    c.fillStyle = "#c98a50";
-    c.fillRect(cx - 11, base - 6, 22, 1);
-    paintSprite(c, SUN_CARD, TAVERN_COLORS, cx - 10, base - 20);
-    paintSprite(c, WINE_GLASS, TAVERN_COLORS, cx + 3, base - 10);
+    c.save();
+    c.beginPath();
+    c.arc(cx, base - 23, 11, Math.PI, 0);
+    c.lineTo(cx + 11, base);
+    c.lineTo(cx - 11, base);
+    c.clip();
+    // Fondo caldo da osteria, con la luce della lampada
+    c.fillStyle = "#3b1518";
+    c.fillRect(cx - 11, base - 34, 22, 34);
+    c.fillStyle = "#5c2220";
+    c.fillRect(cx - 8, base - 31, 16, 26);
+    c.fillStyle = "#7d3427";
+    c.fillRect(cx - 5, base - 29, 10, 20);
+    // Aste in diagonale dietro il denaro: a sinistra la spada, a destra il bastone
+    const bar = (side, colors) => {
+      for (let i = 0; i < 23; i++) {
+        const x = cx - 1 + side * (10 - Math.round(i * 0.9));
+        const y = base - 25 + i;
+        c.fillStyle = INK;
+        c.fillRect(x - 1, y, 5, 1);
+        c.fillStyle = colors(i)[0];
+        c.fillRect(x, y, 2, 1);
+        c.fillStyle = colors(i)[1];
+        c.fillRect(x + 2, y, 1, 1);
+      }
+    };
+    bar(1, (i) => (i < 3 || i > 19 ? ["#efb52f", "#b87a14"] : ["#3d9a5b", "#1f6338"]));
+    bar(-1, (i) => (i > 18 ? ["#c3272b", "#861820"] : ["#dcebf7", "#7fa3c7"]));
+    paintSprite(c, COIN, COIN_COLORS, cx - 9, base - 22);
+    c.restore();
   }
 
   const GATE_ART = { I: paintLionDen, II: paintPokerRoom, III: paintTavern };
