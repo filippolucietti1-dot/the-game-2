@@ -270,6 +270,63 @@
       c.restore();
     }
 
+    // La colonna è tonda: da qualunque lato la si guardi resta dritta, e il leone ci sta sopra in piano
+    const COLUMN_TOP = -2.3;
+    function lionColumn(mid, light, t, i) {
+      const [x, y] = onWall(mid, 0, 2);
+      if (y < near() + 1) return;
+      const foot = P(x, y, K.map().pit);
+      const top = P(x, y, COLUMN_TOP);
+      const s = top[2];
+      const px = top[0];
+      // quanto è schiacciato un cerchio visto da quassù, a quella quota
+      const flat = (z) => Math.max(0.12, Math.abs(P(x, y - 0.5, z)[1] - P(x, y + 0.5, z)[1]) / s);
+      // un disco spesso: fianco e faccia di sopra
+      const disc = (z, r, high, side, face) => {
+        const cy = P(x, y, z)[1];
+        const ry = r * s * flat(z);
+        const h = high * s;
+        c.beginPath();
+        c.ellipse(px, cy + h, r * s, ry, 0, 0, Math.PI);
+        c.lineTo(px - r * s, cy);
+        c.ellipse(px, cy, r * s, ry, 0, Math.PI, TAU);
+        c.lineTo(px + r * s, cy + h);
+        c.closePath();
+        c.fillStyle = side;
+        c.fill();
+        c.strokeStyle = INK;
+        c.lineWidth = 1;
+        c.stroke();
+        c.beginPath();
+        c.ellipse(px, cy, r * s, ry, 0, 0, TAU);
+        c.fillStyle = face;
+        c.fill();
+        c.stroke();
+      };
+      const R = 1.15;
+      A.ellipse(c, px, foot[1], 2.3 * s, 2.3 * s * flat(K.map().pit), "rgba(40, 14, 10, 0.35)");
+      disc(K.map().pit + 0.7, 1.6, 0.7, shade("#a8946f", light), shade("#d9c9a4", light));
+      // il fusto con le scanalature: chiaro a sinistra, in ombra a destra
+      const y0 = top[1];
+      const h = P(x, y, K.map().pit + 0.7)[1] - y0;
+      c.fillStyle = INK;
+      c.fillRect(px - R * s - 1, y0, 2 * R * s + 2, h);
+      ["#cdbd98", "#efe4c8", "#e4d6b4", "#d3c39d", "#b9a780", "#978562"].forEach((color, n) => {
+        c.fillStyle = shade(color, light);
+        c.fillRect(px - R * s + (n * R * s) / 3, y0, (R * s) / 3 + 0.5, h);
+        if (!n) return;
+        c.fillStyle = "rgba(70, 45, 25, 0.35)";
+        c.fillRect(px - R * s + (n * R * s) / 3 - 0.06 * s, y0, 0.12 * s, h);
+      });
+      // l'ombra del capitello sul fusto, poi il capitello
+      c.fillStyle = "rgba(50, 25, 15, 0.35)";
+      c.fillRect(px - R * s, y0, 2 * R * s, 1.3 * s);
+      disc(COLUMN_TOP - 0.55, 1.4, 0.25, shade("#c4953a", light), shade("#e8bd58", light));
+      disc(COLUMN_TOP, 1.85, 0.45, shade("#bca981", light), shade("#efe4c8", light));
+      A.ellipse(c, px, top[1], 1.35 * s, 1.35 * s * flat(COLUMN_TOP), "rgba(50, 25, 15, 0.35)");
+      A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", px, top[1] + 0.15 * s, (3.6 * s) / 30, { frame: 0, flip: mid > 0 });
+    }
+
     // Cielo, spalti con il pubblico, muro tondo della fossa con celle, torce e stendardi
     function backdrop() {
       const hor = K.hor();
@@ -361,20 +418,8 @@
         const [mx, my] = ring(mid);
         if (my < near() + 1) return;
         if (i % 4 === 2) {
-          // un leone seduto su una mensola di pietra: sempre in piano, anche dove il muro gira
-          const p = onScreen(mid, -2.4, 0.7);
-          const sz = p[2];
-          const x = Math.round(p[0]);
-          const y = Math.round(p[1]);
-          const half = 1.4 * sz;
-          [-1, 1].forEach((side) => shape([[x + side * half * 0.85, y + 0.45 * sz], [x + side * half * 0.4, y + 0.45 * sz], [x + side * half * 0.55, y + 1.1 * sz]], shade("#8d7254", light), INK));
-          c.fillStyle = INK;
-          c.fillRect(x - half - 1, y - 1, half * 2 + 2, 0.5 * sz + 2);
-          c.fillStyle = shade("#e9dcbc", light);
-          c.fillRect(x - half, y, half * 2, 0.22 * sz);
-          c.fillStyle = shade("#b7a37e", light);
-          c.fillRect(x - half, y + 0.22 * sz, half * 2, 0.28 * sz);
-          A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", x, y, (3.4 * sz) / 30, { frame: Math.floor(t * 2 + i), flip: mid > 0 });
+          // un leone in piedi su una colonna che sale dal fondo, un passo davanti al muro
+          lionColumn(mid, light, t, i);
         } else if (i % 4 === 1) {
           // una cella con le sbarre: dentro si vedono gli occhi
           shape(arch(mid, 1.85, pit, 4.05), shade("#e9dcbc", light), INK);
@@ -392,8 +437,8 @@
             line(onScreen(a, pit, 0.15), onScreen(a, pit + 2.2 + 1.5 * Math.sqrt(1 - f * f), 0.15), "#6d7686", Math.max(1, 0.14 * sz));
           }
         } else if (i % 4 === 3) {
-          // torcia
-          const p = onScreen(mid, -2.2, 0.1);
+          // torcia, un po' più in là per non finire dietro alla testa del leone
+          const p = onScreen(mid + step * 0.4, -2.2, 0.1);
           const sz = p[2];
           glow(p[0], p[1] - sz, 10 * sz, 0.5 + Math.sin(t * 9 + i) * 0.07);
           line(p, [p[0], p[1] + 1.1 * sz], "#3b2414", Math.max(1, 0.25 * sz));
