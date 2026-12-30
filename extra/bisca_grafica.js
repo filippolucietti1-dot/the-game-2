@@ -55,7 +55,7 @@
   // ----------------------------------------
   const cache = new Map();
 
-  function buildCard(card, w, h) {
+  function buildCard(card, w, h, face) {
     const { buf, c } = makeBuffer(w, h);
     const r = Math.max(1.6, w * 0.08);
     roundRect(c, 0, 0, w, h, r);
@@ -65,17 +65,20 @@
     c.clip();
     c.scale(w / CARTE.CW, h / CARTE.CH);
     if (card < 0) CARTE.paintBack(c);
+    else if (face) face.paint(c);
     else if (w < 36) CARTE.paintSmall(c, card);
     else CARTE.paintCard(c, card);
     return buf;
   }
 
   // card = -1 dorso. flip: 0 = coperta, 1 = scoperta (si gira su se stessa)
+  // opts.face = { key, paint } al posto di una delle 40 carte
   function drawCard(c, card, x, y, w, h, opts = {}) {
     const flip = opts.flip === undefined ? 1 : opts.flip;
     const front = flip >= 0.5 ? card : -1;
-    const key = `${front}|${w}|${h}`;
-    if (!cache.has(key)) cache.set(key, TIENI(buildCard(front, w, h)));
+    const face = front >= 0 && opts.face;
+    const key = `${face ? face.key : front}|${w}|${h}`;
+    if (!cache.has(key)) cache.set(key, TIENI(buildCard(front, w, h, face)));
     c.save();
     c.translate(x + w / 2, y + h / 2);
     if (opts.angle) c.rotate(opts.angle);
@@ -103,6 +106,38 @@
       c.stroke();
     }
     c.restore();
+  }
+
+  // La carta di un amico nel finale: vincitore vestito da re di denari, gli altri con il posto
+  function friendFace(id, suit, label, name) {
+    const img = POKER_ART.getPortrait(id);
+    const ready = img.complete && img.naturalWidth > 0;
+    return {
+      key: `${id}|${suit}|${label}|${name}|${ready}`,
+      paint: (c) => CARTE.paintFriend(c, suit, label, name, (x, y, r) => POKER_ART.drawPortrait(c, id, x, y, r, { ring: INK }))
+    };
+  }
+
+  // Moneta che gira su se stessa: turn = angolo
+  let coin = null;
+  function drawCoin(c, x, y, size, turn) {
+    if (!coin) {
+      const made = makeBuffer(16, 16);
+      CARTE.drawSuit(made.c, 0, 8, 8, 15);
+      coin = TIENI(made.buf);
+    }
+    const w = size * Math.max(0.14, Math.abs(Math.cos(turn)));
+    c.drawImage(coin, x - w / 2, y - size / 2, w, size);
+  }
+
+  // Osteria in penombra, con la lampada accesa solo sul centro. k = quanto è buio
+  function drawSpotlight(c, k) {
+    const g = c.createRadialGradient(240, 92, 50, 240, 104, 270);
+    g.addColorStop(0, "rgba(14, 7, 8, 0)");
+    g.addColorStop(0.45, `rgba(14, 7, 8, ${0.5 * k})`);
+    g.addColorStop(1, `rgba(14, 7, 8, ${0.9 * k})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, W, H);
   }
 
   // ----------------------------------------
@@ -285,5 +320,8 @@
     for (let i = 0; i < max; i++) drawHeart(c, x + (i - (max - 1) / 2) * (s + 2), y, s, i < lives);
   }
 
-  window.BISCA_ART = { SCALE, drawCard, drawSuit: CARTE.drawSuit, drawRoom, drawHeart, drawLives, text };
+  window.BISCA_ART = {
+    SCALE, drawCard, friendFace, drawCoin, drawSpotlight, drawSuit: CARTE.drawSuit, drawCrown: CARTE.drawCrown, drawScroll: CARTE.drawScroll, drawRoom,
+    drawHeart, drawLives, text
+  };
 })();

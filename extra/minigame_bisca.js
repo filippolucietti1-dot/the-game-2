@@ -68,7 +68,7 @@
   function newFx() {
     return {
       dealAt: -9999, said: {}, laid: [], sweep: null, trickAt: 0, resultAt: 0, handX: {}, motto: "", mottoAt: -9999,
-      banner: "", bannerAt: -9999, tickAt: 0, introAt: -9999, endAt: 0, bits: [], lastT: 0
+      banner: "", bannerAt: -9999, tickAt: 0, introAt: -9999, endAt: 0, bits: [], cues: {}, lastT: 0
     };
   }
 
@@ -754,10 +754,6 @@
       if (g1.result && !g0.result) showResult(g1);
     }
     if (next.f === "end" && !fx.endAt) fx.endAt = now();
-    if (next.f === "end" && prev && prev.f !== "end") {
-      const first = g1.players.find((p) => p.place === 1).id === me;
-      tune(first ? [523, 659, 784, 1046, 784, 1046] : [440, 392, 330], 120);
-    }
     if (next.turnId !== turnSeen.id) {
       // Prima si guardano le carte che arrivano, poi si sceglie
       const dealt = g1.phase === "bid" ? fx.dealAt + g1.cards * 130 + 350 : 0;
@@ -799,15 +795,6 @@
       fx.bits.push({
         x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - power * 0.35, g: 130, star: i % 3 === 0,
         size: 1.6 + Math.random() * 1.6, spin: Math.random() * 6, color: i % 2 ? GOLD : BIT_COLORS[i % 6], life: 0.7 + Math.random() * 0.6
-      });
-    }
-  }
-
-  function confetti(count) {
-    for (let i = 0; i < count; i++) {
-      fx.bits.push({
-        x: Math.random() * W, y: -6 - Math.random() * 30, vx: (Math.random() - 0.5) * 30, vy: 45 + Math.random() * 45, g: 6,
-        star: false, size: 2.4 + Math.random() * 2, spin: Math.random() * 6, color: BIT_COLORS[i % 6], life: 6
       });
     }
   }
@@ -885,6 +872,7 @@
     list.push(btn("exit", "ESCI", 420, 4, 54, 22, "red", askQuit));
     if (view.f === "lobby") return [...lobbyButtons(), ...list];
     if (view.f === "end") {
+      if (!endReady()) return [];
       const again = host
         ? btn("again", "ALTRA PARTITA", 96, 238, 164, 38, "green", backToLobby)
         : btn("again", `ASPETTA ${nameOf(view.host).toUpperCase()}`, 96, 238, 164, 38, "green", null);
@@ -1426,53 +1414,125 @@
     ART.text(c, hint, W / 2, 205, 10.5, "#fdfcf8");
   }
 
+  // Finale: gli sconfitti vengono buttati sul tavolo uno alla volta, poi cala la carta grande e
+  // si gira: chi ha vinto è il re di denari. L'ultimo paga da bere.
+  const KING = { x: 240, y: 87, w: 88, h: 163 };
+  const FALLEN = { w: 48, h: 89, y: 112 };
+
+  // Quando succede ogni cosa, in secondi dall'inizio del finale
+  function endTimes(count) {
+    const drop = 0.6 + (count - 1) * 0.24 + 0.45;
+    return { drop, flip: drop + 0.85, crown: drop + 1.45, title: drop + 1.75, stamp: drop + 2.3, ready: drop + 2.6 };
+  }
+
+  const endReady = () => now() - fx.endAt > endTimes(view.game.players.length).ready * 1000;
+
   function drawEnd(t) {
     const s = Math.max(0, (t - fx.endAt) / 1000);
-    drawPanel(56, 30, W - 112, 196, "");
     const order = view.game.players.slice().sort((a, b) => a.place - b.place);
     const first = order[0];
-    c.save();
-    ART.roundRect(c, 57, 31, W - 114, 194, 8);
-    c.clip();
-    ART.drawRays(c, 240, 74, 130, s, Math.min(1, s * 2));
-    c.restore();
-    CARDS.drawCard(c, 0, 128, 44, 42, 78, { angle: -0.16, flip: clamp((s - 0.3) / 0.3) });
-    CARDS.drawCard(c, 9, 310, 44, 42, 78, { angle: 0.16, flip: clamp((s - 0.45) / 0.3) });
-    const grow = Math.min(1, s / 0.35);
-    ART.drawPortrait(c, first.id, 240, 78, 24 * (0.4 + 0.6 * grow) + Math.sin(Math.min(1, s / 0.7) * Math.PI) * 4, { ring: GOLD });
-    // La corona cade dall'alto e rimbalza sulla testa
-    const fall = clamp((s - 0.5) / 0.35);
-    const settle = Math.max(0, s - 0.85);
-    const bounce = settle > 0 && settle < 0.5 ? Math.abs(Math.sin(settle * Math.PI * 4)) * 7 * (1 - settle * 2) : 0;
-    if (s > 0.5) ART.drawCrown(c, 240, -20 + 69 * fall * fall - bounce, 30);
-    ART.text(c, first.id === me ? "HAI VINTO TU!" : `VINCE ${nameOf(first.id).toUpperCase()}!`, 240, 134, 17, GOLD);
-    order.slice(1).forEach((p, i) => {
-      // Gli altri entrano uno alla volta
-      const k = clamp((s - 1 - i * 0.14) / 0.3);
+    const mineWin = first.id === me;
+    const at = endTimes(order.length);
+    // Ogni suono e ogni pioggia di monete parte una volta sola
+    const cue = (name, when, action) => {
+      if (s < when || fx.cues[name]) return;
+      fx.cues[name] = true;
+      if (s < when + 0.5) action();
+    };
+    CARDS.drawSpotlight(c, clamp(s / 0.5));
+    if (s > at.crown) ART.drawRays(c, KING.x, KING.y, 165, s * 0.35, clamp((s - at.crown) / 0.6) * 0.75);
+
+    // Dall'ultimo al secondo: i migliori restano più vicini al re
+    order.slice(1).reverse().forEach((p, i) => {
+      const when = 0.6 + i * 0.24;
+      const k = clamp((s - when) / 0.32);
       if (k <= 0) return;
-      const x = (i < 3 ? 160 : 320) + (i < 3 ? -1 : 1) * (1 - k) * 60;
-      const y = 153 + (i % 3) * 25;
+      const n = p.place - 2;
+      const side = n % 2 ? 1 : -1;
+      const x = KING.x + side * (82 + Math.floor(n / 2) * 54);
+      const e = 1 - (1 - k) * (1 - k);
+      const tilt = side * (0.05 + Math.floor(n / 2) * 0.03);
+      const cy = FALLEN.y + Math.floor(n / 2) * 4;
+      CARDS.drawCard(c, 1, KING.x + (x - KING.x) * e - FALLEN.w / 2, -60 + (cy + 60) * e - FALLEN.h / 2, FALLEN.w, FALLEN.h, {
+        angle: tilt + (1 - e) * side * 2.4, scale: 1.35 - 0.35 * e, glow: p.id === me ? "#06d6a0" : "",
+        face: CARDS.friendFace(p.id, Math.min(3, p.place - 1), `${p.place}°`, nameOf(p.id))
+      });
+      cue(`fallen${p.id}`, when + 0.3, () => beep(150 - i * 6, 0.07, "triangle", 0.09));
+      if (i > 0 || s < at.stamp) return;
+      // Targhetta sopra la carta dell'ultimo arrivato
+      const hit = clamp((s - at.stamp) / 0.16);
       c.save();
-      c.globalAlpha = k;
-      ART.drawPortrait(c, p.id, x - 48, y, 10, {});
-      ART.text(c, `${p.place}° ${nameOf(p.id)}`, x - 32, y + 4, 12, p.id === me ? "#06d6a0" : "#fdfcf8", "left", 96);
+      c.translate(x, cy - FALLEN.h / 2 - 9);
+      c.rotate(tilt - 0.12);
+      c.scale(2 - hit, 2 - hit);
+      c.globalAlpha = hit;
+      c.fillStyle = "#b3273f";
+      ART.roundRect(c, -27, -12, 54, 24, 3);
+      c.fill();
+      c.strokeStyle = "#fdfcf8";
+      c.lineWidth = 1.2;
+      ART.roundRect(c, -25, -10, 50, 20, 2);
+      c.stroke();
+      ART.text(c, "PAGA", 0, -1.2, 9, "#fdfcf8");
+      ART.text(c, "DA BERE", 0, 7.4, 9, "#fdfcf8");
       c.restore();
+      cue("stamp", at.stamp + 0.1, () => beep(95, 0.12, "square", 0.06));
     });
-    // Coriandoli: tanti all'arrivo della corona, poi una pioggia leggera per qualche secondo
-    if (s > 0.8 && !fx.crowned) {
-      fx.crowned = true;
-      burst(240, 60, 60, 170);
-      confetti(first.id === me ? 90 : 45);
-      beep(1046, 0.16, "triangle", 0.07);
+
+    // La carta grande cala coperta, aspetta un attimo e si gira
+    if (s > at.drop) {
+      const k = clamp((s - at.drop) / 0.35);
+      const y = -190 + (KING.y - KING.h / 2 + 190) * k * k;
+      CARDS.drawCard(c, 1, KING.x - KING.w / 2, y, KING.w, KING.h, {
+        flip: ease(clamp((s - at.flip) / 0.45)), scale: 1 + Math.sin(clamp((s - at.flip) / 0.45) * Math.PI) * 0.06,
+        glow: s > at.flip + 0.3 ? GOLD : "", halo: s > at.crown ? 0.6 + Math.sin(t / 320) * 0.25 : 0,
+        face: CARDS.friendFace(first.id, 0, "R", "")
+      });
+      cue("drop", at.drop + 0.35, () => beep(80, 0.16, "triangle", 0.14));
+      cue("roll", at.drop + 0.45, () => tune([196, 196, 196, 220, 220], 75, "triangle"));
+      cue("flip", at.flip + 0.2, () => beep(660, 0.08, "triangle", 0.07));
     }
-    if (s > 0.8 && s < (first.id === me ? 9 : 5) && t - (fx.rainAt || 0) > 260) {
+    if (s > at.crown) {
+      // La corona cade sulla testa e rimbalza
+      const fall = clamp((s - at.crown) / 0.32);
+      const settle = s - at.crown - 0.32;
+      const bounce = settle > 0 && settle < 0.45 ? Math.abs(Math.sin((settle / 0.45) * Math.PI * 2)) * 8 * (1 - settle / 0.45) : 0;
+      CARDS.drawCrown(c, KING.x, -30 + 113 * fall * fall - bounce, 42);
+      cue("crown", at.crown + 0.32, () => {
+        tune(mineWin ? [523, 659, 784, 1046, 784, 1046] : [523, 659, 784], 110);
+        burst(KING.x, 70, 26, 150);
+        coins(mineWin ? 34 : 18);
+      });
+    }
+    if (s > at.title) {
+      const k = ease(clamp((s - at.title) / 0.3));
+      c.save();
+      c.translate(KING.x, 179);
+      c.scale(k, 1);
+      CARDS.drawScroll(c, 0, 0, 212, 27, mineWin ? "HAI VINTO TU!" : `VINCE ${nameOf(first.id).toUpperCase()}!`, 19);
+      c.restore();
+    }
+    // Poi qualche moneta ogni tanto, senza coprire la scena
+    if (s > at.title && s < at.title + (mineWin ? 9 : 4) && t - (fx.rainAt || 0) > 420) {
       fx.rainAt = t;
-      confetti(4);
+      const side = Math.random() * 130;
+      fx.bits.push(coinBit(Math.random() < 0.5 ? side : W - side, -8, 0, 40));
     }
+  }
+
+  const coinBit = (x, y, vx, vy) => ({ x, y, vx, vy, g: 190, coin: true, size: 8 + Math.random() * 5, spin: Math.random() * 6, life: 6 });
+
+  // Fontana di denari dalla testa del vincitore
+  function coins(count) {
+    for (let i = 0; i < count; i++) fx.bits.push(coinBit(KING.x, 62, (Math.random() - 0.5) * 330, -90 - Math.random() * 130));
   }
 
   function drawBits() {
     fx.bits.forEach((b) => {
+      if (b.coin) {
+        CARDS.drawCoin(c, b.x, b.y, b.size, b.spin);
+        return;
+      }
       c.save();
       c.globalAlpha = Math.min(1, b.life * 3);
       c.translate(b.x, b.y);

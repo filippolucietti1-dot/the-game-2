@@ -283,6 +283,7 @@
   // ----------------------------------------
   // 5. FIGURE (busto semplice su un foglio di 100x100: il seme sta sopra, grande)
   // ----------------------------------------
+  const CROWN = "M-16 -10 L-20 -30 L-9 -21 L0 -35 L9 -21 L20 -30 L16 -10 C7 -7 -7 -7 -16 -10Z";
   const FACE = "M-13 -11 C-14.5 2 -12 11 -7 16 C-3 19.4 3 19.4 7 16 C12 11 14.5 2 13 -11 C9 -19 -9 -19 -13 -11Z";
 
   // main = colore del seme, trim = rifiniture
@@ -300,17 +301,21 @@
     if (mouth) line(c, "M-4 9 C-2 11 2 11 4 9", INK, 1.7);
   }
 
-  function drawKing(c, k) {
+  function drawRobe(c, k) {
     const mantle = "M50 58 C30 60 12 70 9 104 L91 104 C88 70 70 60 50 58Z";
     ink(c, mantle, k.main, 2.2);
     ink(c, "M42 66 L58 66 L62 104 L38 104Z", k.trim, 2);
     // Collo di pelliccia
     ink(c, "M24 66 C30 56 42 58 50 66 C58 58 70 56 76 66 C78 76 66 80 50 74 C34 80 22 76 24 66Z", WHITE, 2);
+  }
+
+  function drawKing(c, k) {
+    drawRobe(c, k);
     at(c, 50, 42, 1.12, 0, () => {
       face(c, false);
       ink(c, "M-13.6 0 C-16 16 -10 29 0 31 C10 29 16 16 13.6 0 C10 6 6 7 0 7 C-6 7 -10 6 -13.6 0Z", k.king, 2);
       line(c, "M-4 14 C-2 15.6 2 15.6 4 14", INK, 1.7);
-      ink(c, "M-16 -10 L-20 -30 L-9 -21 L0 -35 L9 -21 L20 -30 L16 -10 C7 -7 -7 -7 -16 -10Z", GOLD, 2);
+      ink(c, CROWN, GOLD, 2);
     });
   }
 
@@ -414,6 +419,64 @@
     }
   }
 
+  // Un amico al posto della figura, per il finale. label = "R" o il posto in classifica,
+  // drawHead(x, y, r) mette la sua foto, name = nome in basso (il vincitore non ce l'ha)
+  function paintFriend(c, suit, label, name, drawHead) {
+    paper(c, CW, CH);
+    c.strokeStyle = "rgba(28, 23, 32, 0.6)";
+    c.lineWidth = 1;
+    c.strokeRect(5, 4, CW - 10, CH - 8);
+    c.save();
+    c.beginPath();
+    c.rect(5, 60, 90, 122);
+    c.clip();
+    c.translate(-3, name ? 68 : 78);
+    c.scale(1.06, 1.06);
+    drawRobe(c, LOOKS[suit]);
+    c.restore();
+    drawHead(50, name ? 100 : 114, name ? 31 : 30);
+    if (name) {
+      ink(c, "M5 152 L95 152 L95 182 L5 182Z", WHITE, 1.8);
+      c.fillStyle = INK;
+      c.font = "bold 23px Georgia, 'Times New Roman', serif";
+      c.textAlign = "center";
+      c.textBaseline = "alphabetic";
+      c.fillText(name, 50, 175, 84);
+    }
+    c.font = `bold ${name ? 44 : 50}px Georgia, 'Times New Roman', serif`;
+    c.textAlign = "center";
+    c.textBaseline = "alphabetic";
+    c.fillStyle = SUIT_COLORS[suit];
+    c.fillText(label, name ? 30 : 26, 50, 46);
+    drawSuit(c, suit, name ? 74 : 72, name ? 35 : 31, [42, 47, 52, 52][suit]);
+  }
+
+  // Corona dei re, appoggiata su (x, y) e larga w
+  function drawCrown(c, x, y, w) {
+    at(c, x, y, w / 40, 0, () => {
+      c.translate(0, 9);
+      ink(c, CROWN, GOLD, 2);
+      [[-20, -31], [0, -36], [20, -31]].forEach(([px, py]) => dot(c, px, py, 3, RED, 1.6));
+    });
+  }
+
+  // Cartiglio con una scritta, centrato in (x, y)
+  function drawScroll(c, x, y, w, h, str, size) {
+    const l = -w / 2;
+    const r = w / 2;
+    const b = h / 2;
+    c.save();
+    c.translate(x, y);
+    [[l, -1], [r, 1]].forEach(([e, s]) => ink(c, `M${e - s * 8} ${-b + 6} L${e + s * 13} ${-b + 6} L${e + s * 6} 6 L${e + s * 13} ${b + 6} L${e - s * 8} ${b + 6}Z`, "#d9a441", 1.2));
+    ink(c, `M${l} ${-b} C${l / 2} ${-b + 3} ${r / 2} ${-b - 3} ${r} ${-b} L${r} ${b} C${r / 2} ${b - 3} ${l / 2} ${b + 3} ${l} ${b}Z`, WHITE, 1.3);
+    c.fillStyle = INK;
+    c.font = `bold ${size}px Georgia, 'Times New Roman', serif`;
+    c.textAlign = "center";
+    c.textBaseline = "alphabetic";
+    c.fillText(str, 0, size * 0.34, w - 12);
+    c.restore();
+  }
+
   // Dorso: rombi blu con i fiorellini d'oro e un denaro al centro
   function paintBack(c) {
     c.fillStyle = PAPER;
@@ -437,5 +500,5 @@
     at(c, 50, 93, 0.48, 0, () => coin(c));
   }
 
-  window.BISCA_CARTE = { CW, CH, INK, PAPER, LABELS, SUIT_COLORS, paintCard, paintSmall, paintBack, drawSuit };
+  window.BISCA_CARTE = { CW, CH, INK, PAPER, LABELS, SUIT_COLORS, paintCard, paintSmall, paintBack, paintFriend, drawSuit, drawCrown, drawScroll };
 })();
