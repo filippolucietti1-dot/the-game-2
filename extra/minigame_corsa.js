@@ -1171,7 +1171,7 @@
   }
 
   // ghost = ripassata leggera dopo tutto il resto: dove si vede già non cambia niente
-  function drawRunner(r, ghost = false) {
+  function drawRunner(r, ghost = false, above = false) {
     const mine = r === race.me;
     // Chi è quasi addosso alla telecamera coprirebbe lo schermo: sfuma e sparisce
     const solid = mine ? 1 : clamp((r.y - cam.y - 4.6) / 1.6, 0, 1);
@@ -1206,6 +1206,7 @@
     c.save();
     c.imageSmoothingEnabled = false;
     if (ghost) veil = 0.42;
+    if (above) veil = Math.min(veil, 0.75);
     c.globalAlpha = solid * veil;
     if (r.immune > 0 && r.state !== "hit" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.45 * solid * veil;
     c.translate(p[0], p[1]);
@@ -1246,6 +1247,7 @@
       A.text(c, nameOf(r.id).toUpperCase(), top[0] + 0.8, top[1] + 0.8, 7.5, INK);
       A.text(c, nameOf(r.id).toUpperCase(), top[0], top[1], 7.5, "#fdf3d3");
     }
+    if (above) A.pill(c, "▲ SOPRA", top[0], top[1] - 17, 7.5, "#fff4d6", "rgba(26, 11, 16, 0.85)", "#4cc9f0");
   }
 
   // Di pancia sulla neve, visto da dietro: suole in primo piano, schiena, braccia in avanti e la testa
@@ -2375,11 +2377,12 @@
     if (theme.scene) theme.scene(standing(), drawRunner, who);
     for (let k = theme.scene ? -1 : map.layers.length - 1; k >= 0; k--) {
       const depth = k - mineLevel;
-      theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t, mineLevel);
-      race.runners
-        .filter((r) => upright(r) && map.layerOf(r.z) === k)
-        .sort((a, b) => b.y - a.y)
-        .forEach((r) => drawRunner(r));
+      const here = race.runners.filter((r) => upright(r) && map.layerOf(r.z) === k);
+      // chi sta su un piano sopra al tuo va riconosciuto subito: lastra sotto i piedi e cartellino
+      const above = depth < 0 && phase === "race" && !theme.scene;
+      const stood = above ? here.map((r) => map.tileAt(k, r.x, r.y)).filter(Boolean) : [];
+      theme.floor(k, depth < 0, depth > 0 ? 1 - depth * 0.24 : 1, race.t, mineLevel, stood);
+      here.sort((a, b) => b.y - a.y).forEach((r) => drawRunner(r, false, above));
     }
     // chi sta precipitando nella fossa
     race.runners.forEach((r) => {

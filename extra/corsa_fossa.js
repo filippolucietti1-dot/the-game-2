@@ -361,14 +361,20 @@
         const [mx, my] = ring(mid);
         if (my < near() + 1) return;
         if (i % 4 === 2) {
-          // un terrazzino di pietra con un leone che aspetta
-          const da = 1.6 / RIM;
-          const slab = (z, out) => [onWall(mid - da, z, 0), onWall(mid + da, z, 0), onWall(mid + da * 0.85, z, out), onWall(mid - da * 0.85, z, out)];
-          shape(clipped([onWall(mid - da * 0.85, -2.4, 1.3), onWall(mid + da * 0.85, -2.4, 1.3), onWall(mid + da * 0.6, -3.2, 0), onWall(mid - da * 0.6, -3.2, 0)]), shade("#8d7254", light), INK);
-          shape(clipped(slab(-2.4, 1.3)), shade("#e9dcbc", light), INK);
+          // un leone seduto su una mensola di pietra: sempre in piano, anche dove il muro gira
           const p = onScreen(mid, -2.4, 0.7);
           const sz = p[2];
-          A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", p[0], p[1], (3.4 * sz) / 30, { frame: Math.floor(t * 2 + i), flip: mid > 0 });
+          const x = Math.round(p[0]);
+          const y = Math.round(p[1]);
+          const half = 1.4 * sz;
+          [-1, 1].forEach((side) => shape([[x + side * half * 0.85, y + 0.45 * sz], [x + side * half * 0.4, y + 0.45 * sz], [x + side * half * 0.55, y + 1.1 * sz]], shade("#8d7254", light), INK));
+          c.fillStyle = INK;
+          c.fillRect(x - half - 1, y - 1, half * 2 + 2, 0.5 * sz + 2);
+          c.fillStyle = shade("#e9dcbc", light);
+          c.fillRect(x - half, y, half * 2, 0.22 * sz);
+          c.fillStyle = shade("#b7a37e", light);
+          c.fillRect(x - half, y + 0.22 * sz, half * 2, 0.28 * sz);
+          A.drawSprite(c, Math.sin(t * 0.7 + i * 2) > 0.8 ? "roar" : "lion", x, y, (3.4 * sz) / 30, { frame: Math.floor(t * 2 + i), flip: mid > 0 });
         } else if (i % 4 === 1) {
           // una cella con le sbarre: dentro si vedono gli occhi
           shape(arch(mid, 1.85, pit, 4.05), shade("#e9dcbc", light), INK);
@@ -561,8 +567,9 @@
     }
 
     // Tutto un piano: prima le mattonelle più lontane.
-    // I piani sopra la tua testa sono solo un filo chiaro, per non coprire niente
-    function floor(k, ghost, shadeBy, time, from = k) {
+    // I piani sopra la tua testa sono solo un filo chiaro, per non coprire niente; "stood" sono le
+    // lastre lassù con qualcuno sopra: quelle si vedono bene, se no sembra che cammini sul tuo piano
+    function floor(k, ghost, shadeBy, time, from = k, stood = []) {
       const list = K.map().tiles.filter((q) => q.k === k && (!q.gone || (!ghost && time - q.goneAt < 0.55)) && q.y > near() - 1.5);
       const seen = (q) => {
         const p = P(q.x, Math.max(q.y, near()), q.z);
@@ -586,7 +593,11 @@
         };
         const shown = list.filter(seen);
         outline(shown.filter((q) => q.hit === null), "rgba(255, 244, 214, 0.05)");
-        outline(shown.filter((q) => q.hit !== null), "rgba(229, 67, 47, 0.14)");
+        outline(shown.filter((q) => q.hit !== null), "rgba(229, 67, 47, 0.3)");
+        stood.filter((q) => !q.gone).forEach((q) => {
+          const points = clipped(CORNERS.map((v) => [q.x + v[0] * r, q.y + v[1] * r, q.z]));
+          shape(points, q.hit === null ? "rgba(255, 244, 214, 0.55)" : "rgba(229, 67, 47, 0.72)", "#fff4d6", 2);
+        });
         return;
       }
       c.save();
