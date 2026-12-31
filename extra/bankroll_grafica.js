@@ -1,0 +1,480 @@
+// ==========================================
+// EXTRA/BANKROLL_GRAFICA.JS - Disegni di Bankroll: tabellone, caselle, schede, dadi, pedine
+// Tinte piatte e poche cose sullo schermo: chiaro sopra col prezzo, scuro sotto col nome.
+// Le regole stanno in bankroll_regole.js, i comandi in minigame_bankroll.js.
+// ==========================================
+(function () {
+  if (!window.BANKROLL || !window.POKER_ART) return;
+
+  // ----------------------------------------
+  // 1. MISURE E COLORI
+  // ----------------------------------------
+  const ART = POKER_ART;
+  const { W, H, GOLD } = ART;
+  const SCALE = 3;              // scritte piccole: servono più punti che nel resto del gioco
+  const { CELLS, SIZE } = BANKROLL;
+  const U = 44;                 // larghezza di una casella
+  const V = 32;                 // altezza
+  const BOARD_W = U * 9;        // a destra resta la colonna dei giocatori
+  const PANEL = { x: 72, y: 62, w: 252, h: 164 }; // il centro del tabellone
+  const INK = "#1d1a26";
+  const PALE = "#c3d5dd";
+  const DARK = "#4d4a52";
+  const SLATE = "#8fa3b0";
+  // [chiaro, scuro] di ogni gruppo di città
+  const COLORS = {
+    verde: ["#a9cf6d", "#86b83c"], azzurro: ["#9fd3fa", "#52aef0"], rosa: ["#dc5590", "#a93d6b"], arancio: ["#ffc05c", "#f29a0c"],
+    smeraldo: ["#5fd3ae", "#1f936e"], marrone: ["#de9b69", "#935428"], viola: ["#ab7ef0", "#6f3fc0"], rosso: ["#ff8b73", "#f2522f"]
+  };
+  // Colore di chi gioca, in ordine di turno
+  const SEATS = ["#06d6a0", "#3aa0ff", "#ff5d8f", "#ffd166"];
+
+  // ----------------------------------------
+  // 2. PENNELLI (il primo parametro è sempre la tela)
+  // ----------------------------------------
+  function rect(c, x, y, w, h, fill, line) {
+    c.fillStyle = fill;
+    c.fillRect(x, y, w, h);
+    if (!line) return;
+    c.strokeStyle = INK;
+    c.lineWidth = line;
+    c.strokeRect(x, y, w, h);
+  }
+
+  function poly(c, pts, fill, line = 0) {
+    c.beginPath();
+    pts.forEach(([x, y]) => c.lineTo(x, y));
+    c.closePath();
+    c.fillStyle = fill;
+    c.fill();
+    if (!line) return;
+    c.strokeStyle = INK;
+    c.lineWidth = line;
+    c.lineJoin = "round";
+    c.stroke();
+  }
+
+  function oval(c, x, y, rx, ry, fill, line = 0) {
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.fillStyle = fill;
+    c.fill();
+    if (!line) return;
+    c.strokeStyle = INK;
+    c.lineWidth = line;
+    c.stroke();
+  }
+
+  function stroke(c, pts, color, w) {
+    c.beginPath();
+    pts.forEach(([x, y]) => c.lineTo(x, y));
+    c.strokeStyle = color;
+    c.lineWidth = w;
+    c.lineCap = "round";
+    c.lineJoin = "round";
+    c.stroke();
+  }
+
+  function box(c, x, y, w, h, r, fill, line = 0, color = INK) {
+    ART.roundRect(c, x, y, w, h, r);
+    if (fill) {
+      c.fillStyle = fill;
+      c.fill();
+    }
+    if (!line) return;
+    c.strokeStyle = color;
+    c.lineWidth = line;
+    c.stroke();
+  }
+
+  const font = (size) => `bold ${size}px 'Trebuchet MS', 'Segoe UI', Verdana, 'DejaVu Sans', sans-serif`;
+
+  // Scritta; se supera maxW si rimpicciolisce
+  function text(c, str, x, y, size, color, align = "center", maxW = 0) {
+    c.font = font(size);
+    if (maxW) {
+      const w = c.measureText(str).width;
+      if (w > maxW) c.font = font((size * maxW) / w);
+    }
+    c.textAlign = align;
+    c.textBaseline = "alphabetic";
+    c.fillStyle = color;
+    c.fillText(str, x, y);
+  }
+
+  // Va a capo da sola e resta centrata su y
+  function paragraph(c, str, x, y, size, color, maxW) {
+    c.font = font(size);
+    const lines = [""];
+    str.split(" ").forEach((word) => {
+      const last = lines[lines.length - 1];
+      if (last && c.measureText(`${last} ${word}`).width > maxW) lines.push(word);
+      else lines[lines.length - 1] = last ? `${last} ${word}` : word;
+    });
+    const step = size * 1.35;
+    lines.forEach((line, i) => text(c, line, x, y + (i - (lines.length - 1) / 2) * step + size * 0.35, size, color));
+  }
+
+  const money = (n) => `${n < 0 ? "-" : ""}${String(Math.abs(n)).replace(/\B(?=(\d{3})+$)/g, ".")} $`;
+
+  // ----------------------------------------
+  // 3. FIGURE (larghe 48, alte 28)
+  // ----------------------------------------
+  const ICONS = {
+    treno(c) {
+      stroke(c, [[2, 26], [46, 26]], "#6b5a4a", 1.6);
+      box(c, 8, 5, 32, 18, 5, "#d62f45", 1);
+      rect(c, 12, 8, 10, 7, "#bfe6f5", 0.8);
+      rect(c, 26, 8, 10, 7, "#bfe6f5", 0.8);
+      rect(c, 8.6, 17.4, 31, 2, GOLD);
+      [14, 24, 34].forEach((x) => oval(c, x, 23.5, 2.4, 2.4, "#333333", 1));
+    },
+    porto(c) {
+      rect(c, 2, 23, 44, 5, "#3d8fd1");
+      rect(c, 17, 9, 16, 7, "#fdfcf8", 0.9);
+      rect(c, 20, 3, 4, 6, "#e63950", 0.9);
+      rect(c, 27, 3, 4, 6, "#e63950", 0.9);
+      [20, 24.4, 28.8].forEach((x) => oval(c, x, 12.5, 1.2, 1.2, "#3d8fd1"));
+      poly(c, [[5, 16], [43, 16], [37, 25], [11, 25]], "#26425f", 1);
+    },
+    aereo(c) {
+      c.save();
+      c.translate(24, 14);
+      c.rotate(-0.28);
+      poly(c, [[-3, 1], [-9, 11], [-4, 11], [7, 1]], "#b9c4d6", 1);
+      box(c, -17, -4, 34, 8, 4, "#fdfcf8", 1);
+      poly(c, [[-16, -2], [-20, -10], [-15, -10], [-9, -4]], "#e63950", 1);
+      poly(c, [[-1, -4], [-6, -11], [-2, -11], [6, -4]], "#b9c4d6", 1);
+      [-6, -1, 4, 9].forEach((x) => oval(c, x, -0.8, 1.1, 1.1, "#4a90c2"));
+      c.restore();
+    },
+    arena(c) {
+      box(c, 6, 6, 36, 20, 4, "#e8cf9a", 1);
+      rect(c, 6.5, 15.4, 35, 1.4, "#a57f43");
+      for (let i = 0; i < 5; i++) {
+        box(c, 9.4 + i * 6.3, 9, 3.8, 5, 1.8, "#5b3a22");
+        box(c, 9.4 + i * 6.3, 18, 3.8, i === 2 ? 7.6 : 5, 1.8, "#5b3a22");
+      }
+    },
+    luck(c) {
+      stroke(c, [[24, 14], [28, 27]], "#1f7a43", 2);
+      [[19, 9.5], [29, 9.5], [19, 18], [29, 18]].forEach(([x, y]) => oval(c, x, y, 5.4, 4.6, "#35b56a", 1));
+      oval(c, 24, 13.8, 2.6, 2.6, "#35b56a");
+    },
+    start(c) {
+      poly(c, [[11, 10], [25, 10], [25, 3.5], [38, 14], [25, 24.5], [25, 18], [11, 18]], "#06d6a0");
+    },
+    jail(c) {
+      box(c, 14, 3, 20, 21, 2, "#cfd8e6");
+      [18.6, 24, 29.4].forEach((x) => rect(c, x - 1.1, 3, 2.2, 21, "#6d7a94"));
+      rect(c, 14, 3, 20, 2.6, "#6d7a94");
+      rect(c, 14, 21.4, 20, 2.6, "#6d7a94");
+    },
+    auction(c) {
+      c.save();
+      c.translate(24, 10);
+      c.rotate(0.65);
+      rect(c, -1.8, 3, 3.6, 15, "#b5763a");
+      box(c, -9, -6, 18, 9.6, 2, "#8a5426");
+      rect(c, -6.4, -6, 2.2, 9.6, GOLD);
+      rect(c, 4.2, -6, 2.2, 9.6, GOLD);
+      c.restore();
+    }
+  };
+
+  function drawIcon(c, name, x, y, k) {
+    c.save();
+    c.translate(x - 24 * k, y);
+    c.scale(k, k);
+    ICONS[name](c);
+    c.restore();
+  }
+
+  function drawHouse(c, x, y, k = 1, color = "#ffffff") {
+    c.save();
+    c.translate(x, y);
+    c.scale(k, k);
+    poly(c, [[-4.2, 0], [0, -3.9], [4.2, 0], [3, 0], [3, 3.5], [-3, 3.5], [-3, 0]], color);
+    c.restore();
+  }
+
+  // ----------------------------------------
+  // 4. TABELLONE (9 x 9 caselle sul bordo: si parte in basso a sinistra e si sale)
+  // ----------------------------------------
+  function cellPos(i) {
+    if (i < 8) return [0, (8 - i) * V];
+    if (i < 16) return [(i - 8) * U, 0];
+    if (i < 24) return [8 * U, (i - 16) * V];
+    return [(32 - i) * U, 8 * V];
+  }
+
+  function cellAt(x, y) {
+    if (x < 0 || y < 0 || x >= BOARD_W || y >= H) return -1;
+    return CELLS.findIndex((_, i) => {
+      const [cx, cy] = cellPos(i);
+      return x >= cx && x < cx + U && y >= cy && y < cy + V;
+    });
+  }
+
+  function paintCell(c, i, own, houses) {
+    const cell = CELLS[i];
+    const [x, y] = cellPos(i);
+    const mid = x + U / 2;
+    const w = U - 1.6;
+    const h = V - 1.6;
+    if (cell.kind === "city") {
+      const [light, dark] = COLORS[cell.color];
+      rect(c, x + 0.8, y + 0.8, w, h, dark);
+      rect(c, x + 0.8, y + 0.8, w, 10.4, light);
+      if (own < 0) text(c, money(cell.price), mid, y + 8.9, 8, "#ffffff");
+      const words = cell.name === "HONG KONG" ? ["HONG", "KONG"] : [cell.name];
+      if (words.length > 1) words.forEach((word, k) => text(c, word, mid, y + 19.6 + k * 8.2, 7.4, "#ffffff"));
+      else text(c, cell.name, mid, y + 24.2, 8.4, "#ffffff", "center", 39.5);
+    } else if (cell.kind === "secret") {
+      rect(c, x + 0.8, y + 0.8, w, h, "#241f33");
+      c.strokeStyle = GOLD;
+      c.lineWidth = 1.6;
+      c.strokeRect(x + 1.6, y + 1.6, w - 1.6, h - 1.6);
+      text(c, "?", mid, y + 22.6, 18, GOLD);
+    } else if (cell.kind === "line" || cell.kind === "arena") {
+      rect(c, x + 0.8, y + 0.8, w, h, "#edf5f7");
+      drawIcon(c, cell.id || cell.kind, mid, y + 11.2, 0.68);
+      text(c, cell.name, mid, y + 9.4, 7.6, "#5c9a1f");
+    } else {
+      drawIcon(c, cell.kind, mid, y + 1.6, 0.72);
+      box(c, x + 1.5, y + 21.4, U - 3, 9.2, 4.6, SLATE);
+      text(c, cell.name, mid, y + 28.6, 7.2, "#ffffff", "center", 36);
+    }
+    if (own < 0) return;
+    // Di chi è (pallino) e quante case ci sono
+    const isCity = cell.kind === "city";
+    const x0 = isCity ? mid - houses * 4.8 : x + 38;
+    const y0 = isCity ? y + 6 : y + 26;
+    oval(c, x0, y0, 4.2, 4.2, "#ffffff");
+    oval(c, x0, y0, 3.2, 3.2, SEATS[own]);
+    for (let n = 1; n <= houses; n++) drawHouse(c, x0 + n * 9.6, y0);
+  }
+
+  function paintColosseum(c, cx, y) {
+    c.save();
+    c.translate(cx, y);
+    oval(c, 0, 58, 74, 13, "rgba(30, 60, 80, 0.16)");
+    [[36, 66, "#d9c9a4", "#7d6a4c"], [17, 63, "#e4d6b4", "#8b7655"], [-2, 60, "#efe4c8", "#9a8462"]].forEach(([top, rx, wall, hole]) => {
+      const ry = rx * 0.17;
+      c.beginPath();
+      c.ellipse(0, top + 20, rx, ry, 0, 0, Math.PI);
+      c.lineTo(-rx, top);
+      c.lineTo(rx, top);
+      c.closePath();
+      c.fillStyle = wall;
+      c.fill();
+      for (let i = -5; i <= 5; i++) {
+        const near = Math.cos(i * 0.26);
+        const x = Math.sin(i * 0.26) * rx * 0.97;
+        const half = near * 3 + 0.6;
+        const yy = top + 6 + ry * near;
+        c.fillStyle = hole;
+        c.beginPath();
+        c.ellipse(x, yy + near * 3, half, 3, 0, Math.PI, 0);
+        c.lineTo(x + half, yy + 10);
+        c.lineTo(x - half, yy + 10);
+        c.closePath();
+        c.fill();
+      }
+      c.beginPath();
+      c.ellipse(0, top, rx, ry, 0, 0, Math.PI);
+      c.strokeStyle = "#fffaf0";
+      c.lineWidth = 2.6;
+      c.stroke();
+    });
+    oval(c, 0, -2, 60, 10.2, "#fffaf0");
+    oval(c, 0, -1, 54, 8, "#c9a978");
+    oval(c, 0, 1, 44, 5, "#e7c98f");
+    [[-34, -22, "#4cc9f0"], [0, -26, "#f2522f"], [34, -22, "#06d6a0"]].forEach(([x, top, color]) => {
+      rect(c, x - 0.7, top, 1.4, 24, "#8b7655");
+      poly(c, [[x, top], [x + 13, top + 3.6], [x, top + 7.4]], color);
+    });
+    c.restore();
+  }
+
+  // Il tabellone cambia solo quando si compra, si vende o si costruisce: si tiene da parte
+  let sheet = null;
+  let sheetKey = "";
+
+  function drawBoard(c, own, houses) {
+    if (!sheet) {
+      sheet = document.createElement("canvas");
+      sheet.width = W * SCALE;
+      sheet.height = H * SCALE;
+      sheet.addEventListener("contextrestored", () => { sheetKey = ""; });
+    }
+    const key = CELLS.map((_, i) => `${own[i] === undefined ? "" : own[i]}.${houses[i] || 0}`).join();
+    if (key !== sheetKey) {
+      sheetKey = key;
+      const s = sheet.getContext("2d");
+      s.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+      rect(s, 0, 0, W, H, DARK);
+      rect(s, 0, 0, BOARD_W, H, "#ffffff");
+      rect(s, BOARD_W, 0, 2.5, H, "#93a7ab");
+      CELLS.forEach((_, i) => paintCell(s, i, own[i] === undefined ? -1 : own[i], houses[i] || 0));
+      box(s, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6, PALE);
+    }
+    c.drawImage(sheet, 0, 0, W, H);
+  }
+
+  // Bordo che pulsa attorno a una casella (dove si è appena arrivati)
+  function drawGlow(c, i, t) {
+    const [x, y] = cellPos(i);
+    c.strokeStyle = `rgba(29, 26, 38, ${0.55 + 0.35 * Math.sin(t / 130)})`;
+    c.lineWidth = 2.4;
+    c.strokeRect(x + 1.2, y + 1.2, U - 2.4, V - 2.4);
+  }
+
+  // ----------------------------------------
+  // 5. PEDINE: camminano sul bordo interno, così non coprono i nomi
+  // ----------------------------------------
+  function track(i) {
+    const [x, y] = cellPos(((i % SIZE) + SIZE) % SIZE);
+    const k = ((i % SIZE) + SIZE) % SIZE;
+    if (k > 0 && k < 8) return [58, Math.min(Math.max(y + 28, 58), 251)];
+    if (k > 16 && k < 24) return [338, Math.min(Math.max(y + 28, 58), 251)];
+    return [Math.min(Math.max(x + 22, 58), 338), k >= 8 && k <= 16 ? 57 : 252];
+  }
+
+  // pos può stare a metà tra due caselle
+  function trackAt(pos) {
+    const i = Math.floor(pos);
+    const f = pos - i;
+    const [ax, ay] = track(i);
+    if (!f) return [ax, ay];
+    const [bx, by] = track(i + 1);
+    return [ax + (bx - ax) * f, ay + (by - ay) * f];
+  }
+
+  function heading(pos) {
+    const k = ((pos % SIZE) + SIZE) % SIZE;
+    return k < 8 ? "up" : k < 16 ? "right" : k < 24 ? "down" : "left";
+  }
+
+  function drawPawn(c, id, seat, x, y, opts = {}) {
+    const prof = FRIENDS_DB[id] || NICK_PROFILE;
+    const s = 0.74 * (opts.size || 1);
+    if (!opts.flying) {
+      oval(c, x, y, 8, 2.8, "rgba(20, 40, 60, 0.22)");
+      c.beginPath();
+      c.ellipse(x, y, 8.6, 3, 0, 0, Math.PI * 2);
+      c.strokeStyle = SEATS[seat];
+      c.lineWidth = 2;
+      c.stroke();
+    }
+    c.save();
+    c.translate(x, y - (opts.lift || 0));
+    if (opts.angle) {
+      c.translate(0, -12 * s);
+      c.rotate(opts.angle);
+      c.translate(0, 12 * s);
+    }
+    c.scale(s, s);
+    c.translate(-16, -30);
+    const t = performance.now() / 1000;
+    drawCharacter(0, 0, opts.dir || "down", prof.shirtColor, prof.hairColor, Boolean(opts.walk),
+      opts.walk ? Math.floor(t * 8) % 2 : 0, prof.hairStyle, id, opts.walk ? (t * 8) % 1 : 0, c);
+    c.restore();
+    if (opts.mark) {
+      const dy = Math.sin(t * 6) * 1.2;
+      poly(c, [[x - 4, y - 29 + dy], [x + 4, y - 29 + dy], [x, y - 24 + dy]], "#f2522f");
+    }
+  }
+
+  // ----------------------------------------
+  // 6. DADI, SCHEDE, PULSANTI
+  // ----------------------------------------
+  const PIPS = {
+    1: [[1, 1]], 2: [[0, 0], [2, 2]], 3: [[0, 0], [1, 1], [2, 2]], 4: [[0, 0], [2, 0], [0, 2], [2, 2]],
+    5: [[0, 0], [2, 0], [1, 1], [0, 2], [2, 2]], 6: [[0, 0], [2, 0], [0, 1], [2, 1], [0, 2], [2, 2]]
+  };
+
+  // x, y = centro del dado
+  function drawDie(c, n, x, y, s, angle = 0, color = "#f2522f") {
+    c.save();
+    c.translate(x, y);
+    c.rotate(angle);
+    box(c, -s / 2, -s / 2 + s * 0.07, s, s, s * 0.22, "rgba(20, 40, 60, 0.22)");
+    box(c, -s / 2, -s / 2, s, s, s * 0.22, "#ffffff");
+    PIPS[n].forEach(([a, b]) => oval(c, s * (a * 0.25 - 0.25), s * (b * 0.25 - 0.25), s * 0.09, s * 0.09, color));
+    c.restore();
+  }
+
+  // Scheda di una proprietà: titolo colorato e affitti; "now" illumina la riga che vale adesso
+  function drawDeed(c, i, x, y, w, now = -1) {
+    const cell = CELLS[i];
+    const rows = BANKROLL.rentTable(i);
+    const h = 26 + rows.length * 14.5;
+    box(c, x, y + 2, w, h, 6, "rgba(20, 40, 60, 0.18)");
+    box(c, x, y, w, h, 6, "#ffffff");
+    c.save();
+    ART.roundRect(c, x, y, w, h, 6);
+    c.clip();
+    rect(c, x, y, w, 21, cell.kind === "city" ? COLORS[cell.color][1] : "#5b7f95");
+    if (now >= 0 && rows[now]) rect(c, x, y + 23 + now * 14.5, w, 14, "#fff0bf");
+    c.restore();
+    text(c, cell.name, x + w / 2, y + 15, 12, "#ffffff", "center", w - 12);
+    rows.forEach(([label, n], k) => {
+      text(c, label, x + 7, y + 33 + k * 14.5, 8.4, "#6b7480", "left", w - 52);
+      text(c, money(n), x + w - 7, y + 33 + k * 14.5, 9, "#2c3440", "right");
+    });
+    return h;
+  }
+
+  // Quale riga della scheda vale adesso
+  function rentRow(game, i) {
+    if (BANKROLL.ownerOf(game, i) < 0) return -1;
+    const now = BANKROLL.rentOf(game, i);
+    return BANKROLL.rentTable(i).findIndex(([, n]) => n === now);
+  }
+
+  // Proprietà in piccolo, per gli elenchi e per l'Asta
+  function drawTile(c, i, x, y, w, h, houses = 0) {
+    const cell = CELLS[i];
+    const isCity = cell.kind === "city";
+    box(c, x, y + 1.5, w, h, 4, "rgba(20, 40, 60, 0.2)");
+    box(c, x, y, w, h, 4, isCity ? COLORS[cell.color][1] : "#5b7f95");
+    const size = Math.max(8, Math.min(14, h * 0.32));
+    text(c, cell.name, x + w / 2, y + h / 2 + size * 0.36 + (houses ? 4 : 0), size, "#ffffff", "center", w - 5);
+    for (let n = 0; n < houses; n++) drawHouse(c, x + w / 2 + (n - (houses - 1) / 2) * 9, y + h / 2 - size * 0.62, 0.9);
+  }
+
+  const TONES = { green: "#35a853", grey: SLATE, red: "#d8434f", blue: "#3a86d8", gold: "#e09a14", dark: "#302e35", white: "#ffffff" };
+
+  function drawButton(c, b, focused) {
+    const r = Math.min(b.h / 2, 14);
+    c.save();
+    if (b.disabled) c.globalAlpha = 0.38;
+    box(c, b.x, b.y + 2, b.w, b.h, r, "rgba(20, 40, 60, 0.25)");
+    box(c, b.x, b.y, b.w, b.h, r, TONES[b.tone] || TONES.grey);
+    if (focused && !b.disabled) box(c, b.x - 1.6, b.y - 1.6, b.w + 3.2, b.h + 3.2, r + 1.6, null, 1.8, b.tone === "dark" ? "#ffffff" : INK);
+    const size = b.size || Math.min(14, b.h * 0.46);
+    text(c, b.label, b.x + b.w / 2, b.y + b.h / 2 + size * 0.36, size, b.tone === "white" ? INK : "#ffffff", "center", b.w - 10);
+    c.restore();
+  }
+
+  // Banconota che vola
+  function drawBill(c, x, y, s, spin, alpha = 1) {
+    c.save();
+    c.globalAlpha *= alpha;
+    c.translate(x, y);
+    c.rotate(Math.sin(spin) * 0.5);
+    c.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(spin)));
+    box(c, -s, -s * 0.5, s * 2, s, 1, "#59b36a");
+    box(c, -s + 1, -s * 0.5 + 1, s * 2 - 2, s - 2, 1, null, 0.8, "#d6f5d9");
+    oval(c, 0, 0, s * 0.3, s * 0.3, "#d6f5d9");
+    c.restore();
+  }
+
+  window.BANKROLL_ART = {
+    SCALE, U, V, BOARD_W, PANEL, INK, SEATS, COLORS,
+    rect, box, oval, poly, text, paragraph, money,
+    cellPos, cellAt, drawBoard, drawGlow, drawIcon, drawHouse, paintColosseum,
+    trackAt, heading, drawPawn, drawDie, drawDeed, rentRow, drawTile, drawButton, drawBill
+  };
+})();

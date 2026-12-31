@@ -35,7 +35,7 @@
   }
 
   function isArcadeDirectTouchActive() {
-    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas") || isVisible("pokerCanvas") || isVisible("biscaCanvas") || isVisible("corsaCanvas");
+    return isVisible("basketCanvas") || isVisible("saloonCanvas") || isVisible("reggaeCanvas") || isVisible("pokerCanvas") || isVisible("biscaCanvas") || isVisible("bankrollCanvas") || isVisible("corsaCanvas");
   }
 function isBossDodgeActive() {
     const el = document.getElementById("bossFinalBattle");
@@ -133,7 +133,7 @@ if (
       return { active: ["up", "down", "left", "right"], aLabel: "...", bLabel: "...", focus: ["up", "down", "left", "right"] };
     }
 
-    if (isVisible("pokerCanvas") || isVisible("biscaCanvas")) {
+    if (isVisible("pokerCanvas") || isVisible("biscaCanvas") || isVisible("bankrollCanvas")) {
       return { active: ["up", "down", "left", "right", "a", "b"], aLabel: "OK", bLabel: "INDIETRO", focus: ["a"] };
     }
 

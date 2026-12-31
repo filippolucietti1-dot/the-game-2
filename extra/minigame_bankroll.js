@@ -1,0 +1,1105 @@
+// ==========================================
+// EXTRA/MINIGAME_BANKROLL.JS - Bankroll nel Colosseo (Cancello IV)
+// Si gira il mondo comprando città e si vive di affitti: vince chi arriva prima al patrimonio scelto.
+// Per ora si gioca contro il computer; le quattro caselle "?" sono ancora vuote.
+// Ogni mossa produce un elenco di fatti (game.events): qui si raccontano uno alla volta, e solo
+// quando sono finiti tocca al prossimo.
+// ==========================================
+(function () {
+  if (typeof state === "undefined" || !window.EXTRA || !window.BANKROLL || !window.BANKROLL_ART) return;
+  const bezel = document.querySelector(".screen-bezel");
+  if (!bezel) return;
+
+  // ----------------------------------------
+  // 1. COSTANTI E STATO
+  // ----------------------------------------
+  const ART = POKER_ART;          // ritratti, sipario, corona, raggi
+  const B = BANKROLL_ART;
+  const { W, H, GOLD } = ART;
+  const { CELLS, SIZE } = BANKROLL;
+  const { PANEL, BOARD_W, SEATS, INK, money } = B;
+  const MID = PANEL.x + PANEL.w / 2;
+  const IDS = ["nick", "pippo", "crose", "albi", "face", "ema", "cri"];
+  const INTRO_MS = 2300;
+  const INK2 = "#2c3440";         // scritte scure sul centro chiaro
+  const SOFT = "#5f6d78";
+
+  const canvas = document.createElement("canvas");
+  canvas.id = "bankrollCanvas";
+  canvas.width = W * B.SCALE;
+  canvas.height = H * B.SCALE;
+  Object.assign(canvas.style, {
+    position: "absolute",
+    inset: "0",
+    width: "100%",
+    height: "100%",
+    display: "none",
+    zIndex: "18",
+    touchAction: "none"
+  });
+  bezel.appendChild(canvas);
+  const c = canvas.getContext("2d");
+
+  let active = false;
+  let rafId = null;
+  let me = "nick";
+  let phase = "lobby";            // "lobby" | "play" | "end"
+  let setup = { goal: 3000, rounds: 30, bots: 3 };
+  let game = null;                // la partita vera, già avanti rispetto a quello che si vede
+  let shown = null;               // quello che si vede: si aggiorna un fatto alla volta
+  let queue = [];                 // fatti ancora da raccontare
+  let now1 = null;                // il fatto in corso: { e, at, dur }
+  let overlay = "";               // "" | "help" | "quit" | "mine" (le mie proprietà) | "deed" (scheda)
+  let deed = -1;                  // casella della scheda aperta
+  let botAt = 0;                  // quando il computer farà la sua mossa
+  let focusId = "";
+  let bits = [];                  // banconote e coriandoli
+  let floats = [];                // "+200 $" accanto a chi incassa o paga
+  let introAt = -9999;
+  let endAt = 0;
+  let lastT = 0;
+  let wins = {};
+
+  const now = () => performance.now();
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const ease = (k) => k * k * (3 - 2 * k);
+  const nameOf = (id) => (FRIENDS_DB[id] || NICK_PROFILE).name;
+  const who = (p) => nameOf(game.players[p].id);
+  const mySeat = () => (game ? game.players.findIndex((p) => p.id === me) : -1);
+  const isOnline = () => Boolean(window.ONLINE && ONLINE.isActive());
+
+  function beep(freq, dur, type = "square", vol = 0.05) {
+    if (typeof playBeep === "function") playBeep(freq, dur, type, vol);
+  }
+
+  function tune(notes, gap = 90, type = "square") {
+    notes.forEach((f, i) => setTimeout(() => { if (active) beep(f, 0.1, type); }, i * gap));
+  }
+
+  // Nella Storia il computer può fare solo gli amici già trovati
+  const botPool = () => IDS.filter((id) => id !== me && (isOnline() || state.party.includes(id)));
+
+  // ----------------------------------------
+  // 2. PARTITA
+  // ----------------------------------------
+  function startMatch() {
+    const ids = [me, ...botPool().slice(0, setup.bots)];
+    if (ids.length < BANKROLL.MIN_PLAYERS) return;
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+    game = BANKROLL.newGame(ids, setup.goal, setup.rounds);
+    phase = "play";
+    overlay = "";
+    queue = [];
+    now1 = null;
+    bits = [];
+    floats = [];
+    sync();
+    shown.turn = -1;
+    introAt = now();
+    tune([392, 494, 587, 784, 587, 784], 110, "triangle");
+    take();
+  }
+
+  // Allinea quello che si vede alla partita vera
+  function sync(die = 0) {
+    shown = {
+      die,
+      turn: game.turn,
+      round: game.round,
+      cash: game.players.map((p) => p.cash),
+      pos: game.players.map((p) => p.pos),
+      jail: game.players.map((p) => p.jail),
+      out: game.players.map((p) => p.out),
+      own: { ...game.own },
+      houses: { ...game.houses }
+    };
+  }
+
+  // Prende i fatti dell'ultima mossa e li mette in coda
+  function take() {
+    game.events.forEach((e) => queue.push({ ...e, round: game.round }));
+    game.events = [];
+    botAt = 0;
+  }
+
+  function move(type, v) {
+    if (!game || !BANKROLL.act(game, type, v)) return;
+    take();
+  }
+
+  const introOn = () => now() - introAt < INTRO_MS;
+  const idle = () => phase === "play" && !now1 && queue.length === 0 && !introOn();
+  const myTurn = () => idle() && game.phase !== "over" && game.actor === mySeat();
+
+  // Se io sono fuori gli altri vanno più veloci
+  function pace() {
+    const p = mySeat();
+    return p >= 0 && game.players[p].out ? 0.45 : 1;
+  }
+
+  function stepMatch(t) {
+    if (phase !== "play" || introOn()) return;
+    if (now1) {
+      if (t - now1.at < now1.dur) return;
+      settle(now1.e);
+      now1 = null;
+    }
+    if (queue.length) {
+      const e = queue.shift();
+      now1 = { e, at: t, dur: DURATION[e.t](e) * pace(), beat: -1 };
+      begin(e);
+      return;
+    }
+    if (game.phase === "over") {
+      phase = "end";
+      overlay = "";
+      endAt = t;
+      const id = game.players[game.winner].id;
+      wins[id] = (wins[id] || 0) + 1;
+      tune(id === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
+      return;
+    }
+    if (game.actor === mySeat()) return;
+    if (!botAt) {
+      botAt = t + (game.phase === "roll" ? 120 : 700) * pace();
+      return;
+    }
+    if (t < botAt) return;
+    const m = BANKROLL.botMove(game);
+    move(m.type, m.v);
+  }
+
+  // ----------------------------------------
+  // 3. RACCONTO: quanto dura ogni fatto, cosa succede quando comincia e quando finisce
+  // ----------------------------------------
+  // Una casella di cammino; i viaggi lunghi delle carte vanno più in fretta
+  const stepMs = (e) => (e.n > 6 ? 85 : 190);
+  const DURATION = {
+    turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
+    salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, sell: () => 850,
+    rent: () => 1500, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200, duel: () => 3100,
+    put: () => 1500, offer: () => 1100, trade: () => 2300, noTrade: () => 1000, noAuction: () => 1100,
+    secret: () => 800, again: () => 850, out: () => 1900, over: () => 300
+  };
+  // Questi si possono saltare con un tocco
+  const SKIP = ["card", "duel", "rent", "trade", "put", "offer", "out", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
+
+  function floatCash(p, n) {
+    floats.push({ p, n, at: now() });
+    if (p === mySeat() && n) tune(n > 0 ? [660, 880] : [330, 247], 70, "triangle");
+  }
+
+  function begin(e) {
+    if (e.t === "turn") {
+      shown.turn = e.p;
+      shown.round = e.round;
+      if (e.p === mySeat()) tune([523, 784], 100, "triangle");
+    }
+    if (e.t === "roll") shown.die = e.n;
+    if (e.t === "salary" || e.t === "cash" || e.t === "bail") {
+      shown.cash[e.p] += e.n;
+      floatCash(e.p, e.n);
+      if (e.t === "bail") shown.jail[e.p] = 0;
+    }
+    if (e.t === "buy") {
+      shown.cash[e.p] += e.n;
+      shown.own[e.i] = e.p;
+      floatCash(e.p, e.n);
+      tune([523, 659, 784], 70);
+      const [x, y] = B.trackAt(e.i);
+      burst(x, y - 10, 9, SEATS[e.p]);
+    }
+    if (e.t === "build") {
+      shown.cash[e.p] += e.n;
+      shown.houses[e.i] = (shown.houses[e.i] || 0) + 1;
+      floatCash(e.p, e.n);
+      tune([220, 330, 440], 90);
+    }
+    if (e.t === "sell") {
+      shown.cash[e.p] += e.n;
+      delete shown.own[e.i];
+      delete shown.houses[e.i];
+      floatCash(e.p, e.n);
+    }
+    if (e.t === "rent") {
+      shown.cash[e.p] -= e.n;
+      floatCash(e.p, -e.n);
+      for (let k = 0; k < Math.min(12, 3 + Math.floor(e.n / 40)); k++) bits.push(rentBill(e, k));
+    }
+    if (e.t === "card") tune([587, 740, 880], 80, "triangle");
+    if (e.t === "jail") tune([196, 165, 131], 140);
+    if (e.t === "again") tune([784, 988], 80);
+    if (e.t === "trade") tune([523, 659, 784, 1047], 110, "triangle");
+    if (e.t === "out") tune([330, 294, 247, 196, 147], 150, "sawtooth");
+    if (e.t === "secret") tune([440, 415], 120, "triangle");
+  }
+
+  function settle(e) {
+    if (e.t === "walk") shown.pos[e.p] = (e.from + e.n) % SIZE;
+    if (e.t === "fly") shown.pos[e.p] = e.to;
+    if (e.t === "jail") shown.jail[e.p] = BANKROLL.JAIL_TURNS;
+    if (e.t === "stay") shown.jail[e.p] = e.n;
+    if (e.t === "rent") {
+      shown.cash[e.to] += e.n;
+      floatCash(e.to, e.n);
+    }
+    if (e.t === "duel") {
+      shown.cash[e.p] += e.n;
+      shown.cash[e.to] -= e.n;
+      floatCash(e.p, e.n);
+      floatCash(e.to, -e.n);
+    }
+    if (e.t === "trade") {
+      shown.own[e.i] = e.to;
+      shown.own[e.j] = e.p;
+    }
+    if (e.t === "out") {
+      shown.out[e.p] = true;
+      Object.keys(shown.own).forEach((i) => {
+        if (shown.own[i] !== e.p) return;
+        delete shown.own[i];
+        delete shown.houses[i];
+      });
+    }
+    if (!queue.length) sync(e.t === "roll" ? e.n : 0);
+  }
+
+  // Patrimonio di quello che si vede adesso
+  function shownWorth(p) {
+    return BANKROLL.netWorth({ players: shown.cash.map((cash) => ({ cash })), own: shown.own, houses: shown.houses }, p);
+  }
+
+  const plateY = (p) => 34 + p * 49;
+
+  function rentBill(e, k) {
+    const [x, y] = B.trackAt(e.i);
+    return { bill: true, x0: x, y0: y - 12, x1: 417, y1: plateY(e.to) + 23, at: now() + 250 + k * 55, dur: 620, spin: k * 1.7 };
+  }
+
+  function burst(x, y, count, color) {
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const v = 30 + Math.random() * 70;
+      bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 45, life: 0.7 + Math.random() * 0.4, size: 2 + Math.random() * 2.2, spin: a, color });
+    }
+  }
+
+  function updateBits(dt, t) {
+    bits = bits.filter((b) => {
+      if (b.bill) return t < b.at + b.dur;
+      b.life -= dt;
+      b.vy += (b.rain ? 18 : 170) * dt;
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      b.spin += dt * 6;
+      return b.life > 0 && b.y < H + 12;
+    });
+    floats = floats.filter((f) => t - f.at < 1500);
+  }
+
+  // ----------------------------------------
+  // 4. COMANDI
+  // ----------------------------------------
+  function btn(id, label, x, y, w, h, tone, action, extra = {}) {
+    return { id, label, x, y, w, h, tone, action, disabled: !action, ...extra };
+  }
+
+  const canManage = () => myTurn() && ["roll", "jail", "buy"].includes(game.phase);
+
+  function getButtons() {
+    if (phase === "play" && introOn()) return [];
+    if (overlay === "help") return [btn("close", "HO CAPITO", 180, 252, 120, 26, "green", () => { overlay = ""; })];
+    if (overlay === "quit") {
+      return [
+        btn("stay", "RESTO", 112, 150, 120, 32, "green", () => { overlay = ""; }),
+        btn("quit", "ESCO", 248, 150, 120, 32, "red", closeBankroll)
+      ];
+    }
+    if (phase === "lobby") return lobbyButtons();
+    if (phase === "end") {
+      if (now() - endAt < 1800) return [];
+      return [
+        btn("again", "ALTRA PARTITA", 96, 246, 164, 32, "green", () => { phase = "lobby"; }),
+        btn("quit", "ESCI", 272, 246, 112, 32, "red", closeBankroll)
+      ];
+    }
+    const side = [
+      btn("help", "?", 404, 262, 20, 20, "dark", () => { overlay = "help"; }, { size: 10 }),
+      btn("exit", "ESCI", 428, 262, 46, 20, "dark", askQuit, { size: 9 })
+    ];
+    if (overlay === "deed") return [...deedButtons(), ...side];
+    if (overlay === "mine") return [...mineButtons(), ...side];
+    return [...turnButtons(), ...side];
+  }
+
+  function lobbyButtons() {
+    const pool = botPool().length;
+    const label = (r) => (r ? `${r} TURNI` : "SENZA FINE");
+    return [
+      ...BANKROLL.GOALS.map((g, i) => btn(`goal${g}`, money(g), 164 + i * 86, 76, 80, 24, setup.goal === g ? "gold" : "grey", () => { setup.goal = g; })),
+      ...BANKROLL.ROUNDS.map((r, i) => btn(`rounds${r}`, label(r), 164 + i * 86, 108, 80, 24, setup.rounds === r ? "gold" : "grey", () => { setup.rounds = r; }, { size: 9.5 })),
+      ...[1, 2, 3].map((n, i) => btn(`bots${n}`, String(n), 164 + i * 86, 140, 80, 24, setup.bots === n ? "gold" : "grey", n <= pool ? () => { setup.bots = n; } : null)),
+      btn("start", "INIZIA", 140, 238, 200, 34, "green", startMatch),
+      btn("help", "?", 394, 14, 26, 22, "dark", () => { overlay = "help"; }),
+      btn("quit", "ESCI", 424, 14, 48, 22, "red", closeBankroll, { size: 9.5 })
+    ];
+  }
+
+  // Pulsanti del centro, secondo quello che devo decidere
+  function turnButtons() {
+    if (!myTurn()) return [];
+    const p = mySeat();
+    const player = game.players[p];
+    const own = BANKROLL.cellsOf(game, p);
+    const site = own.some((i) => BANKROLL.canBuild(game, p, i));
+    const mine = (x, y, w) => (own.length
+      ? [btn("mine", site ? "COSTRUISCI" : "LE MIE CITTÀ", x, y, w, 22, site ? "gold" : "grey", () => { overlay = "mine"; }, { size: 9 })]
+      : []);
+    if (game.phase === "roll") {
+      return own.length
+        ? [btn("roll", "TIRA", 160, 189, 88, 28, "green", () => move("roll")), ...mine(254, 192, 64)]
+        : [btn("roll", "TIRA", 160, 189, 114, 28, "green", () => move("roll"))];
+    }
+    if (game.phase === "jail") {
+      return [
+        btn("bail", `PAGA ${money(BANKROLL.BAIL)}`, 86, 152, 110, 30, "green", player.cash >= BANKROLL.BAIL ? () => move("bail") : null, { size: 11 }),
+        btn("wait", "RESTO DENTRO", 202, 152, 110, 30, "grey", () => move("stay"), { size: 11 }),
+        ...mine(150, 192, 96)
+      ];
+    }
+    if (game.phase === "buy") {
+      return [
+        btn("buy", "COMPRA", 206, 106, 108, 32, "green", () => move("buy")),
+        btn("pass", "NO GRAZIE", 206, 146, 108, 24, "grey", () => move("pass"), { size: 10 }),
+        ...mine(206, 178, 108)
+      ];
+    }
+    if (game.phase === "duel") {
+      return BANKROLL.alive(game).filter((k) => k !== p).map((k, i, all) =>
+        btn(`duel${k}`, who(k).toUpperCase(), MID - (all.length * 78 - 6) / 2 + i * 78, 178, 72, 26, "red", () => move("duel", k), { size: 10 }));
+    }
+    if (game.phase === "auction") {
+      return [...tiles(BANKROLL.tradable(game, p), "put", (i) => move("put", i)), btn("pass", "LASCIA PERDERE", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })];
+    }
+    if (game.phase === "offer") {
+      return [...tiles(BANKROLL.tradable(game, p), "offer", (i) => move("offer", i)), btn("pass", "NON OFFRO NIENTE", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })];
+    }
+    if (game.phase === "accept") {
+      const list = Object.keys(game.auction.offers).map(Number);
+      return [
+        ...list.map((k, i) => btn(`accept${k}`, "SCAMBIO", MID - (list.length * 80 - 8) / 2 + i * 80, 168, 72, 24, "green", () => move("accept", k), { size: 9.5 })),
+        btn("pass", "RIFIUTO TUTTO", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })
+      ];
+    }
+    return [];
+  }
+
+  // Elenco di proprietà da toccare: al massimo 23, quindi le righe si stringono se sono tante
+  function tiles(list, id, pick) {
+    const rows = Math.ceil(list.length / 5);
+    const h = rows > 4 ? 17 : 22;
+    const gap = rows > 4 ? 3 : 4.5;
+    const top = 100 + Math.max(0, (94 - rows * (h + gap)) / 2);
+    return list.map((i, k) => {
+      const row = Math.floor(k / 5);
+      const inRow = Math.min(5, list.length - row * 5);
+      return btn(`${id}${i}`, "", MID - (inRow * 48.5 - 3.5) / 2 + (k % 5) * 48.5, top + row * (h + gap), 45, h, "tile", () => pick(i), { cell: i });
+    });
+  }
+
+  function mineButtons() {
+    const list = BANKROLL.cellsOf(game, mySeat());
+    return [
+      ...tiles(list, "own", (i) => openDeed(i, "mine")),
+      btn("close", "INDIETRO", 148, 201, 100, 21, "grey", () => { overlay = ""; }, { size: 9 })
+    ];
+  }
+
+  let deedFrom = "";
+  function openDeed(i, from = "") {
+    deed = i;
+    deedFrom = from;
+    overlay = "deed";
+  }
+
+  function deedButtons() {
+    const list = [btn("close", "CHIUDI", 206, 186, 108, 24, "grey", () => { overlay = deedFrom; }, { size: 10 })];
+    const p = mySeat();
+    if (!canManage() || BANKROLL.ownerOf(game, deed) !== p) return list;
+    const isCity = CELLS[deed].kind === "city";
+    const locked = isCity && BANKROLL.sameColor(deed).some((k) => k !== deed && BANKROLL.housesOn(game, k));
+    if (isCity) {
+      list.unshift(btn("build", `CASA  ${money(BANKROLL.houseCost(deed))}`, 206, 126, 108, 24, "gold", BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 10 }));
+    }
+    list.splice(-1, 0, btn("sell", `VENDI  ${money(BANKROLL.sellValue(game, deed))}`, 206, 156, 108, 24, "red", locked ? null : () => {
+      move("sell", deed);
+      overlay = "";
+    }, { size: 10 }));
+    return list;
+  }
+
+  function press(id) {
+    const b = getButtons().find((x) => x.id === id);
+    if (!b || b.disabled) return;
+    beep(620, 0.04);
+    b.action();
+  }
+
+  function askQuit() {
+    const p = mySeat();
+    if (phase === "play" && p >= 0 && !game.players[p].out) overlay = "quit";
+    else closeBankroll();
+  }
+
+  // Le scene da leggere finiscono prima se si tocca lo schermo o si preme A
+  function skip() {
+    if (!now1 || !SKIP.includes(now1.e.t)) return;
+    const t = now();
+    if (t - now1.at > 350) now1.dur = Math.min(now1.dur, t - now1.at);
+  }
+
+  function moveFocus(dir) {
+    const all = getButtons().filter((b) => !b.disabled);
+    if (all.length === 0) return;
+    const cur = all.find((b) => b.id === focusId) || all[0];
+    const cx = cur.x + cur.w / 2;
+    const cy = cur.y + cur.h / 2;
+    let best = null;
+    let bestScore = Infinity;
+    all.forEach((b) => {
+      const dx = b.x + b.w / 2 - cx;
+      const dy = b.y + b.h / 2 - cy;
+      const along = { left: -dx, right: dx, up: -dy, down: dy }[dir];
+      if (b === cur || along < 6) return;
+      const score = along + (dir === "left" || dir === "right" ? Math.abs(dy) * 3 : Math.abs(dx) * 0.8);
+      if (score < bestScore) {
+        bestScore = score;
+        best = b;
+      }
+    });
+    if (best) {
+      focusId = best.id;
+      beep(500, 0.02);
+    }
+  }
+
+  function handle(action) {
+    if (action === "a") {
+      if (now1 && SKIP.includes(now1.e.t) && !overlay) skip();
+      else if (focusId) press(focusId);
+    } else if (action === "b") {
+      if (overlay === "deed") overlay = deedFrom;
+      else if (overlay) overlay = "";
+      else askQuit();
+    } else moveFocus(action);
+  }
+
+  const KEYS = {
+    ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down",
+    ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right",
+    KeyZ: "a", Space: "a", Enter: "a",
+    KeyX: "b", KeyB: "b", Escape: "b", Backspace: "b", ShiftLeft: "b", ShiftRight: "b"
+  };
+
+  window.addEventListener("keydown", (e) => {
+    if (!active) return;
+    const action = KEYS[e.code];
+    if (!action && e.code !== "KeyM") return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (!action || e.repeat) return;
+    handle(action);
+  }, true);
+
+  document.querySelectorAll("[data-action]").forEach((el) => {
+    const action = el.dataset.action;
+    el.addEventListener("pointerdown", (e) => {
+      if (!active) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      initAudio();
+      if (action === "menu") return;
+      el.classList.add("active");
+      handle(action);
+    }, true);
+    ["pointerup", "pointercancel", "pointerleave"].forEach((type) => el.addEventListener(type, () => {
+      if (active) el.classList.remove("active");
+    }, true));
+  });
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!active) return;
+    e.preventDefault();
+    initAudio();
+    const r = canvas.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * W;
+    const y = ((e.clientY - r.top) / r.height) * H;
+    const hit = getButtons().find((b) => x >= b.x - 2 && x <= b.x + b.w + 2 && y >= b.y - 2 && y <= b.y + b.h + 2);
+    if (hit) {
+      if (!hit.disabled) focusId = hit.id;
+      press(hit.id);
+      return;
+    }
+    if (phase !== "play" || introOn() || overlay === "help" || overlay === "quit") return;
+    // Toccando una casella si apre la sua scheda
+    const i = B.cellAt(x, y);
+    if (i >= 0 && CELLS[i].price) {
+      beep(560, 0.03);
+      if (overlay === "deed" && deed === i) overlay = "";
+      else openDeed(i);
+    } else if (overlay === "deed" || overlay === "mine") {
+      if (i >= 0) overlay = "";
+    } else skip();
+  });
+
+  // ----------------------------------------
+  // 5. DISEGNO
+  // ----------------------------------------
+  const title = (str, y, size = 15, color = INK2) => B.text(c, str, MID, y, size, color, "center", PANEL.w - 16);
+
+  function drawColosseum() {
+    B.paintColosseum(c, MID, 97, 1);
+  }
+
+  // Ritratto col bordo del suo colore
+  const face = (p, x, y, r, dim = false) => ART.drawPortrait(c, game.players[p].id, x, y, r, { ring: SEATS[p], dim });
+
+  // Il centro racconta il fatto in corso
+  const SCENES = {
+    turn(e) {
+      drawColosseum();
+      title(e.p === mySeat() ? "TOCCA A TE" : `TOCCA A ${who(e.p).toUpperCase()}`, 209, 14);
+    },
+    roll(e, k) {
+      const spin = clamp(k / 0.62);
+      const n = spin < 1 ? 1 + (Math.floor(k * 34) * 5 + e.p) % 6 : e.n;
+      const hop = Math.abs(Math.sin(spin * Math.PI * 2.5)) * (1 - spin) * 46;
+      if (now1.beat !== n && spin < 1) {
+        now1.beat = n;
+        beep(300 + n * 40, 0.02);
+      }
+      B.drawDie(c, n, MID, 140 - hop, 58 * (spin === 1 ? 1 + 0.12 * (1 - clamp((k - 0.62) / 0.15)) : 1), (1 - spin) * 9);
+      title(e.p === mySeat() ? "TIRI IL DADO" : `TIRA ${who(e.p).toUpperCase()}`, 203, 12, SOFT);
+    },
+    walk(e) {
+      drawColosseum();
+      if (e.n === shown.die) B.drawDie(c, e.n, MID, 202, 24);
+    },
+    fly(e) {
+      drawColosseum();
+      title("IN PRIGIONE!", 209, 15, "#c22338");
+    },
+    salary(e) { drawBig(e.p, "PASSA DAL VIA", `+${money(e.n)}`, "#2a9d4a"); },
+    cash(e) { drawBig(e.p, who(e.p).toUpperCase(), `${e.n > 0 ? "+" : ""}${money(e.n)}`, e.n > 0 ? "#2a9d4a" : "#c22338"); },
+    bail(e) { drawBig(e.p, "ESCE DI PRIGIONE", money(e.n), "#c22338"); },
+    buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
+    build(e) { drawDeal(e, "NUOVA CASA!"); },
+    sell(e) { drawDeal(e, `VENDE ${who(e.p).toUpperCase()}`); },
+    rent(e) {
+      const mine = e.p === mySeat();
+      face(e.p, 126, 118, 22);
+      face(e.to, 270, 118, 22);
+      B.poly(c, [[176, 113], [206, 113], [206, 106], [221, 118], [206, 130], [206, 123], [176, 123]], "#8fa3b0");
+      title(money(e.n), 174, 24, "#c22338");
+      title(`${mine ? "Paghi" : `${who(e.p)} paga`} l'affitto di ${CELLS[e.i].name}`, 199, 10.5, SOFT);
+    },
+    poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
+    jail(e) { drawJail(e.p, "IN PRIGIONE!", `Fuori tra ${BANKROLL.JAIL_TURNS} turni, o pagando ${money(BANKROLL.BAIL)}`); },
+    stay(e) { drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce"); },
+    card(e, k) {
+      const flip = clamp(k / 0.12);
+      const { text, cash, each, to } = BANKROLL.CARDS[e.card];
+      c.save();
+      c.translate(MID, 144);
+      c.scale(Math.max(0.04, ease(flip)), 1);
+      B.box(c, -92, -70, 184, 140, 10, "rgba(20, 40, 60, 0.2)");
+      B.box(c, -92, -73, 184, 140, 10, "#ffffff");
+      B.box(c, -87, -68, 174, 130, 7, null, 1.6, "#35b56a");
+      B.drawIcon(c, "luck", 0, -62, 1);
+      B.paragraph(c, text, 0, 4, 11.5, INK2, 156);
+      const n = cash || each;
+      const sub = n ? `${n > 0 ? "+" : ""}${money(n)}${each ? (each > 0 ? " da ognuno" : " a ognuno") : ""}` : `Vai a: ${CELLS[to].name}`;
+      B.text(c, sub, 0, 50, 14, n ? (n > 0 ? "#2a9d4a" : "#c22338") : "#3a86d8");
+      c.restore();
+    },
+    duel(e, k) {
+      const roll = clamp((k - 0.12) / 0.45);
+      const n = (v, s) => (roll < 1 ? 1 + (Math.floor(k * 50) * 5 + s) % 6 : v);
+      const won = roll === 1;
+      title("SFIDA NELL'ARENA", 84, 14, "#c22338");
+      [[e.p, e.a, 134, e.n > 0], [e.to, e.b, 262, e.n < 0]].forEach(([p, v, x, wins1], s) => {
+        face(p, x, 120, 20, won && !wins1);
+        B.drawDie(c, n(v, s * 3), x, 172, 34, (1 - roll) * 8 * (s ? -1 : 1));
+        if (won && wins1) ART.drawCrown(c, x, 92 + 6 * (1 - clamp((k - 0.57) / 0.1)), 15);
+      });
+      title("VS", 146, 16, SOFT);
+      if (won) title(`${who(e.n > 0 ? e.p : e.to)} vince ${money(Math.abs(e.n))}`, 214, 12);
+    },
+    put(e) {
+      title(`${who(e.p).toUpperCase()} METTE ALL'ASTA`, 96, 13);
+      B.drawTile(c, e.i, MID - 48, 118, 96, 44, 0);
+      title("Cosa offrono gli altri?", 194, 11, SOFT);
+    },
+    offer(e) {
+      face(e.p, MID, 108, 20);
+      title(`${who(e.p)} offre`, 152, 12, SOFT);
+      B.drawTile(c, e.i, MID - 40, 164, 80, 34, 0);
+    },
+    trade(e, k) {
+      const m = ease(clamp((k - 0.2) / 0.45));
+      title("AFFARE FATTO!", 88, 15, "#2a9d4a");
+      face(e.p, 124, 126, 20);
+      face(e.to, 272, 126, 20);
+      const arc = Math.sin(m * Math.PI) * 14;
+      B.drawTile(c, e.i, 92 + 148 * m, 160 - arc, 64, 28, 0);
+      B.drawTile(c, e.j, 240 - 148 * m, 160 + arc, 64, 28, 0);
+      title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 213, 11, SOFT);
+    },
+    noTrade() { drawIconScene("auction", "ASTA", "Nessuno scambio"); },
+    noAuction() { drawIconScene("auction", "ASTA", "Non c'è niente da scambiare"); },
+    secret() {
+      B.box(c, MID - 34, 90, 68, 68, 10, "#241f33", 2.4, GOLD);
+      B.text(c, "?", MID, 141, 48, GOLD);
+      title("Ancora non succede niente", 192, 11.5, SOFT);
+    },
+    again(e) {
+      B.drawDie(c, 6, MID, 132, 50);
+      title(e.p === mySeat() ? "SEI! TIRI ANCORA" : `SEI! ${who(e.p).toUpperCase()} RITIRA`, 196, 14);
+    },
+    out(e, k) {
+      face(e.p, MID, 124, 30, k > 0.35);
+      if (k > 0.35) {
+        c.save();
+        c.translate(MID, 124);
+        c.rotate(-0.16);
+        const s = 1 + (1 - clamp((k - 0.35) / 0.1)) * 0.8;
+        c.scale(s, s);
+        B.box(c, -62, -14, 124, 28, 4, "#ffffff", 2.4, "#c22338");
+        B.text(c, "BANCAROTTA", 0, 6, 16, "#c22338");
+        c.restore();
+      }
+      title(`${who(e.p)} è fuori: le sue proprietà tornano libere`, 196, 10.5, SOFT);
+    },
+    over() { drawColosseum(); }
+  };
+
+  function drawBig(p, head, big, color, size = 24) {
+    face(p, MID, 106, 24);
+    title(head, 156, 12, SOFT);
+    title(big, 188, size, color);
+  }
+
+  function drawDeal(e, head) {
+    const cell = CELLS[e.i];
+    title(head, 92, 14);
+    B.drawTile(c, e.i, MID - 52, 108, 104, 50, e.t === "build" ? shown.houses[e.i] : 0);
+    title(`${e.n > 0 ? "+" : ""}${money(e.n)}`, 192, 18, e.n > 0 ? "#2a9d4a" : "#c22338");
+    if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title("Ha tutto il colore: affitto doppio!", 213, 10, "#b3541e");
+  }
+
+  function drawJail(p, head, sub) {
+    face(p, MID, 118, 26);
+    for (let x = -24; x <= 24; x += 12) B.rect(c, MID + x - 1.6, 86, 3.2, 64, "#6d7a94");
+    B.rect(c, MID - 32, 84, 64, 4, "#6d7a94");
+    B.rect(c, MID - 32, 148, 64, 4, "#6d7a94");
+    title(head, 180, 15, "#c22338");
+    title(sub, 201, 10.5, SOFT);
+  }
+
+  function drawIconScene(icon, head, sub) {
+    B.drawIcon(c, icon, MID, 84, 2.2);
+    title(head, 176, 15);
+    title(sub, 199, 11.5, SOFT);
+  }
+
+  // Cosa c'è al centro quando aspetta una mossa
+  function drawChoice() {
+    const p = game.actor;
+    const mine = p === mySeat();
+    const player = game.players[p];
+    if (!mine) {
+      drawColosseum();
+      title(game.phase === "offer" ? `${who(p)} pensa a un'offerta...` : `${who(p)} ci pensa...`, 209, 11.5, SOFT);
+      return;
+    }
+    if (game.phase === "roll") {
+      drawColosseum();
+      B.drawDie(c, 5, 138, 203, 28);
+    }
+    if (game.phase === "jail") {
+      drawJailFace(p);
+      title(`Ti restano ${player.jail} ${player.jail === 1 ? "turno" : "turni"}`, 143, 11, SOFT);
+    }
+    if (game.phase === "buy") {
+      B.drawDeed(c, player.pos, 82, 78, 114);
+      B.text(c, money(CELLS[player.pos].price), 260, 95, 17, INK2);
+    }
+    if (game.phase === "duel") {
+      B.drawIcon(c, "arena", MID, 70, 2);
+      title("CHI SFIDI AI DADI?", 145, 14);
+      title(`Chi fa di più prende ${money(BANKROLL.DUEL)} dall'altro`, 162, 10, SOFT);
+    }
+    if (game.phase === "auction") {
+      title("ASTA: COSA METTI IN GIOCO?", 78, 12.5);
+      title("Gli altri ti offriranno una loro proprietà in cambio", 91, 8.8, SOFT);
+    }
+    if (game.phase === "offer") {
+      title(`${who(game.turn).toUpperCase()} CEDE ${CELLS[game.auction.i].name}`, 78, 12.5);
+      title(`Cosa offri in cambio? Se accetta, ${money(BANKROLL.TRADE_BONUS)} a testa`, 91, 8.8, SOFT);
+    }
+    if (game.phase === "accept") {
+      title(`PER ${CELLS[game.auction.i].name} TI OFFRONO`, 80, 13);
+      const list = Object.keys(game.auction.offers).map(Number);
+      list.forEach((k, i) => {
+        const x = MID - (list.length * 80 - 8) / 2 + i * 80;
+        face(k, x + 36, 106, 14);
+        B.drawTile(c, game.auction.offers[k], x + 4, 130, 64, 28, 0);
+      });
+    }
+  }
+
+  function drawJailFace(p) {
+    face(p, MID, 100, 20);
+    for (let x = -18; x <= 18; x += 9) B.rect(c, MID + x - 1.3, 75, 2.6, 50, "#6d7a94");
+    B.rect(c, MID - 25, 74, 50, 3, "#6d7a94");
+    B.rect(c, MID - 25, 124, 50, 3, "#6d7a94");
+  }
+
+  function drawDeedPanel() {
+    B.drawDeed(c, deed, 82, 78, 114, B.rentRow(game, deed));
+    const owner = BANKROLL.ownerOf(game, deed);
+    if (owner < 0) {
+      B.text(c, "LIBERA", 260, 94, 13, "#2a9d4a");
+      B.text(c, money(CELLS[deed].price), 260, 113, 14, INK2);
+      return;
+    }
+    face(owner, 222, 98, 12);
+    B.text(c, owner === mySeat() ? "È TUA" : who(owner).toUpperCase(), 241, 95, 11, INK2, "left", 74);
+    B.text(c, `affitto ${money(BANKROLL.rentOf(game, deed))}`, 241, 108, 8.6, SOFT, "left", 74);
+  }
+
+  function drawPlates(t) {
+    B.text(c, "Vince chi arriva", 439, 13, 7.4, "#cfd3d8");
+    B.text(c, `a ${money(game.goal)}`, 439, 25, 10, "#8ddb3c");
+    game.players.forEach((player, p) => {
+      const y = plateY(p);
+      const on = shown.turn === p && !shown.out[p];
+      if (on) B.box(c, 401, y, 76, 46, 8, "rgba(255, 255, 255, 0.15)");
+      face(p, 417, y + 22.5, 11.5, shown.out[p]);
+      if (shown.jail[p] && !shown.out[p]) for (let x = -7; x <= 7; x += 7) B.rect(c, 417 + x - 0.8, y + 11, 1.6, 23, "#cfd8e6");
+      if (shown.out[p]) {
+        B.text(c, "FUORI", 433, y + 26, 9.6, "#a8a4ae", "left");
+        return;
+      }
+      B.text(c, money(shown.cash[p]), 433, y + 21, 9.6, shown.cash[p] < 0 ? "#ff8b8b" : "#ffffff", "left", 42);
+      B.text(c, money(shownWorth(p)), 433, y + 33, 8.2, "#8ddb3c", "left", 42);
+    });
+    // Le cifre che salgono: verdi se entrano, rosse se escono
+    floats.forEach((f) => {
+      const k = (t - f.at) / 1500;
+      c.save();
+      c.globalAlpha = clamp((1 - k) * 2.5);
+      const label = `${f.n > 0 ? "+" : ""}${money(f.n)}`;
+      B.box(c, 404, plateY(f.p) - 5 - k * 7, 70, 14, 7, f.n > 0 ? "#2a9d4a" : "#c22338");
+      B.text(c, label, 439, plateY(f.p) + 5.4 - k * 7, 9.4, "#ffffff", "center", 62);
+      c.restore();
+    });
+    B.text(c, game.rounds ? `Turno ${shown.round} di ${game.rounds}` : `Turno ${shown.round}`, 439, 246, 7.8, "#cfd3d8");
+  }
+
+  function drawPawns(t) {
+    const e = now1 && now1.e;
+    const k = now1 ? clamp((t - now1.at) / now1.dur) : 0;
+    // Prima chi sta fermo, poi chi si muove, così resta davanti
+    const order = BANKROLL.alive({ players: shown.out.map((out) => ({ out })) }).sort((a, b) => (a === shown.turn) - (b === shown.turn));
+    order.forEach((p) => {
+      const { id } = game.players[p];
+      if (e && e.t === "walk" && e.p === p) {
+        const pos = e.from + Math.min(e.n, (t - now1.at) / stepMs(e) / pace());
+        const step = Math.floor(pos);
+        if (now1.beat !== step) {
+          now1.beat = step;
+          beep(420 + (step % 2) * 60, 0.02, "triangle");
+        }
+        const [x, y] = B.trackAt(pos);
+        B.drawPawn(c, id, p, x, y, { dir: B.heading(pos), walk: pos < e.from + e.n, lift: Math.abs(Math.sin((pos % 1) * Math.PI)) * 3, mark: true });
+        return;
+      }
+      if (e && e.t === "fly" && e.p === p) {
+        const [ax, ay] = B.trackAt(shown.pos[p]);
+        const [bx, by] = B.trackAt(e.to);
+        const m = ease(k);
+        B.drawPawn(c, id, p, ax + (bx - ax) * m, ay + (by - ay) * m, { flying: true, lift: Math.sin(m * Math.PI) * 60, angle: m * Math.PI * 4 });
+        return;
+      }
+      // Chi sta sulla stessa casella si mette di fianco
+      const mates = order.filter((q) => shown.pos[q] === shown.pos[p]).sort((a, b) => a - b);
+      const i = mates.indexOf(p);
+      const [x, y] = B.trackAt(shown.pos[p]);
+      const side = shown.pos[p] % 16 > 0 && shown.pos[p] % 16 < 8;
+      const off = (i - (mates.length - 1) / 2) * 13;
+      B.drawPawn(c, id, p, clamp(x + (side ? 0 : off), 55, 341), clamp(y + (side ? off : 0), 57, 253), { mark: p === shown.turn && !queue.length });
+    });
+  }
+
+  function drawBits(t) {
+    bits.forEach((b) => {
+      if (b.bill) {
+        const k = clamp((t - b.at) / b.dur);
+        if (k <= 0) return;
+        const m = ease(k);
+        B.drawBill(c, b.x0 + (b.x1 - b.x0) * m, b.y0 + (b.y1 - b.y0) * m - Math.sin(m * Math.PI) * 34, 7, b.spin + k * 9);
+        return;
+      }
+      if (b.cash) {
+        B.drawBill(c, b.x, b.y, b.size, b.spin, Math.min(1, b.life * 2));
+        return;
+      }
+      c.save();
+      c.globalAlpha = Math.min(1, b.life * 3);
+      c.translate(b.x, b.y);
+      c.rotate(b.spin);
+      c.fillStyle = b.color;
+      c.fillRect(-b.size / 2, -b.size / 2, b.size, b.size);
+      c.restore();
+    });
+  }
+
+  function drawPlay(t) {
+    B.drawBoard(c, shown.own, shown.houses);
+    const e = now1 && now1.e;
+    const spot = overlay === "deed" ? deed : e && ["buy", "rent", "build", "sell", "poor"].includes(e.t) ? e.i : idle() && game.phase === "buy" ? game.players[game.turn].pos : -1;
+    if (spot >= 0) B.drawGlow(c, spot, t);
+    c.save();
+    ART.roundRect(c, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6);
+    c.clip();
+    if (overlay === "deed") drawDeedPanel();
+    else if (overlay === "mine") {
+      title("LE TUE PROPRIETÀ", 78, 13);
+      title(canManage() ? "Toccane una per costruire o vendere" : "Toccane una per vedere la scheda", 91, 8.8, SOFT);
+    } else if (e) SCENES[e.t](e, clamp((t - now1.at) / now1.dur));
+    else if (introOn()) drawColosseum();
+    else if (game.phase !== "over") drawChoice();
+    c.restore();
+    drawPawns(t);
+    drawPlates(t);
+  }
+
+  function dim(alpha) {
+    c.fillStyle = `rgba(16, 20, 30, ${alpha})`;
+    c.fillRect(0, 0, W, H);
+  }
+
+  const EMPTY = { own: {}, houses: {} };
+
+  function drawLobby() {
+    B.drawBoard(c, EMPTY.own, EMPTY.houses);
+    dim(0.72);
+    B.box(c, 40, 56, 400, 170, 12, "#ffffff");
+    c.save();
+    c.shadowColor = "rgba(0, 0, 0, 0.5)";
+    c.shadowBlur = 8;
+    B.text(c, "BANKROLL", W / 2, 38, 27, "#ffffff");
+    c.restore();
+    [["VINCE CHI HA", 92], ["DURATA", 124], ["AVVERSARI", 156]].forEach(([label, y]) => B.text(c, label, 60, y, 10.5, SOFT, "left"));
+    const ids = [me, ...botPool().slice(0, setup.bots)];
+    ids.forEach((id, i) => {
+      const x = W / 2 + (i - (ids.length - 1) / 2) * 74;
+      ART.drawPortrait(c, id, x, 189, 14, { ring: id === me ? "#35a853" : "#8fa3b0" });
+      B.text(c, id === me ? "TU" : nameOf(id).toUpperCase(), x, 219, 8.6, INK2);
+      if (wins[id]) B.text(c, `${wins[id]} V`, x + 27, 193, 8.6, "#e09a14");
+    });
+  }
+
+  function drawIntro(t) {
+    const s = (t - introAt) / 1000;
+    const opening = clamp((s - (INTRO_MS / 1000 - 0.7)) / 0.7);
+    ART.drawCurtain(c, ease(clamp(s / 0.35)) * (1 - ease(opening)));
+    const show = clamp((s - 0.35) / 0.3);
+    if (show <= 0 || opening >= 1) return;
+    c.save();
+    c.globalAlpha = show * (1 - Math.min(1, opening * 1.8));
+    const pop = 1 + (1 - show) * 0.6;
+    B.text(c, "BANKROLL", W / 2 + 2, 130, 44 * pop, "#3a0a12");
+    B.text(c, "BANKROLL", W / 2, 128, 44 * pop, GOLD);
+    B.text(c, `Vince chi arriva a ${money(game.goal)}`, W / 2, 158, 14, "#fdf3d3");
+    game.players.forEach((player, p) => face(p, W / 2 + (p - (game.players.length - 1) / 2) * 60, 200, 18));
+    c.restore();
+  }
+
+  // Finale: il vincitore al centro sotto una pioggia di banconote, gli altri in fila sotto
+  function drawEnd(t) {
+    const s = (t - endAt) / 1000;
+    B.drawBoard(c, shown.own, shown.houses);
+    dim(clamp(s / 0.5) * 0.78);
+    const { winner, players } = game;
+    ART.drawRays(c, W / 2, 104, 190, s * 0.5, clamp((s - 0.4) / 0.6) * 0.8);
+    if (s > 0.5 && bits.length < 46 && Math.random() < 0.35) {
+      bits.push({ cash: true, rain: true, x: Math.random() * W, y: -10, vx: (Math.random() - 0.5) * 20, vy: 34 + Math.random() * 40, life: 9, size: 6 + Math.random() * 3, spin: Math.random() * 6 });
+    }
+    drawBits(t);
+    const pop = ease(clamp(s / 0.5));
+    if (pop <= 0) return;
+    face(winner, W / 2, 96, 38 * pop);
+    const fall = clamp((s - 0.6) / 0.45);
+    if (fall > 0) ART.drawCrown(c, W / 2, -20 + 64 * fall * fall, 40);
+    c.save();
+    c.globalAlpha = clamp((s - 1) / 0.4);
+    const mine = players[winner].id === me;
+    B.text(c, mine ? "HAI VINTO!" : `VINCE ${who(winner).toUpperCase()}!`, W / 2, 162, 24, GOLD, "center", 400);
+    const rich = BANKROLL.netWorth(game, winner) >= game.goal;
+    const why = rich ? "Obiettivo raggiunto" : BANKROLL.alive(game).length === 1 ? "Gli altri sono in bancarotta" : "Il più ricco alla fine dei turni";
+    B.text(c, `${why}: ${money(BANKROLL.netWorth(game, winner))}`, W / 2, 178, 10.5, "#e8e4ee");
+    const rest = players.map((_, p) => p).filter((p) => p !== winner).sort((a, b) => players[a].place - players[b].place);
+    rest.forEach((p, i) => {
+      const x = W / 2 + (i - (rest.length - 1) / 2) * 118;
+      face(p, x - 30, 212, 13, players[p].out);
+      B.text(c, `${players[p].place}° ${who(p)}`, x - 11, 210, 9.6, "#ffffff", "left", 66);
+      B.text(c, players[p].out ? "bancarotta" : money(BANKROLL.netWorth(game, p)), x - 11, 222, 9, players[p].out ? "#ff8b8b" : "#8ddb3c", "left", 66);
+    });
+    c.restore();
+  }
+
+  function drawHelp() {
+    B.box(c, 20, 10, W - 40, 236, 12, "#ffffff");
+    B.text(c, "COME FUNZIONA", W / 2, 32, 15, INK2);
+    [
+      ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
+      ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
+      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto raddoppia e puoi costruire fino a 3 case."]],
+      ["TRASPORTI", ["Porto, treno e aereo: più ne hai, più rendono."]],
+      ["ARENA", ["Scegli un rivale: chi fa di più col dado prende 150 $ dall'altro."]],
+      ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
+      ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ e tiri."]],
+      ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]]
+    ].reduce((y, [head, lines]) => {
+      B.text(c, head, 34, y, 9.4, "#c22338", "left");
+      lines.forEach((line, i) => B.text(c, line, 112, y + i * 12, 9.4, INK2, "left", 336));
+      return y + lines.length * 12 + 7;
+    }, 53);
+  }
+
+  function loop(t) {
+    if (!active) return;
+    // Il browser a volte azzera il canvas: la scala si rimette a ogni fotogramma
+    c.setTransform(B.SCALE, 0, 0, B.SCALE, 0, 0);
+    updateBits(Math.min(0.05, (t - lastT) / 1000 || 0), t);
+    lastT = t;
+    if (overlay !== "quit" && overlay !== "help") stepMatch(t);
+    else {
+      // In pausa: la scena riprende da dov'era
+      const gone = Math.min(100, t - pausedAt);
+      if (now1) now1.at += gone;
+      if (botAt) botAt += gone;
+    }
+    pausedAt = t;
+    if (phase === "lobby") drawLobby();
+    else if (phase === "end") drawEnd(t);
+    else {
+      drawPlay(t);
+      drawBits(t);
+    }
+    if (overlay === "help" || overlay === "quit") dim(0.6);
+    if (overlay === "help") drawHelp();
+    if (overlay === "quit") {
+      B.box(c, 80, 88, 320, 112, 12, "#ffffff");
+      B.text(c, "LASCI LA PARTITA?", W / 2, 116, 16, INK2);
+      B.text(c, "Quello che hai costruito andrà perso", W / 2, 135, 10.5, SOFT);
+    }
+    const buttons = getButtons();
+    if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
+      // I tasti piccoli di lato non si scelgono da soli: premere A a vuoto non deve aprirli
+      const main = buttons.filter((b) => !b.disabled && !["help", "exit", "quit"].includes(b.id));
+      const first = main.find((b) => b.id === "start" || b.id === "stay") || main[0];
+      focusId = first ? first.id : "";
+    }
+    buttons.forEach((b) => {
+      if (b.tone !== "tile") {
+        B.drawButton(c, b, b.id === focusId);
+        return;
+      }
+      B.drawTile(c, b.cell, b.x, b.y, b.w, b.h, BANKROLL.housesOn(game, b.cell));
+      if (b.id === focusId) B.box(c, b.x - 1.6, b.y - 1.6, b.w + 3.2, b.h + 3.2, 5, null, 1.8);
+    });
+    if (phase === "play" && introOn()) drawIntro(t);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  // ----------------------------------------
+  // 6. APERTURA E CHIUSURA (mette in pausa game.js senza toccarlo)
+  // ----------------------------------------
+  let pausedAt = 0;
+
+  function clearRpgInputs() {
+    document.querySelectorAll("[data-action].active").forEach((el) => el.classList.remove("active"));
+    for (const k in inputDown) inputDown[k] = false;
+    if (typeof clearJustPressed === "function") clearJustPressed();
+  }
+
+  function openBankroll() {
+    if (active) return;
+    initAudio();
+    dialogue.active = false;
+    gameStarted = false;
+    clearRpgInputs();
+    active = true;
+    me = window.ONLINE ? ONLINE.getCharacter() : "nick";
+    phase = "lobby";
+    game = null;
+    shown = null;
+    queue = [];
+    now1 = null;
+    overlay = "";
+    focusId = "";
+    bits = [];
+    floats = [];
+    wins = {};
+    introAt = -9999;
+    setup.bots = Math.min(3, botPool().length);
+    IDS.forEach(ART.getPortrait);
+    canvas.style.display = "block";
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function closeBankroll() {
+    if (!active) return;
+    active = false;
+    cancelAnimationFrame(rafId);
+    canvas.style.display = "none";
+    clearRpgInputs();
+    gameStarted = true;
+  }
+
+  // Stanza chiusa mentre si gioca: si torna al titolo, quindi anche il gioco si chiude
+  window.addEventListener("online-room-closed", closeBankroll);
+
+  // ----------------------------------------
+  // 7. CANCELLO IV
+  // ----------------------------------------
+  EXTRA.setInteract("colosseo", "cancello_arena_4", (g) => {
+    if (!isOnline() && state.party.length === 0) {
+      g.say("CANCELLO IV", [
+        "Un tabellone grande come una piazza, un dado e un sacco di banconote.",
+        "Da solo contro chi giochi? Torna con almeno un amico della compagnia, oppure entra in ONLINE dal titolo."
+      ]);
+      return;
+    }
+    g.ask("CANCELLO IV • BANKROLL", "Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. Per ora si gioca contro il computer.", [
+      { text: "Gioca", action: openBankroll },
+      {
+        text: "Come si gioca?",
+        action: () => g.say("CANCELLO IV • BANKROLL", [
+          "Tiri un dado e vai avanti. Se la città è libera puoi comprarla: da lì in poi chi ci arriva ti paga l'affitto.",
+          "Con tutte le città di un colore l'affitto raddoppia e puoi costruire fino a 3 case su ognuna.",
+          "Vince chi arriva per primo al patrimonio scelto all'inizio. Chi scende sotto i -500 $ è fuori."
+        ])
+      },
+      { text: "Magari dopo", action: () => {} }
+    ]);
+  });
+
+  window.BANKROLL_TABLE = { open: openBankroll, close: closeBankroll, isOpen: () => active, getGame: () => game };
+})();

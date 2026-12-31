@@ -1,6 +1,6 @@
 // ==========================================
 // EXTRA/COLOSSEO.JS - Arena di Vallà (stradina di rocce + piazzale col Colosseo + interno)
-// Base ed estetica: i minigiochi si agganceranno ai 3 cancelli (vedi sezione 5)
+// Base ed estetica: i minigiochi si agganceranno ai cancelli (vedi sezione 5)
 // Mappe e portali stanno in data.js (piazzale_arena e colosseo), qui ci sono grafica e interazioni
 // ==========================================
 (function () {
@@ -28,7 +28,8 @@
   const GATES = [
     { id: "cancello_arena_1", num: "I", sign: "AI LEONI!", col: 7, open: true },
     { id: "cancello_arena_2", num: "II", sign: "POKER", col: 11, open: true },
-    { id: "cancello_arena_3", num: "III", sign: "BISCA", col: 15, open: true }
+    { id: "cancello_arena_3", num: "III", sign: "BISCA", col: 15, open: true },
+    { id: "cancello_arena_4", num: "IV", sign: "BANKROLL", col: 17, row: 7, open: true }
   ];
 
   function makeBuffer(w, h) {
@@ -1002,7 +1003,46 @@
     c.restore();
   }
 
-  const GATE_ART = { I: paintLionDen, II: paintPokerRoom, III: paintTavern };
+  // Dietro il cancello di Bankroll: un palazzo tra le banconote
+  const BANK_COLORS = { k: "#1c1720", w: "#fffaf0", s: "#d9cba8", d: "#a8966c", g: "#59b36a", l: "#d6f5d9", o: "#ffd166" };
+  const BANK = [
+    ".........k.........",
+    ".......kkwkk.......",
+    ".....kkwwwwwkk.....",
+    "...kkwwwwowwwwkk...",
+    ".kkwwwwwoowwwwwwkk.",
+    "kwwwwwwwwowwwwwwwwk",
+    "kkkkkkkkkkkkkkkkkkk",
+    ".kwskddkwskddkwsk..",
+    ".kwskddkwskddkwsk..",
+    ".kwskddkwskddkwsk..",
+    ".kwskddkwskddkwsk..",
+    ".kwskddkwskddkwsk..",
+    ".kwskddkwskddkwsk..",
+    "kkkkkkkkkkkkkkkkkkk",
+    "ksssssssssssssssssk",
+    "kkkkkkkkkkkkkkkkkkk",
+    "kgggggggkkkgggggggk",
+    "kgglllggkkkgglllggk",
+    "kgggggggkkkgggggggk",
+    "kkkkkkkkkkkkkkkkkkk"
+  ];
+  function paintBank(c, cx, base) {
+    c.save();
+    c.beginPath();
+    c.arc(cx, base - 23, 11, Math.PI, 0);
+    c.lineTo(cx + 11, base);
+    c.lineTo(cx - 11, base);
+    c.clip();
+    c.fillStyle = "#1f5a7a";
+    c.fillRect(cx - 11, base - 34, 22, 34);
+    c.fillStyle = "#2f7da3";
+    c.fillRect(cx - 9, base - 30, 18, 22);
+    paintSprite(c, BANK, BANK_COLORS, cx - 9, base - 22);
+    c.restore();
+  }
+
+  const GATE_ART = { I: paintLionDen, II: paintPokerRoom, III: paintTavern, IV: paintBank };
 
   function paintGate(c, gate) {
     const cx = gate.col * TILE_SIZE + 16;
@@ -1167,7 +1207,7 @@
     paintCorridor(c, H);
 
     // Stendardi sul muro, tra un cancello e l'altro
-    [5.6, 9.5, 13.5, 17.4].forEach((col) => {
+    [5.6, 9.5, 13.5].forEach((col) => {
       const bx = col * TILE_SIZE;
       drawBanner(c, bx - 7, Math.round(wallFaceY(bx)) - PODIUM_H + 3, 14, 21);
     });
@@ -1354,6 +1394,7 @@
         if (Math.hypot((p.x - top.cx) / (top.rx - 6), (p.y - top.cy) / (top.ry - 4)) > 1) continue;
         // Niente pubblico sopra tribuna d'onore, targhe dei cancelli e corridoio
         if (Math.abs(p.x - SAND.cx) < (p.y > SAND.cy ? 70 : 58) && (p.y < 152 || p.y > SAND.cy)) continue;
+        if (GATES.some((g) => g.row && Math.abs(p.x - g.col * TILE_SIZE - 16) < 44 && Math.abs(p.y - g.row * TILE_SIZE + 18) < 26)) continue;
         const inPodium = Math.pow((p.x - SAND.cx) / (SAND.rx + 14), 2) + Math.pow((p.y - PODIUM_TOP.cy) / (SAND.ry + 13), 2) < 1;
         if (inPodium || (p.y > SAND.cy && Math.hypot((p.x - SAND.cx) / (SAND.rx + 16), (p.y - 14 - SAND.cy) / (SAND.ry + 10)) < 1)) continue;
         const key = `${col},${row}`;
@@ -1750,12 +1791,13 @@
   });
 
   // Cancelli dei minigiochi: I = la corsa "Ai Leoni!" (minigame_corsa.js), II = poker (minigame_poker.js),
-  // III = la Bisca (minigame_bisca.js). Per una sfida nuova basta
+  // III = la Bisca (minigame_bisca.js), IV = Bankroll (minigame_bankroll.js). Per una sfida nuova basta
   // EXTRA.setInteract("colosseo", "cancello_arena_1", (game) => { ... })
   const GATE_LINES = {
     I: "Dietro le sbarre qualcuno sta tirando a lucido qualcosa. O qualcuno.",
     II: "Il cancello più importante, proprio sotto al trono vuoto. Qui si farà sul serio.",
-    III: "Si sente un rumore strano. Meglio non chiedere."
+    III: "Si sente un rumore strano. Meglio non chiedere.",
+    IV: "Qualcuno sta contando dei soldi. Ad alta voce."
   };
 
   GATES.forEach((gate) => {
@@ -1763,7 +1805,7 @@
       id: gate.id,
       type: "invisible",
       x: gate.col,
-      y: 5,
+      y: gate.row || 5,
       interact: (game) => {
         game.say(`CANCELLO ${gate.num}`, [
           GATE_LINES[gate.num],

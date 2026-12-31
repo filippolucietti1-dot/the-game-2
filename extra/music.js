@@ -237,6 +237,35 @@
       ]
     },
 
+    // Bankroll al Colosseo: passeggiata allegra da giro del mondo
+    bankroll: {
+      bpm: 112,
+      leadWave: "triangle",
+      bassWave: "triangle",
+      leadVol: 0.03,
+      bassVol: 0.06,
+      lead: [
+        "E4", null, "G4", null, "C5", null, "B4", "A4",
+        "G4", null, null, "E4", "G4", null, null, null,
+        "F4", null, "A4", null, "D5", null, "C5", "A4",
+        "B4", null, null, "G4", "D4", null, null, null,
+        "E4", null, "G4", null, "C5", null, "E5", "D5",
+        "C5", null, null, "A4", "C5", null, null, null,
+        "F4", null, "A4", "C5", "B4", null, "G4", null,
+        "C5", null, "G4", null, "C5", null, null, null
+      ],
+      bass: [
+        "C3", null, "G2", null, "C3", null, "G2", null,
+        "E2", null, "G2", null, "C3", null, "G2", null,
+        "D2", null, "A2", null, "D2", null, "F2", null,
+        "G2", null, "D3", null, "G2", null, "B2", null,
+        "C3", null, "G2", null, "C3", null, "G2", null,
+        "A2", null, "E2", null, "A2", null, "E2", null,
+        "F2", null, "A2", null, "G2", null, "B2", null,
+        "C3", null, "G2", null, "C3", null, null, null
+      ]
+    },
+
     // Ai Leoni! al Colosseo: marcia di trombe e tamburi
     corsa: {
       bpm: 126,
@@ -349,6 +378,7 @@
     if (isVisible("reggaeCanvas")) return null;
     if (isVisible("pokerCanvas")) return "poker";
     if (isVisible("biscaCanvas")) return "bisca";
+    if (isVisible("bankrollCanvas")) return "bankroll";
     if (isVisible("corsaCanvas")) return document.getElementById("corsaCanvas").dataset.quiet === "1" ? null : "corsa";
     const bossEl = document.getElementById("bossFinalBattle");
     if (bossEl) {
