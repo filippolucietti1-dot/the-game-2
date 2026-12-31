@@ -287,20 +287,7 @@
       box(c, x + 2, y - 19, 2, 41, "#8a6242");
       box(c, x + 24, y - 19, 2, 41, "#8a6242");
       block(c, x, y - 14, T, 4, 4, "#a17a4c", "#6b4a2c");
-      c.fillStyle = "#c79a1c";
-      c.strokeStyle = INK;
-      c.lineWidth = 1.5;
-      c.beginPath();
-      c.moveTo(x + 11, y - 10);
-      c.quadraticCurveTo(x + 7, y + 2, x + 4.5, y + 9);
-      c.lineTo(x + 23.5, y + 9);
-      c.quadraticCurveTo(x + 21, y + 2, x + 17, y - 10);
-      c.closePath();
-      c.fill();
-      c.stroke();
-      box(c, x + 10, y - 6, 2, 12, "#f3d468");
-      box(c, x + 6, y + 6, 16, 2, "#8b6d12");
-      box(c, x + 12, y + 10, 4, 4, INK);
+      // il bronzo dondola: lo disegna drawBell
     },
     alambicco(c, x, y) {
       block(c, x + 1, y + 9, 26, 14, 10, "#3c4654", "#252c37");
@@ -464,6 +451,29 @@
       box(c, 4, 6, 10, 2, "#fdf3d3");
     }
   ];
+
+  // La campana vera e propria: swing va da 1 (appena colpita) a 0
+  function drawBell(c, x, y, swing, t) {
+    c.save();
+    c.translate(x + 14, y - 11);
+    c.rotate(Math.sin(t * 11) * 0.5 * swing);
+    c.translate(-x - 14, 11 - y);
+    c.fillStyle = "#c79a1c";
+    c.strokeStyle = INK;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(x + 11, y - 10);
+    c.quadraticCurveTo(x + 7, y + 2, x + 4.5, y + 9);
+    c.lineTo(x + 23.5, y + 9);
+    c.quadraticCurveTo(x + 21, y + 2, x + 17, y - 10);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    box(c, x + 10, y - 6, 2, 12, "#f3d468");
+    box(c, x + 6, y + 6, 16, 2, "#8b6d12");
+    box(c, x + 12, y + 10, 4, 4, INK);
+    c.restore();
+  }
 
   function paintDecor(c, kind, cx, cy, variant) {
     const x = cx * T;
@@ -837,6 +847,7 @@
 
   // Mantello bianco a punta, due fessure per gli occhi e la croce tenuta davanti
   function drawFoe(c, a, x, y, band, clock) {
+    const cloth = a.gold ? ["#f2c230", "#ffe07a"] : ["#eceaf2", "#fbfafe"];
     const dir = dirOf(a.aim);
     const sway = a.moving ? Math.sin(a.walk * 4.7) * 1.6 : Math.sin(clock * 1.6 + a.x) * 0.5;
     const bob = a.moving ? Math.abs(Math.sin(a.walk * 4.7)) * 1.5 : 0;
@@ -864,7 +875,7 @@
     if (dir === "up") cross();
     // mantello
     c.lineJoin = "round";
-    c.fillStyle = a.hurt > 0 ? "#ffb3c1" : "#eceaf2";
+    c.fillStyle = a.hurt > 0 ? "#ffb3c1" : cloth[0];
     c.strokeStyle = INK;
     c.lineWidth = 1.5;
     c.beginPath();
@@ -884,7 +895,7 @@
       c.fillRect(x - 9, y - 12, 18, 4);
     }
     // cappuccio a punta
-    c.fillStyle = a.hurt > 0 ? "#ffc9d3" : "#fbfafe";
+    c.fillStyle = a.hurt > 0 ? "#ffc9d3" : cloth[1];
     c.beginPath();
     c.moveTo(x - 8, top + 13);
     c.quadraticCurveTo(x - 8, top + 1, x - side * 2 - sway * 0.8, top - 15);
@@ -1039,6 +1050,75 @@
     }
   }
 
+  // Cristiano d'oro: bagliore e scintille
+  function drawGold(c, a, x, y, t) {
+    glow(c, x, y - 16, 30, GOLD, 0.5 + Math.sin(t * 4) * 0.1);
+    drawFoe(c, a, x, y, "#fff6d0", t);
+    for (let i = 0; i < 4; i++) {
+      const k = (t * 0.9 + i / 4) % 1;
+      const px = x + Math.sin(i * 2.4 + Math.floor(t * 0.9 + i / 4)) * 14;
+      const py = y - 6 - i * 9;
+      const s = Math.sin(k * Math.PI) * 4;
+      box(c, px - s, py - 0.75, s * 2, 1.5, "#ffffff");
+      box(c, px - 0.75, py - s, 1.5, s * 2, "#ffffff");
+    }
+  }
+
+  // In preghiera: aureola e note che salgono
+  function drawPray(c, x, y, t) {
+    c.strokeStyle = GOLD;
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(x, y - 44 + Math.sin(t * 3) * 1.5, 9, 3.2, 0, 0, TAU);
+    c.stroke();
+    const k = (t * 0.7) % 1;
+    c.save();
+    c.globalAlpha *= 1 - k;
+    box(c, x + 12, y - 26 - k * 14, 2, 8, "#fdf3d3");
+    box(c, x + 9, y - 20 - k * 14, 5, 3, "#fdf3d3");
+    c.restore();
+  }
+
+  // Corsia della croce lanciata: si riempie, poi la croce parte
+  function drawLane(c, x, y, ang, len, r, k) {
+    c.save();
+    c.translate(x, y);
+    c.rotate(ang);
+    c.fillStyle = "rgba(239,71,111,0.2)";
+    c.fillRect(0, -r, len, r * 2);
+    c.fillStyle = "rgba(239,71,111,0.42)";
+    c.fillRect(0, -r, len * k, r * 2);
+    c.strokeStyle = "#ef476f";
+    c.lineWidth = 2;
+    c.strokeRect(0, -r, len, r * 2);
+    c.fillStyle = "rgba(255,209,102,0.85)";
+    for (let d = 20; d < len - 8; d += 34) {
+      c.beginPath();
+      c.moveTo(d, -6);
+      c.lineTo(d + 9, 0);
+      c.lineTo(d, 6);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  // Spicchio del colpo da vicino del Vescovo
+  function drawCone(c, x, y, ang, r, k) {
+    c.save();
+    c.fillStyle = "rgba(239,71,111,0.2)";
+    c.strokeStyle = "#ef476f";
+    c.lineWidth = 2;
+    [r, r * k].forEach((q, i) => {
+      c.beginPath();
+      c.moveTo(x, y);
+      c.arc(x, y, Math.max(1, q), ang - 1.1, ang + 1.1);
+      c.closePath();
+      c.fill();
+      if (!i) c.stroke();
+    });
+    c.restore();
+  }
+
   function drawCrown(c, x, y) {
     box(c, x - 9, y - 9, 18, 10, INK);
     box(c, x - 8, y - 3, 16, 3, "#d9a521");
@@ -1076,6 +1156,6 @@
   }
 
   window.JACKERS_ART = {
-    T, H, S, INK, GOLD, LOOKS, PAINT, floorArt, drawSurvivor, drawFoe, drawCake, drawPack, drawBullet, drawBoss, drawVial, drawHoly, drawWet, drawCrown, drawZone, weaponIcon, woodCross, neonSign, box, block, glow, plant, makeCanvas, dirOf
+    T, H, S, INK, GOLD, LOOKS, PAINT, floorArt, drawSurvivor, drawFoe, drawCake, drawPack, drawBullet, drawBoss, drawVial, drawHoly, drawWet, drawCrown, drawZone, drawLane, drawCone, drawBell, drawGold, drawPray, weaponIcon, woodCross, neonSign, box, block, glow, plant, makeCanvas, dirOf
   };
 })();

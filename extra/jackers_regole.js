@@ -31,9 +31,19 @@
   const RAID = 30;              // ultimi secondi: i soldi in tasca valgono solo in chiesa
   const HOLY = { stun: 4, boss: 1.5, r: 2, range: 5.5, speed: 11, start: 1, max: 2, back: 20, wait: 0.6 };
   const BOSS = {
-    at: 120, hp: [600, 850, 1100], speed: 2.5, windup: 0.6, wait: 1.9, reach: 2.2, start: 1.8, body: 0.8,
-    zone: { wait: 5, time: 1.15, r: 1.7, range: 7 }, loot: [100, 100, 100]
+    at: 120, hp: [720, 1000, 1300], speed: 2.5, windup: 0.6, wait: 1.9, reach: 2.2, start: 1.8, body: 0.8,
+    rest: 4.4, range: 8, loot: [100, 100, 100],
+    // I suoi attacchi da lontano: ognuno si vede in rosso prima di colpire
+    zone: { time: 1.15, r: 1.7 },                                          // anatema: un cerchio grande
+    hurl: { time: 0.85, speed: 11, r: 0.55, len: 9, dmg: 40, fan: 0.42 },  // croce lanciata (tre, sotto metà vita)
+    rain: { time: 0.95, gap: 0.26, n: 5, r: 1.05, dmg: 35, wide: 2.6 }     // pioggia di croci
   };
+  // Punti uccisione: non si perdono mai, e a fine partita diventano soldi
+  const POINTS = { foe: 1, turned: 3, gold: 5, boss: 10, money: 2 };
+  // Il Cristiano d'oro: non insegue, scappa. Si vede in una partita su tre
+  const GOLDEN = { odds: 1 / 3, from: 70, to: 175, stay: 25, hp: 120, speed: 4, loot: [50, 50, 50] };
+  // La campana della torre: tre rintocchi e i Cristiani si fermano a pregare
+  const BELL = { hits: 3, gap: 0.3, forget: 4, pray: 3, wait: 45 };
   const BOUNTY = 1.5;           // stendere chi porta la corona vale così
   // Secondi a terra: chi viene convertito torna prima di tutti
   const BACK = { convert: 1.5, friend: 4, early: 4, cross: 2.5, crossCpu: 8, tutti: 3 };
@@ -46,7 +56,7 @@
     // siege = nel primo minuto, da subito a poco prima che apra il laboratorio
     church: { hp: 40, speed: 3.2, siege: [20, 28], count: 12 },
     lab: { hp: 60, speed: 3.7, count: 7, late: 10 },
-    turned: { hp: 100, speed: 5, cpu: 4.1 }
+    turned: { hp: 100, speed: 5, cpu: 4.1, reach: 1.75 }
   };
   // err = quanto sbagliano la mira (radianti), react = dopo quanto sparano, horde = quanti Cristiani
   const LEVELS = [
@@ -174,7 +184,7 @@
       id: `a${serial++}`, who: null, cpu: true, team: "vivo", x: 0, y: 0, f: 0, aim: Math.PI / 2,
       hp: HP, maxHp: HP, speed: SPEED, weapon: 0, ammo: WEAPONS.map((w) => w.ammo), cool: 0,
       dashT: 0, dashWait: 0, dashX: 0, dashY: 0, dead: false, back: 0, safe: 0, swing: 0,
-      money: 0, bank: 0, earned: 0, kills: 0, points: 0, holy: 0, holyWait: 0, stun: 0, charge: 0, power: 0, hitT: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
+      money: 0, bank: 0, earned: 0, kills: 0, points: 0, holy: 0, holyWait: 0, stun: 0, charge: 0, power: 0, hitT: 0, pray: false, souls: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
       hurt: 0, take: null, flash: 0, brain: { think: Math.random() * 0.3, seen: 0, turn: Math.random() * TAU, side: 1 },
       ...over
     };
@@ -186,13 +196,16 @@
     const match = {
       mode, map, level: LEVELS[level], t: 0, end: TIME, left: TIME, over: false, winner: null, reason: "",
       actors: [], bullets: [], packs: [], cakes: [], events: [], cakeQueue: [], spawnT: 0, bells: false, open: mode !== "cristiano", last: false,
-      holy: [], vials: [], zones: [], raid: false, boss: null, crown: null
+      holy: [], vials: [], zones: [], lanes: [], crosses: [], bell: null, goldAt: 0, raid: false, boss: null, crown: null
     };
     if (mode === "cristiano") {
       players.forEach((p, i) => {
         const [f, x, y] = map.def.spawn.players[i];
         match.actors.push(makeActor({ ...p, f, x: x + 0.5, y: y + 0.5, aim: -Math.PI / 2, holy: HOLY.start }));
       });
+      const tower = map.floors[0].props.find(([kind]) => kind === "campana");
+      if (tower) match.bell = { f: 0, x: tower[1] + 0.5, y: tower[2] + 0.5, hits: 0, gap: 0, last: -99, wait: 0, swing: 0 };
+      if (Math.random() < GOLDEN.odds) match.goldAt = GOLDEN.from + Math.random() * (GOLDEN.to - GOLDEN.from);
       const part = Math.min(1, match.level.horde);
       const S = map.def.spawn;
       const hidden = S.hidden.slice().sort(() => Math.random() - 0.5).slice(0, Math.round(S.hidden.length * part * 0.85));
@@ -299,10 +312,16 @@
     a.swing = 0;
     a.deaths++;
     a.stun = 0;
+    a.pray = false;
     a.charge = 0;
     a.power = 0;
     by.kills++;
     by.points += match.crown === a.id ? BOUNTY : 1;
+    if (match.mode === "cristiano" && by.team === "vivo" && a.team === "cristiano") {
+      const n = a.boss ? POINTS.boss : a.gold ? POINTS.gold : a.who ? POINTS.turned : POINTS.foe;
+      by.souls += n;
+      emit(match, "soul", a, { by: by.id, n });
+    }
     if (by.team === "vivo") {
       WEAPONS.forEach((w, i) => { by.ammo[i] = Math.min(w.max, by.ammo[i] + w.onKill); });
     }
@@ -312,18 +331,19 @@
       crownLeader(match);
       return;
     }
-    if (a.boss) {
-      // Il bottino del Vescovo si sparge attorno
-      BOSS.loot.forEach((money, i) => {
-        const ang = (i * TAU) / BOSS.loot.length;
+    if (a.boss || a.gold) {
+      // Il bottino si sparge attorno
+      const loot = a.boss ? BOSS.loot : GOLDEN.loot;
+      loot.forEach((money, i) => {
+        const ang = (i * TAU) / loot.length;
         const x = a.x + Math.cos(ang) * 0.9;
         const y = a.y + Math.sin(ang) * 0.9;
         const ok = canWalk(match.map, a.f, a.x, a.y, x, y);
         match.packs.push({ f: a.f, x: ok ? x : a.x, y: ok ? y : a.y, money });
       });
       a.gone = true;
-      match.zones = [];
-      emit(match, "bossdown", a, { by: by.id });
+      if (a.boss) match.zones = match.lanes = match.crosses = [];
+      emit(match, a.boss ? "bossdown" : "golddown", a, { by: by.id });
       return;
     }
     if (a.team === "vivo") {
@@ -452,7 +472,7 @@
   function strike(match, a) {
     emit(match, "swing", a, { power: a.power });
     a.hitT = 0.22;
-    const reach = a.boss ? BOSS.reach : CROSS.reach + CHARGE.reach * a.power;
+    const reach = a.boss ? BOSS.reach : (a.who && !a.cpu ? FOE.turned.reach : CROSS.reach) + CHARGE.reach * a.power;
     const dmg = CROSS.dmg + (a.boss ? 0 : Math.round(CHARGE.dmg * a.power));
     a.power = 0;
     match.actors.forEach((b) => {
@@ -495,6 +515,12 @@
         if (b.team !== "cristiano" || b.dead || b.f !== v.f || Math.hypot(b.x - v.x1, b.y - v.y1) > HOLY.r + (b.boss ? 0.6 : 0)) return;
         if (!canSee(match.map, v.f, v.x1, v.y1, b.x, b.y)) return;
         b.stun = b.boss ? HOLY.boss : HOLY.stun;
+        b.pray = false;
+        if (b.boss) {
+          // bagnato in tempo, il lancio salta
+          b.brain.castT = 0;
+          match.lanes = [];
+        }
         b.swing = 0;
         b.charge = 0;
         b.power = 0;
@@ -514,8 +540,30 @@
       if (z.t > 0) return true;
       match.events.push({ type: "slam", f: z.f, x: z.x, y: z.y });
       match.actors.forEach((b) => {
-        if (b.team === "vivo" && !b.dead && b.f === z.f && b.dashT <= 0 && Math.hypot(b.x - z.x, b.y - z.y) < z.r) hurt(match, b, CROSS.dmg, z.by, "croce");
+        if (b.team === "vivo" && !b.dead && b.f === z.f && b.dashT <= 0 && Math.hypot(b.x - z.x, b.y - z.y) < z.r) hurt(match, b, z.dmg || CROSS.dmg, z.by, "croce");
       });
+      return false;
+    });
+    // Corsie rosse: quando si riempiono parte la croce
+    match.lanes = match.lanes.filter((l) => {
+      l.t -= dt;
+      if (l.t > 0) return true;
+      match.crosses.push({ f: l.f, x: l.x, y: l.y, ang: l.ang, left: l.len, by: l.by, hit: l.hit });
+      match.events.push({ type: "hurl", f: l.f, x: l.x, y: l.y });
+      return false;
+    });
+    match.crosses = match.crosses.filter((q) => {
+      const d = Math.min(q.left, BOSS.hurl.speed * dt);
+      q.x += Math.cos(q.ang) * d;
+      q.y += Math.sin(q.ang) * d;
+      q.left -= d;
+      match.actors.forEach((b) => {
+        if (b.team !== "vivo" || b.dead || b.f !== q.f || b.dashT > 0 || q.hit.includes(b) || Math.hypot(b.x - q.x, b.y - q.y) > BOSS.hurl.r + 0.15) return;
+        q.hit.push(b); // lo stesso lancio non colpisce due volte
+        hurt(match, b, BOSS.hurl.dmg, q.by, "croce");
+      });
+      if (q.left > 0.001) return true;
+      match.events.push({ type: "spark", f: q.f, x: q.x, y: q.y });
       return false;
     });
   }
@@ -586,7 +634,7 @@
     // Scale: si usano entrandoci, e per tornare indietro bisogna prima scendere
     const stair = stairAt(map, a.f, a.x, a.y);
     if (!stair) a.onStair = false;
-    else if (!a.onStair && !a.boss && match.open && Math.hypot(a.x - Math.floor(a.x) - 0.5, a.y - Math.floor(a.y) - 0.5) < 0.4) {
+    else if (!a.onStair && !a.boss && !a.gold && match.open && Math.hypot(a.x - Math.floor(a.x) - 0.5, a.y - Math.floor(a.y) - 0.5) < 0.4) {
       emit(match, "stairs", a);
       a.f = stair.to[0];
       a.x = stair.to[1] + 0.5;
@@ -699,6 +747,30 @@
     });
   }
 
+  // Un colpo sulla campana: si contano i rintocchi, non i pallini
+  function ringBell(match, by) {
+    const q = match.bell;
+    if (q.gap > 0) return;
+    q.gap = BELL.gap;
+    q.swing = 1;
+    if (match.t - q.last > BELL.forget) q.hits = 0;
+    q.last = match.t;
+    if (q.wait <= 0) q.hits++;
+    const pray = q.hits >= BELL.hits;
+    match.events.push({ type: "dong", f: q.f, x: q.x, y: q.y, by: by.id, n: q.hits });
+    if (!pray) return;
+    q.hits = 0;
+    q.wait = BELL.wait;
+    match.actors.forEach((b) => {
+      if (b.team !== "cristiano" || b.dead || b.boss) return;
+      b.stun = Math.max(b.stun, BELL.pray);
+      b.pray = true;
+      b.swing = b.charge = b.power = b.dashT = 0;
+      b.moving = false;
+    });
+    match.events.push({ type: "pray", f: q.f, x: q.x, y: q.y, by: by.id });
+  }
+
   function moveBullets(match, dt) {
     const keep = [];
     match.bullets.forEach((b) => {
@@ -711,6 +783,8 @@
         const c = cellAt(match.map, b.f, b.x, b.y);
         if (c === 1 || c === 3) {
           match.events.push({ type: "spark", f: b.f, x: b.x, y: b.y });
+          const q = match.bell;
+          if (q && b.f === q.f && Math.floor(b.x) === Math.floor(q.x) && Math.floor(b.y) === Math.floor(q.y)) ringBell(match, b.by);
           alive = false;
           break;
         }
@@ -772,8 +846,8 @@
   const pickOne = (list) => list[Math.floor(Math.random() * list.length)];
 
   // Da che parte scappare: la direzione libera che lascia più lontane tutte le croci
-  function escape(match, a) {
-    const foes = match.actors.filter((o) => o.team === "cristiano" && !o.dead && o.f === a.f && dist(o, a) < 6);
+  function escape(match, a, team = "cristiano") {
+    const foes = match.actors.filter((o) => o.team === team && !o.gold && !o.dead && o.f === a.f && dist(o, a) < 6);
     let best = { mx: 0, my: 0 };
     let bestS = -1e9;
     for (let i = 0; i < 12; i++) {
@@ -825,7 +899,7 @@
       ctl.aim = ang + Math.sin(b.turn) * L.err + Math.sin(b.turn * 2.7) * L.err * 0.5;
       ctl.weapon = d < 3.2 && a.ammo[2] > 0 ? 2 : d < 5 && a.ammo[1] > 0 ? 1 : 0;
       ctl.fire = b.seen > L.react && d < WEAPONS[ctl.weapon].range + 0.4 && Math.sin(b.turn * 1.9) < L.fire * 2 - 1 + 0.1;
-      const danger = foe.team !== "cristiano" ? 0 : foe.boss ? 4.2 : foe.stun > 0.6 ? 1 : 3.4;
+      const danger = foe.team !== "cristiano" || foe.gold ? 0 : foe.boss ? 4.2 : foe.stun > 0.6 ? 1 : 3.4;
       if (d < danger) {
         // La croce fa male: indietro, sparando
         move = escape(match, a);
@@ -847,6 +921,15 @@
     }
     // Fuori dal cerchio dell'anatema
     if (match.zones.some((z) => z.f === a.f && Math.hypot(z.x - a.x, z.y - a.y) < z.r + 0.2)) move = escape(match, a);
+    // Fuori dalla corsia della croce lanciata: di lato, dalla parte più vicina
+    const lane = match.lanes.concat(match.crosses).find((l) => {
+      const along = (a.x - l.x) * Math.cos(l.ang) + (a.y - l.y) * Math.sin(l.ang);
+      return l.f === a.f && along > -0.5 && along < (l.len || l.left) + 0.5 && Math.abs((a.y - l.y) * Math.cos(l.ang) - (a.x - l.x) * Math.sin(l.ang)) < BOSS.hurl.r + 0.4;
+    });
+    if (lane) {
+      const s = (a.y - lane.y) * Math.cos(lane.ang) - (a.x - lane.x) * Math.sin(lane.ang) < 0 ? -1 : 1;
+      move = { mx: -Math.sin(lane.ang) * s, my: Math.cos(lane.ang) * s };
+    }
     ctl.mx = move.mx;
     ctl.my = move.my;
     // Non finire sulle scale mentre si combatte
@@ -863,6 +946,11 @@
     const cake = near(match.cakes, a.hp < 45 ? 30 : 5);
     if (cake && (a.hp < 65 || a.ammo[1] < 10)) {
       b.goal = { f: cake.f, x: cake.x, y: cake.y, urgent: a.hp < 45 };
+      b.until = 0;
+      return;
+    }
+    if (b.foe && b.foe.gold && !b.foe.dead) {
+      b.goal = { f: b.foe.f, x: b.foe.x, y: b.foe.y };
       b.until = 0;
       return;
     }
@@ -921,12 +1009,57 @@
     }
   }
 
-  // Il Vescovo resta nel laboratorio: cammina piano, colpisce largo e lancia l'anatema da lontano
+  // Quanto va lontano una croce lanciata prima di un muro
+  function clearRun(map, f, x, y, ang, max) {
+    let d = 0;
+    while (d < max) {
+      const k = cellAt(map, f, x + Math.cos(ang) * (d + 0.3), y + Math.sin(ang) * (d + 0.3));
+      if (k === 1 || k === 3) break;
+      d += 0.1;
+    }
+    return d;
+  }
+
+  // Il Vescovo resta nel laboratorio: cammina piano, colpisce largo e da lontano alterna tre attacchi
+  const BOSS_MOVES = {
+    zone(match, a, prey) {
+      match.zones.push({ f: a.f, x: prey.x, y: prey.y, r: BOSS.zone.r, t: BOSS.zone.time, time: BOSS.zone.time, by: a });
+      return 0.5;
+    },
+    hurl(match, a, prey) {
+      const H = BOSS.hurl;
+      const ang = Math.atan2(prey.y - a.y, prey.x - a.x);
+      const hit = [];
+      (a.hp < a.maxHp / 2 ? [-H.fan, 0, H.fan] : [0]).forEach((off) => {
+        const len = clearRun(match.map, a.f, a.x, a.y, ang + off, H.len);
+        if (len > 0.8) match.lanes.push({ f: a.f, x: a.x, y: a.y, ang: ang + off, len, r: H.r, t: H.time, time: H.time, by: a, hit });
+      });
+      return H.time;
+    },
+    rain(match, a, prey) {
+      const R = BOSS.rain;
+      for (let i = 0; i < R.n; i++) {
+        const g = Math.random() * TAU;
+        const far = i ? 0.9 + Math.random() * (R.wide - 0.9) : 0;
+        const time = R.time + i * R.gap;
+        match.zones.push({ f: a.f, x: prey.x + Math.cos(g) * far, y: prey.y + Math.sin(g) * far, r: R.r, t: time, time, by: a, dmg: R.dmg, rain: true });
+      }
+      return 0.7;
+    }
+  };
+
   function thinkBoss(match, a, dt) {
     const b = a.brain;
     const ctl = { ...IDLE };
     b.think -= dt;
-    b.zoneT = (b.zoneT === undefined ? 3 : b.zoneT) - dt;
+    b.moveT = (b.moveT === undefined ? 3 : b.moveT) - dt;
+    if (b.castT > 0) {
+      // Fermo col braccio alzato finché l'attacco non parte
+      b.castT -= dt;
+      a.charge = b.castT > 0 ? 0.1 + (1 - b.castT / b.castFull) * 0.8 : 0;
+      if (b.castT <= 0) a.hitT = 0.22;
+      return ctl;
+    }
     if (b.think <= 0 || !b.prey || b.prey.dead || b.prey.f !== a.f || b.prey.team !== "vivo") {
       b.think = 0.5;
       b.prey = match.actors.filter((o) => o.team === "vivo" && !o.dead && o.f === a.f).sort((p, q) => dist(p, a) - dist(q, a))[0];
@@ -935,10 +1068,13 @@
     if (!prey) return ctl;
     const d = dist(a, prey);
     const sees = canSee(match.map, a.f, a.x, a.y, prey.x, prey.y);
-    if (b.zoneT <= 0 && a.swing <= 0 && sees && d < BOSS.zone.range) {
-      b.zoneT = BOSS.zone.wait * (a.hp < a.maxHp / 2 ? 0.65 : 1);
-      match.zones.push({ f: a.f, x: prey.x, y: prey.y, r: BOSS.zone.r, t: BOSS.zone.time, time: BOSS.zone.time, by: a });
-      emit(match, "zone", a);
+    if (b.moveT <= 0 && a.swing <= 0 && sees && d < BOSS.range) {
+      b.moveT = BOSS.rest * (a.hp < a.maxHp / 2 ? 0.7 : 1);
+      b.last = pickOne(Object.keys(BOSS_MOVES).filter((k) => k !== b.last));
+      ctl.aim = Math.atan2(prey.y - a.y, prey.x - a.x);
+      b.castT = b.castFull = BOSS_MOVES[b.last](match, a, prey);
+      emit(match, "zone", a, { move: b.last });
+      return ctl;
     }
     if (d < BOSS.start && sees) {
       if (a.swing <= 0) ctl.aim = Math.atan2(prey.y - a.y, prey.x - a.x);
@@ -947,8 +1083,37 @@
     return ctl;
   }
 
+  // Il Cristiano d'oro gira tranquillo finché non vede qualcuno, poi scappa
+  function thinkGold(match, a, dt) {
+    const b = a.brain;
+    const ctl = { ...IDLE };
+    a.stay -= dt;
+    if (a.stay <= 0) {
+      a.gone = a.dead = true;
+      emit(match, "goldgone", a);
+      return ctl;
+    }
+    b.think -= dt;
+    if (b.think <= 0) {
+      b.think = 0.22;
+      const near = nearestEnemy(match, a, 6);
+      if (near) b.fear = 1.2;
+      b.run = near ? escape(match, a, "vivo") : b.run;
+    }
+    b.fear = Math.max(0, (b.fear || 0) - dt);
+    if (b.fear > 0 && b.run) return Object.assign(ctl, b.run);
+    if (!b.goal || dist(a, b.goal) < 0.6 || match.t > b.until) {
+      const [f, x, y] = pickOne(match.map.def.tiramisu.filter((p) => p[0] === a.f));
+      b.goal = { f, x: x + 0.5, y: y + 0.5 };
+      b.until = match.t + 7;
+    }
+    const w = walkTo(match, a, b.goal, dt);
+    return Object.assign(ctl, { mx: w.mx * 0.6, my: w.my * 0.6 });
+  }
+
   function thinkFoe(match, a, dt) {
     if (a.boss) return thinkBoss(match, a, dt);
+    if (a.gold) return thinkGold(match, a, dt);
     const b = a.brain;
     const ctl = { ...IDLE };
     b.think -= dt;
@@ -1019,7 +1184,7 @@
       { floor: LAB, kind: FOE.lab, want: FOE.lab.count + (FOE.lab.late - FOE.lab.count) * k, spots: S.grates.concat([[-1, 4, 4], [-1, 31, 4]]), gap: 4 }
     ].forEach((zone) => {
       if (!people.some((a) => a.f === zone.floor)) return;
-      const count = match.actors.filter((a) => !a.who && !a.boss && a.team === "cristiano" && a.f === zone.floor && !a.gone).length;
+      const count = match.actors.filter((a) => !a.who && !a.boss && !a.gold && a.team === "cristiano" && a.f === zone.floor && !a.gone).length;
       if (count >= Math.round(zone.want * horde)) return;
       const spots = zone.spots.filter(([f, x, y]) => people.every((p) => p.f !== f || Math.hypot(p.x - x - 0.5, p.y - y - 0.5) > zone.gap));
       if (spots.length === 0) return;
@@ -1041,7 +1206,19 @@
     emit(match, "boss", a);
   }
 
-  const purse = (a) => a.money + a.bank;
+  // Compare dove c'è più gente, ma lontano da tutti
+  function callGold(match) {
+    match.goldAt = 0;
+    const alive = match.actors.filter((a) => a.team === "vivo" && !a.dead);
+    const floor = alive.filter((a) => a.f === LAB).length * 2 >= alive.length ? LAB : 0;
+    const a = makeActor({ team: "cristiano", gold: true, f: floor, hp: GOLDEN.hp, maxHp: GOLDEN.hp, speed: GOLDEN.speed, stay: GOLDEN.stay });
+    const [f, x, y] = farthestSpot(match, a, match.map.def.tiramisu.filter((p) => p[0] === floor));
+    Object.assign(a, { f, x: x + 0.5, y: y + 0.5 });
+    match.actors.push(a);
+    emit(match, "gold", a);
+  }
+
+  const purse = (a) => a.money + a.bank + a.souls * POINTS.money;
 
   function ranking(match) {
     const list = match.actors.filter((a) => a.who);
@@ -1082,6 +1259,7 @@
       if (a.stun > 0) {
         // Bagnato d'Acqua santa: fermo dov'è
         a.stun = Math.max(0, a.stun - dt);
+        if (a.stun <= 0) a.pray = false;
         ctl = IDLE;
       } else if (!ctl) {
         if (a.who && a.team === "cristiano") a.brain.hunter = true;
@@ -1130,6 +1308,13 @@
     });
     if (match.mode === "cristiano") {
       reinforce(match, dt);
+      const q = match.bell;
+      if (q) {
+        q.gap -= dt;
+        q.wait -= dt;
+        q.swing = Math.max(0, q.swing - dt * 0.45);
+      }
+      if (match.goldAt && match.t >= match.goldAt) callGold(match);
       if (!match.open && match.t >= HATCH) {
         match.open = true;
         match.events.push({ type: "open" });
@@ -1160,7 +1345,7 @@
   }
 
   root.JACKERS = {
-    WEAPONS, LEVELS, CHARGE, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
+    WEAPONS, LEVELS, POINTS, GOLDEN, BELL, callGold, callBoss, CHARGE, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
     createMatch, step, ranking, inRace, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
   };
 })(typeof window !== "undefined" ? window : globalThis);
