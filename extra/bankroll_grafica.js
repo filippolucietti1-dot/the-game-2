@@ -354,6 +354,18 @@
     c.strokeRect(x + 1.2, y + 1.2, U - 2.4, V - 2.4);
   }
 
+  // Bordo bianco che lampeggia: casella da toccare durante l'asta
+  function drawPick(c, i, t) {
+    const [x, y] = cellPos(i);
+    const on = 0.5 + 0.5 * Math.sin(t / 170);
+    c.strokeStyle = INK;
+    c.lineWidth = 4;
+    c.strokeRect(x + 2, y + 2, U - 4, V - 4);
+    c.strokeStyle = `rgba(255, 255, 255, ${0.35 + 0.65 * on})`;
+    c.lineWidth = 2.6;
+    c.strokeRect(x + 2, y + 2, U - 4, V - 4);
+  }
+
   // ----------------------------------------
   // 5. PEDINE: camminano sul bordo interno, così non coprono i nomi
   // ----------------------------------------
@@ -548,7 +560,7 @@
   window.BANKROLL_ART = {
     SCALE, U, V, BOARD_W, PANEL, INK, SEATS, COLORS,
     rect, box, oval, poly, text, paragraph, money,
-    cellPos, cellAt, drawBoard, drawGlow, drawIcon, paintColosseum,
+    cellPos, cellAt, drawBoard, drawGlow, drawPick, drawIcon, paintColosseum,
     trackAt, heading, drawPawn, drawDie, DEED, drawDeed, drawBuilding, drawTile, drawButton, drawBill
   };
 })();

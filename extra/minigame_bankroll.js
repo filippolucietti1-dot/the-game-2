@@ -405,6 +405,17 @@
   // Come su Plato: nell'asta si passa col pulsante rosso in alto a destra
   const passBtn = () => btn("pass", "PASSO", 262, 68, 56, 20, "red", () => move("pass"), { size: 9.5 });
 
+  // Caselle del tabellone che si possono toccare durante l'asta, col pulsante che premono
+  function auctionCells() {
+    if (overlay || !myTurn()) return [];
+    if (game.phase === "auction" || game.phase === "offer") {
+      const id = game.phase === "auction" ? "put" : "offer";
+      return BANKROLL.tradable(game, mySeat()).map((i) => ({ i, id: `${id}${i}` }));
+    }
+    if (game.phase !== "accept") return [];
+    return Object.keys(game.auction.offers).map((k) => ({ i: game.auction.offers[k], id: `accept${k}` }));
+  }
+
   // Elenco di proprietà da toccare: al massimo 24, quindi le righe si stringono se sono tante
   function tiles(list, id, pick, from = 100, room = 94) {
     const rows = Math.ceil(list.length / 5);
@@ -553,8 +564,14 @@
       return;
     }
     if (phase !== "play" || introOn() || overlay === "help" || overlay === "quit") return;
-    // Toccando una casella si apre la sua scheda
     const i = B.cellAt(x, y);
+    // Nell'asta la casella vale come il suo pulsante
+    const pick = auctionCells().find((a) => a.i === i);
+    if (pick) {
+      press(pick.id);
+      return;
+    }
+    // Negli altri momenti si apre la sua scheda
     if (i >= 0 && CELLS[i].price) {
       beep(560, 0.03);
       if (overlay === "deed" && deed === i) overlay = "";
@@ -795,7 +812,7 @@
     if (game.phase === "buy") drawColosseum();
     if (game.phase === "auction") {
       B.text(c, "COSA METTI ALL'ASTA?", 82, 82, 12, INK2, "left", 172);
-      B.text(c, "Gli altri ti offrono una loro proprietà", 82, 95, 8.8, SOFT, "left", 172);
+      B.text(c, "Toccala qui o sul tabellone", 82, 95, 8.8, SOFT, "left", 172);
     }
     if (game.phase === "offer") {
       face(game.turn, 92, 84, 12);
@@ -898,6 +915,7 @@
     const e = now1 && now1.e;
     const spot = overlay === "deed" ? deed : e && ["buy", "rent", "build", "unbuild", "sell", "poor"].includes(e.t) ? e.i : idle() && game.phase === "buy" ? game.players[game.turn].pos : -1;
     if (spot >= 0) B.drawGlow(c, spot, t);
+    auctionCells().forEach((a) => B.drawPick(c, a.i, t));
     c.save();
     ART.roundRect(c, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6);
     c.clip();
