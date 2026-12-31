@@ -86,9 +86,9 @@
     notes.forEach((f, i) => setTimeout(() => { if (active) beep(f, 0.1, type); }, i * gap));
   }
 
-  // Memoria del telefono o del computer: partita da riprendere e carte illuminate. Mai nel salvataggio della Storia
+  // Memoria del telefono o del computer: partita da riprendere e livello scelto. Mai nel salvataggio della Storia
   const SAVED_KEY = "THE_GAME_2_bisca_partita";
-  const LIGHTS_KEY = "THE_GAME_2_bisca_luci";
+  const LEVEL_KEY = "THE_GAME_2_bisca_livello";
 
   function remember(key, value) {
     try {
@@ -101,12 +101,7 @@
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
   }
 
-  let lights = recall(LIGHTS_KEY) !== false;
-
-  function toggleLights() {
-    lights = !lights;
-    remember(LIGHTS_KEY, lights);
-  }
+  const goodLevel = (n) => (BISCA.LEVELS[n] ? n : BISCA.START_LEVEL);
 
   // ----------------------------------------
   // 2. CHI DÀ LE CARTE: fa andare avanti la partita
@@ -115,6 +110,7 @@
     const h = {
       phase: "lobby",           // "lobby" | "play" | "end"
       lives: BISCA.START_LIVES, // vite a testa, le sceglie chi apre il tavolo
+      level: goodLevel(recall(LEVEL_KEY)), // quanto sono bravi i computer
       game: null,
       secret: null,
       bots,
@@ -135,6 +131,7 @@
       h.game = old.game;
       h.bots = old.bots;
       h.lives = old.lives || BISCA.START_LIVES;
+      h.level = goodLevel(old.level);
       h.wins = old.wins || {};
       if (h.game) BISCA.voidHand(h.game);
     }
@@ -166,6 +163,7 @@
       host: me,
       bots: host.bots,
       lives: host.lives,
+      level: host.level,
       wins: host.wins,
       seats: humans(),
       cpu: host.game && host.phase !== "lobby" ? host.game.players.map((p) => p.id).filter(isCpu) : lobbyBots()
@@ -195,8 +193,8 @@
   function saveMatch() {
     if (host.phase === "lobby") return;
     const p = myPlayer();
-    const { lives, wins, bots, game, secret } = host;
-    remember(SAVED_KEY, host.phase === "play" && p && !p.out ? { me, lives, wins, bots, game, secret } : null);
+    const { lives, level, wins, bots, game, secret } = host;
+    remember(SAVED_KEY, host.phase === "play" && p && !p.out ? { me, lives, level, wins, bots, game, secret } : null);
   }
 
   // La partita lasciata a metà, se è mia e se quelli al tavolo possono ancora giocare
@@ -210,7 +208,7 @@
 
   function resumeMatch(s) {
     host = newHost(null, s.bots);
-    Object.assign(host, { phase: "play", lives: s.lives, wins: s.wins || {}, game: s.game, secret: s.secret });
+    Object.assign(host, { phase: "play", lives: s.lives, level: goodLevel(s.level), wins: s.wins || {}, game: s.game, secret: s.secret });
     publish();
     later(1800, step);
   }
@@ -234,7 +232,7 @@
         else if (game.phase === "flip") BISCA.flip(game, h.secret);
         else if (game.phase === "trick") BISCA.advance(game);
         else {
-          const move = BISCA.botMove(game, BISCA.seenBy(game, h.secret, game.players[game.turn].id));
+          const move = BISCA.botMove(game, BISCA.seenBy(game, h.secret, game.players[game.turn].id), h.level);
           if (move.type === "bid") BISCA.bid(game, move.v);
           else BISCA.play(game, h.secret, move.v % HIGH, move.v >= HIGH);
         }
@@ -358,7 +356,7 @@
   }
 
   function botPlays(id) {
-    const move = BISCA.botMove(host.game, BISCA.seenBy(host.game, host.secret, id));
+    const move = BISCA.botMove(host.game, BISCA.seenBy(host.game, host.secret, id), host.level);
     applyMove(move.type, move.v);
   }
 
@@ -415,6 +413,13 @@
   function setLives(lives) {
     if (!host || host.phase !== "lobby") return;
     host.lives = lives;
+    publish();
+  }
+
+  function setLevel(level) {
+    if (!host || host.phase !== "lobby") return;
+    host.level = level;
+    remember(LEVEL_KEY, level);
     publish();
   }
 
@@ -946,7 +951,7 @@
   function getButtons() {
     if (view && introOn()) return [];
     if (overlay === "help") {
-      return [btn("close", "HO CAPITO", 262, 254, 130, 28, "green", () => { overlay = ""; }), lightsButton(88, 254, 166, 28)];
+      return [btn("close", "HO CAPITO", 175, 254, 130, 28, "green", () => { overlay = ""; })];
     }
     if (overlay === "quit") {
       return [
@@ -961,7 +966,7 @@
     }
     list.push(btn("help", "?", 388, 4, 26, 22, "dark", () => { overlay = "help"; }));
     list.push(btn("exit", "ESCI", 420, 4, 54, 22, "red", askQuit));
-    if (view.f === "lobby") return [...lobbyButtons(), lightsButton(157, 190, 166, 22), ...list];
+    if (view.f === "lobby") return [...lobbyButtons(), ...list];
     if (view.f === "end") {
       if (!endReady()) return [];
       const again = host
@@ -982,11 +987,6 @@
     return [...(askAce ? aceButtons() : []), ...handButtons(), ...list];
   }
 
-  // Ognuno sceglie per sé, anche online
-  function lightsButton(x, y, w, h) {
-    return btn("lights", `CARTE ILLUMINATE: ${lights ? "SÌ" : "NO"}`, x, y, w, h, lights ? "blue" : "dark", toggleLights);
-  }
-
   function lobbyButtons() {
     if (!host) return [];
     const total = view.seats.length + view.cpu.length;
@@ -998,6 +998,12 @@
     ];
     for (let v = BISCA.MIN_LIVES; v <= BISCA.MAX_LIVES; v++) {
       list.push(btn(`lives${v}`, String(v), 146 + (v - 1) * 54, 70, 46, 26, view.lives === v ? "gold" : "dark", () => setLives(v)));
+    }
+    // Il livello serve solo se c'è almeno un computer al tavolo
+    if (view.cpu.length) {
+      BISCA.LEVELS.forEach(({ name }, v) => {
+        list.push(btn(`level${v}`, name, 146 + v * 90, 188, 82, 24, view.level === v ? "gold" : "dark", () => setLevel(v)));
+      });
     }
     return list;
   }
@@ -1316,14 +1322,12 @@
       if (fx.handX[card] === undefined) fx.handX[card] = goal;
       fx.handX[card] += (goal - fx.handX[card]) * 0.2;
       const chosen = myTurn && (askAce ? card === BISCA.ACE : focusId === `card${card}`);
-      // Si illuminano solo le carte che, giocate adesso, passano in testa
-      const takes = lights && myTurn && !askAce && BISCA.takes(card, game.trick);
       const lift = chosen ? 6 : 0;
       const x = 240 - HAND.w / 2 + (fx.handX[card] - 240 + HAND.w / 2) * k;
       const y = 90 + (HAND.y - lift - 90) * k;
       CARDS.drawCard(c, card, x, y, HAND.w, HAND.h, {
         flip: clamp((since - 260) / 220), dim: myTurn && askAce && !chosen ? 0.5 : 0,
-        glow: takes ? "#06d6a0" : chosen ? "#fdfcf8" : "", halo: takes ? 0.75 + Math.sin(t / 260) * 0.25 : 0
+        glow: chosen ? "#fdfcf8" : ""
       });
     });
   }
@@ -1514,7 +1518,11 @@
       ART.text(c, id === me ? "TU" : cpu ? "COMPUTER" : "PRONTO", x, y + 45, 8, id === me ? "#06d6a0" : cpu ? "#8d99ae" : "#4cc9f0", "center", 56);
       if (view.wins[id]) ART.text(c, `VITTORIE ${view.wins[id]}`, x, y + 55, 8, GOLD, "center", 56);
     }
-    let hint = "Scegli vite e avversari, poi inizia";
+    if (view.cpu.length) {
+      if (host) ART.text(c, "LIVELLO", 112, 204, 12, "#cfd3e6");
+      else ART.text(c, `Livello dei computer: ${BISCA.LEVELS[goodLevel(view.level)].name}`, W / 2, 204, 11, GOLD);
+    }
+    let hint = "Scegli vite, livello e avversari, poi inizia";
     if (net && host) hint = all.length < 2 ? "Aspetta gli amici, o aggiungi il computer" : "Quando ci siete tutti, premi INIZIA";
     if (!host) hint = `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`;
     ART.text(c, hint, W / 2, 231, 10.5, "#fdfcf8");
@@ -1693,7 +1701,7 @@
       ART.text(c, name.toUpperCase(), x, 72, 8.5, "#cfd3e6");
       if (s < 3) ART.text(c, ">", x + 43, 55, 15, GOLD);
     });
-    row(92, "CARTE", ["Prima conta il seme, poi il valore:", "Re, Cavallo, Fante, 7, 6, 5, 4, 3, 2, Asso.", "Giochi quella che vuoi. Se si illumina, passa in testa."]);
+    row(92, "CARTE", ["Prima conta il seme, poi il valore:", "Re, Cavallo, Fante, 7, 6, 5, 4, 3, 2, Asso.", "Puoi giocare quella che vuoi."]);
     row(136, "ASSO DENARI", ["Quando lo giochi scegli tu: batte tutte,", "oppure perde contro tutte."]);
     row(168, "PRESE", ["Dici quante ne farai. L'ultimo a parlare non può", "far tornare i conti: qualcuno sbaglia sempre."]);
     row(200, "VITE", ["Ne perdi una per ogni presa di differenza."]);
@@ -1846,7 +1854,7 @@
         text: "Come si gioca?",
         action: () => game.say("CANCELLO III • BISCA", [
           "Si danno 5 carte, poi 4, 3, 2, 1, e si ricomincia. Prima di giocare ognuno dice quante prese farà. L'ultimo a parlare non può far tornare i conti.",
-          "La carta più alta prende. Conta prima il seme: denari, coppe, spade, bastoni. Poi il valore, dal re all'asso. Puoi giocare la carta che vuoi: quelle illuminate, giocate adesso, passano in testa.",
+          "La carta più alta prende. Conta prima il seme: denari, coppe, spade, bastoni. Poi il valore, dal re all'asso. Puoi giocare la carta che vuoi.",
           "L'asso di denari è speciale: quando lo giochi decidi tu se batte tutte o se perde contro tutte.",
           "Hai detto 3 e ne hai fatte 1? Perdi 2 vite. Chi le finisce è fuori, vince l'ultimo che resta.",
           "Nella mano da una carta te la metti in fronte: vedi quelle degli altri ma non la tua. Buona fortuna."
