@@ -604,10 +604,10 @@
   // Una casella di cammino; i viaggi lunghi delle carte vanno più in fretta
   const stepMs = (e) => (e.n > 6 ? 85 : 190);
   const DURATION = {
-    turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
-    salary: () => 1150, bail: () => 1050, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
-    rent: () => 2000, poor: () => 1100, jail: () => 1500, stay: () => 1100, card: () => 3900,
-    auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 2100, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
+    turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1400,
+    salary: () => 1400, bail: () => 1050, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
+    rent: () => 2000, poor: () => 1100, jail: () => 1700, stay: () => 1100, card: () => 3900,
+    auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 2400, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
     // Negli altri mondi; quando gioca il computer si va più svelti
     enter: (e) => (mineOrHuman(e.p) ? 3500 : 2600), leave: (e) => (mineOrHuman(e.p) ? 1900 : 1400),
     wwalk: (e) => e.n * 210 + 150, wjump: () => 1200, wcash: () => 950,
@@ -1209,9 +1209,8 @@
       if (e.n === shown.die) B.drawDie(c, e.n, MID, 202, 24);
     },
     fly(e, k) {
-      drawColosseum();
-      drawSiren(k * 5, 0.5);
-      title("IN PRIGIONE!", 209, 15, "#c22338");
+      drawChase(e.p, k);
+      title("IN PRIGIONE!", 210, 16, "#c22338");
     },
     salary(e, k) { drawFinishLine(e, k); },
     bail(e, k) {
@@ -1246,14 +1245,27 @@
       // Le sbarre cadono di colpo, la cella trema, poi scatta il lucchetto
       const fall = clamp(k / 0.2);
       drawSiren(k * 7, 0.42 * (1 - clamp((k - 0.5) / 0.3)));
-      const shake = k > 0.2 && k < 0.36 ? Math.sin(k * 320) * 3 * (1 - (k - 0.2) / 0.16) : 0;
+      const jolt = k > 0.2 && k < 0.36 ? 1 - (k - 0.2) / 0.16 : 0;
       c.save();
-      c.translate(shake, 0);
+      c.translate(Math.sin(k * 320) * 3 * jolt, Math.abs(Math.sin(k * 260)) * 3 * jolt);
       drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`, 1 - fall * fall);
       if (fall === 1) {
         const dust = clamp((k - 0.2) / 0.3);
         if (dust < 1) for (let i = 0; i < 10; i++) B.oval(c, MID + (i - 4.5) * 9 * (1 + dust), 153 - Math.sin(i * 2.4 + 1) * 5 * dust, 5 * (1 - dust) + 1, 4 * (1 - dust) + 1, `rgba(120, 130, 145, ${0.55 * (1 - dust)})`);
+        // Scintille dove il ferro batte per terra, poi un lampo quando scatta il lucchetto
+        const spark = clamp((k - 0.2) / 0.16);
+        if (spark < 1) for (let i = 0; i < 8; i++) {
+          const a = Math.PI * (1.08 + i * 0.12);
+          M.line(c, [[MID + Math.cos(a) * (30 + spark * 26), 150 + Math.sin(a) * (4 + spark * 26)], [MID + Math.cos(a) * (36 + spark * 34), 150 + Math.sin(a) * (8 + spark * 32)]], i % 2 ? "#ffffff" : GOLD, 2.2 * (1 - spark));
+        }
         drawPadlock(MID, 122, clamp((k - 0.34) / 0.14), clamp((k - 0.5) / 0.08));
+        const click = clamp((k - 0.57) / 0.2);
+        if (click > 0 && click < 1) {
+          c.globalAlpha = 1 - click;
+          B.box(c, MID - 12 - click * 20, 109 - click * 20, 24 + click * 40, 24 + click * 40, 12 + click * 20, null, 2.6, GOLD);
+          for (let i = 0; i < 6; i++) M.sparkle(c, MID + Math.cos(i * 1.05) * (14 + click * 24), 121 + Math.sin(i * 1.05) * (14 + click * 24), 5, i % 2 ? "#ffffff" : GOLD);
+          c.globalAlpha = 1;
+        }
       }
       c.restore();
     },
@@ -1361,33 +1373,79 @@
     B.text(c, sub, MID, y + h - (card.each ? 17 : 10), n ? 19 : 12.5, main);
     if (card.each) B.text(c, n > 0 ? "da ognuno" : "a ognuno", MID, y + h - 6, 8.5, main);
   }
+  const HALO = { good: "255, 209, 102", bad: "194, 35, 56", move: "58, 134, 216" };
   function drawLuckStage(e) {
     const t = now() - now1.at;
     const kind = luckKind(BANKROLL.CARDS[e.card]);
     const { x, y, w, h } = LUCK;
-    if (kind === "good" && t > 900) ART.drawRays(c, MID, 144, 150, t / 1800, clamp((t - 900) / 300) * 0.55);
     // Il quadrifoglio vola fin qui (drawLuckFlight), si apre e diventa la carta, che si gira
-    if (t < 900) {
-      const grow = ease(clamp((t - 420) / 200));
-      if (!grow) {
-        drawColosseum();
-        return;
-      }
-      const flip = clamp((t - 620) / 280);
-      c.save();
-      c.translate(MID, y + h / 2);
-      c.scale(grow * Math.max(0.04, Math.abs(Math.cos(flip * Math.PI))), grow);
-      c.translate(-MID, -y - h / 2);
-      if (flip < 0.5) cardBack(x, y, w, h);
-      else cardFace(e, 0);
-      c.restore();
+    const grow = ease(clamp((t - 420) / 200));
+    if (!grow) {
+      drawColosseum();
       return;
     }
-    const shake = kind === "bad" && t < 1300 ? Math.sin(t / 22) * 3 * (1 - (t - 900) / 400) : 0;
+    const open = clamp((t - 820) / 260);
+    const age = t - 900;
+    // Dietro la carta: luce d'oro se va bene, rossa se va male, blu se si parte
+    if (open > 0) {
+      B.oval(c, MID, 144, 126, 100, M.rad(c, MID, 144, 126, `rgba(${HALO[kind]}, ${0.55 * open * (0.88 + 0.12 * Math.sin(t / 160))})`, `rgba(${HALO[kind]}, 0)`));
+      if (kind === "good") ART.drawRays(c, MID, 144, 150, t / 1800, open * 0.8);
+      drawLuckAir(kind, age, open);
+    }
+    const flip = clamp((t - 620) / 280);
+    const lift = Math.sin(flip * Math.PI);
+    const land = Math.sin(clamp((t - 900) / 180) * Math.PI);
+    const shake = kind === "bad" && age > 0 && age < 400 ? Math.sin(t / 22) * 3 * (1 - age / 400) : 0;
+    const size = grow * (1 + 0.05 * lift - 0.045 * land);
     c.save();
-    c.translate(shake, 0);
-    cardFace(e, t - 900);
+    c.translate(MID + shake, y + h / 2 + (age > 0 ? Math.sin(age / 420) * 1.3 : 0));
+    c.rotate(lift * 0.07 + (age > 0 ? Math.sin(age / 640) * 0.014 : 0));
+    c.scale(size * Math.max(0.04, Math.abs(Math.cos(flip * Math.PI))), size);
+    c.translate(-MID, -y - h / 2);
+    B.box(c, x + 3, y + 5, w, h, 9, "rgba(30, 50, 70, 0.2)");
+    if (flip < 0.5) cardBack(x, y, w, h);
+    else cardFace(e, Math.max(0, age));
+    // Un riflesso attraversa la carta appena girata
+    const sweep = clamp((age - 60) / 480);
+    if (sweep > 0 && sweep < 1) {
+      ART.roundRect(c, x, y, w, h, 9);
+      c.clip();
+      const sx = x - 60 + (w + 100) * sweep;
+      c.beginPath();
+      [[sx, y], [sx + 26, y], [sx - 14, y + h], [sx - 40, y + h]].forEach(([px, py]) => c.lineTo(px, py));
+      c.fillStyle = "rgba(255, 255, 255, 0.6)";
+      c.fill();
+    }
     c.restore();
+  }
+  // Ai lati della carta: stelline che salgono, nuvole con la pioggia o scie di viaggio
+  function drawLuckAir(kind, age, open) {
+    const s = age / 1000;
+    const sides = [PANEL.x + 34, PANEL.x + PANEL.w - 34];
+    if (kind === "good") {
+      for (let i = 0; i < 12; i++) {
+        const q = (((s * 0.55 + i / 12) % 1) + 1) % 1;
+        M.sparkle(c, sides[i % 2] + Math.sin(i * 7.3) * 23, 218 - q * 140, 6.5 * Math.sin(q * Math.PI), i % 3 ? GOLD : "#35b56a");
+      }
+      return;
+    }
+    if (kind === "move") {
+      for (let i = 0; i < 9; i++) {
+        const q = (((s * 0.9 + i / 9) % 1) + 1) % 1;
+        const lx = PANEL.x - 30 + q * (PANEL.w + 40);
+        M.line(c, [[lx, 80 + ((i * 53) % 132)], [lx + 24, 80 + ((i * 53) % 132)]], `rgba(255, 255, 255, ${0.95 * open})`, 2.6);
+      }
+      return;
+    }
+    const flash = age > 0 && age < 460 && Math.floor(age / 90) % 2 === 0;
+    sides.forEach((x, j) => {
+      for (let i = 0; i < 6; i++) {
+        const q = (((s * 1.5 + i / 6 + j * 0.09) % 1) + 1) % 1;
+        M.line(c, [[x - 20 + i * 8, 110 + q * 80], [x - 22 + i * 8, 118 + q * 80]], `rgba(74, 112, 160, ${0.75 * (1 - q) * open})`, 1.8);
+      }
+      if (flash) M.shape(c, [[x + 3, 108], [x - 9, 134], [x - 1, 134], [x - 7, 158], [x + 11, 127], [x + 3, 127], [x + 10, 108]], "#ffe066", 1.2);
+      M.cloud(c, x, 100 + Math.sin(s * 2 + j) * 2, 1.25, ["#4c566b", "#8a95ab"], open);
+    });
   }
   // Dalla casella FORTUNA al centro: gira, cresce, poi i quattro petali scoppiano
   function drawClover(t) {
@@ -1530,8 +1588,16 @@
     const x = MID - 104 + 208 * run;
     const cut = run > 0.5;
     const ground = 178;
+    if (cut) ART.drawRays(c, MID, 130, 130, now() / 900, clamp((run - 0.5) / 0.15) * 0.75);
     B.rect(c, PANEL.x, ground - 1, PANEL.w, 9, "#a9bfc9");
     for (let i = 0; i < 13; i++) B.rect(c, PANEL.x + 4 + i * 20, ground + 2.6, 11, 1.8, "#ffffff");
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 2; j++) B.rect(c, MID - 8 + i * 4, ground - 0.6 + j * 4.2, 4, 4.2, (i + j) % 2 ? INK : "#ffffff");
+    // Due bandierine che sventolano in cima ai pali
+    [-47, 47].forEach((dx, s) => {
+      const wave = Math.sin(now() / 110 + s * 2) * 2.4;
+      M.line(c, [[MID + dx, 86], [MID + dx, 69]], "#7d8b96", 1.6);
+      M.shape(c, [[MID + dx, 69], [MID + dx + (s ? 14 : -14), 73 + wave], [MID + dx, 78]], s ? "#f2522f" : GOLD, 0.8);
+    });
     [-50, 44].forEach((dx) => {
       B.box(c, MID + dx, 88, 6, ground - 88, 2, M.lin(c, MID + dx, 0, MID + dx + 6, 0, "#19e3ae", "#04976f"), 1);
       B.oval(c, MID + dx + 3, 86, 4.4, 4.4, GOLD, 1);
@@ -1545,16 +1611,17 @@
     else [-1, 1].forEach((s) => M.line(c, [[MID + s * 44, 154], [MID + s * (22 + drop * 14), 158 + drop * 12], [MID + s * (6 + drop * 26), 154 + drop * 24]], "#f2522f", 3.4));
     if (run < 1) {
       for (let i = 0; i < 3; i++) M.line(c, [[x - 22 - i * 5, 150 + i * 9], [x - 34 - i * 7, 150 + i * 9]], "rgba(255, 255, 255, 0.85)", 1.8);
-      B.drawPawn(c, game.players[e.p].id, e.p, x, ground + 2, { dir: "right", walk: true, size: 1.75, lift: Math.abs(Math.sin(run * 20)) * 4 });
+      B.drawPawn(c, game.players[e.p].id, e.p, x, ground + 2, { dir: "right", walk: true, size: 1.9, lift: Math.max(Math.abs(Math.sin(run * 20)) * 4, Math.sin(clamp((run - 0.46) / 0.3) * Math.PI) * 17) });
     }
     if (cut && now1.beat !== 1) {
       now1.beat = 1;
-      burst(MID, 146, 16, GOLD);
-      burst(MID, 146, 8, SEATS[e.p]);
+      burst(MID, 146, 14, GOLD);
+      [-47, 47].forEach((dx) => [SEATS[e.p], "#f2522f", "#ffffff"].forEach((tone) => burst(MID + dx, 92, 5, tone)));
+      for (let i = 0; i < 6; i++) bits.push({ cash: true, x: MID, y: 150, vx: -75 + i * 30, vy: -95 - Math.random() * 40, life: 0.9, size: 7, spin: i });
       tune([1319, 1568], 60, "square");
     }
     const pop = clamp((k - 0.36) / 0.16);
-    if (pop > 0) M.label(c, `+${money(e.n)}`, MID, 215 - (1 - ease(pop)) * 14, 12 + 12 * ease(pop), "#2a9d4a", "#ffffff", 4);
+    if (pop > 0) M.label(c, `+${money(e.n)}`, MID, 215 - (1 - ease(pop)) * 14, 12 + 13 * ease(pop) + Math.sin(clamp((k - 0.5) / 0.14) * Math.PI) * 4, "#2a9d4a", "#ffffff", 4);
   }
 
   // Lo scambio: le due proprietà si incrociano sopra una stretta di mano, poi il timbro
@@ -1562,7 +1629,8 @@
     c.save();
     c.translate(x, y);
     c.scale(s, 1);
-    B.box(c, -46, -9, 30, 18, 4, color, 1.2);
+    B.box(c, -66, -9, 50, 18, 4, M.lin(c, 0, -9, 0, 9, "#ffffff", color), 1.2);
+    B.box(c, -66, -6.5, 50, 15.5, 4, color);
     B.box(c, -21, -10.5, 7, 21, 2, "#ffffff", 1.2);
     B.box(c, -15, -8, 19, 16, 6, "#f2c39a", 1.2);
     for (let i = 0; i < 3; i++) B.box(c, -2, -7.4 + i * 4.8, 10, 4.8, 2.4, "#f2c39a", 1);
@@ -1571,35 +1639,75 @@
   }
 
   function drawHandshake(e, k) {
-    const [ax, bx] = [120, 276];
-    const near = ease(clamp(k / 0.2));
-    const m = ease(clamp((k - 0.22) / 0.4));
-    const done = clamp((k - 0.66) / 0.12);
-    face(e.p, ax, 96, 21);
-    face(e.to, bx, 96, 21);
-    const shake = k > 0.18 && k < 0.66 ? Math.sin(k * 62) * 4.5 : 0;
-    const reach = 26 * (1 - near);
+    const [ax, bx] = [118, 278];
+    const near = ease(clamp(k / 0.17));
+    const m = ease(clamp((k - 0.26) / 0.34));
+    const done = clamp((k - 0.66) / 0.09);
+    const hit = clamp((k - 0.17) / 0.2);
+    const slam = k > 0.75 && k < 0.87 ? 1 - (k - 0.75) / 0.12 : 0;
+    c.save();
+    c.translate(0, Math.sin(k * 260) * 2.6 * slam);
+    ART.drawRays(c, MID, 98, 120, now() / 900, clamp((k - 0.17) / 0.12) * 0.7);
+    const shake = k > 0.17 && k < 0.62 ? Math.sin((k - 0.17) * 58) * 5.5 * (1 - (k - 0.17) / 0.6) : 0;
+    const reach = 30 * (1 - near);
     drawHand(MID - 1 - reach, 98 + shake, 1, SEATS[e.p]);
     drawHand(MID + 1 + reach, 98 + shake, -1, SEATS[e.to]);
+    // Le mani si toccano: un colpo di luce
+    if (hit > 0 && hit < 1) for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2 + 0.2;
+      M.line(c, [[MID + Math.cos(a) * (15 + hit * 13), 98 + Math.sin(a) * (15 + hit * 13)], [MID + Math.cos(a) * (18 + hit * 22), 98 + Math.sin(a) * (18 + hit * 22)]], i % 2 ? "#ffffff" : GOLD, 3.2 * (1 - hit));
+    }
+    // I due sono contenti: saltellano quando l'affare è fatto
+    const hop = done === 1 ? Math.abs(Math.sin((k - 0.75) * 26)) * 5 * (1 - (k - 0.75) / 0.25) : 0;
+    face(e.p, ax, 96 - hop, 22);
+    face(e.to, bx, 96 - hop, 22);
     const [w, h] = [84, 34];
-    const at = (from, to, arc) => {
-      const x = from + (to - from) * m - w / 2;
-      const y = 131 + Math.sin(m * Math.PI) * arc;
-      if (m > 0 && m < 1) for (let i = 0; i < 4; i++) M.sparkle(c, x + w / 2 - Math.sign(to - from) * (28 + i * 11), y + h / 2 + Math.sin(i * 5 + k * 30) * 11, 5.4 - i, i % 2 ? "#ffffff" : GOLD);
-      return [x, y];
+    const swap = (i, from, to, arc) => {
+      const x = from + (to - from) * m;
+      const y = 148 + Math.sin(m * Math.PI) * arc;
+      const lift = Math.sin(m * Math.PI);
+      if (m > 0 && m < 1) for (let j = 0; j < 5; j++) M.sparkle(c, x - Math.sign(to - from) * (28 + j * 11), y + Math.sin(j * 5 + k * 30) * 11, 6 - j, j % 2 ? "#ffffff" : GOLD);
+      c.save();
+      c.translate(x, y);
+      c.rotate(lift * 0.09 * Math.sign(to - from));
+      c.scale(1 + lift * 0.14, 1 + lift * 0.14);
+      if (lift > 0.02) B.box(c, -w / 2 + 3, -h / 2 + 5 + lift * 5, w, h, 5, `rgba(30, 50, 70, ${0.2 * lift})`);
+      B.drawTile(c, i, -w / 2, -h / 2, w, h, 0);
+      // Appena arriva dal nuovo padrone si illumina del suo colore
+      const lit = clamp((k - 0.6) / 0.16);
+      if (lit > 0 && lit < 1) {
+        c.globalAlpha = 1 - lit;
+        B.box(c, -w / 2 - lit * 6, -h / 2 - lit * 6, w + lit * 12, h + lit * 12, 6, null, 3, GOLD);
+      }
+      c.restore();
     };
-    const swell = 1 + Math.sin(m * Math.PI) * 0.12;
-    [[e.i, at(ax, bx, -9)], [e.j, at(bx, ax, 24)]].forEach(([i, [x, y]]) => B.drawTile(c, i, x - (w * swell - w) / 2, y, w * swell, h * swell, 0));
+    swap(e.i, ax, bx, -9);
+    swap(e.j, bx, ax, 26);
     if (done > 0) {
+      const big = 2.3 - 1.3 * done * done;
+      const puff = clamp((k - 0.75) / 0.15);
+      if (puff > 0 && puff < 1) for (let i = 0; i < 12; i++) B.oval(c, MID + (i - 5.5) * 15 * (1 + puff * 0.22), 190 + (i % 2 ? 13 : -13) * (1 + puff * 0.5), 6 * (1 - puff) + 1, 5 * (1 - puff) + 1, `rgba(255, 255, 255, ${0.9 * (1 - puff)})`);
       c.save();
       c.translate(MID, 190);
       c.rotate(-0.05);
-      c.scale(1.8 - 0.8 * ease(done), 1.8 - 0.8 * ease(done));
+      c.scale(big, big);
       c.globalAlpha = done;
-      B.box(c, -76, -13, 152, 24, 5, "#2a9d4a", 2, "#ffffff");
+      B.box(c, -76, -13, 152, 24, 5, M.lin(c, 0, -13, 0, 11, "#3cc463", "#1f8a3d"), 2, "#ffffff");
       B.text(c, "AFFARE FATTO!", 0, 5, 14.5, "#ffffff");
       c.restore();
-      title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 219, 11.5, "#2a9d4a");
+      if (done === 1) title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 219, 11.5, "#2a9d4a");
+    }
+    c.restore();
+    // Suoni e coriandoli, una volta sola (nel premio che segue l'affare è già chiuso)
+    if (e !== now1.e) return;
+    if (hit > 0 && !(now1.beat > 0)) {
+      now1.beat = 1;
+      beep(180, 0.07, "triangle", 0.09);
+    }
+    if (done === 1 && now1.beat === 1) {
+      now1.beat = 2;
+      beep(120, 0.12, "square", 0.07);
+      [ax, bx].forEach((x, i) => [GOLD, SEATS[i ? e.to : e.p], "#ffffff"].forEach((tone) => burst(x, 88, 6, tone)));
     }
   }
 
@@ -1644,13 +1752,69 @@
 
   // up = quanto devono ancora scendere le sbarre (0 = chiuse)
   function drawJail(p, head, sub, up = 0) {
-    face(p, MID, 118, 26);
-    const y = -up * 46;
-    for (let x = -24; x <= 24; x += 12) B.rect(c, MID + x - 1.6, 86 + y, 3.2, 64, "#6d7a94");
-    B.rect(c, MID - 32, 84 + y, 64, 4, "#6d7a94");
-    B.rect(c, MID - 32, 148 + y, 64, 4, "#6d7a94");
+    drawJailCell(p, up);
     title(head, 180, 15, "#c22338");
     title(sub, 201, 10.5, SOFT);
+  }
+  function drawJailCell(p, up = 0) {
+    // La cella: muro di mattoni, buio dentro, un po' di luce dalla finestrella
+    const [x, y, w, h] = [MID - 40, 82, 80, 70];
+    B.box(c, x - 6, y - 5, w + 12, h + 9, 5, "#a9b4c2", 1.2);
+    c.save();
+    ART.roundRect(c, x, y, w, h, 3);
+    c.clip();
+    B.rect(c, x, y, w, h, M.lin(c, 0, y, 0, y + h, "#3b4458", "#596580"));
+    for (let j = 0; j < 7; j++) {
+      B.rect(c, x, y + j * 10, w, 1, "rgba(20, 26, 40, 0.45)");
+      for (let i = 0; i < 6; i++) B.rect(c, x + i * 16 + (j % 2) * 8, y + j * 10, 1, 10, "rgba(20, 26, 40, 0.45)");
+    }
+    c.beginPath();
+    [[x + 64, y + 5], [x + 76, y + 5], [x + 46, y + h], [x + 4, y + h]].forEach(([px, py]) => c.lineTo(px, py));
+    c.fillStyle = "rgba(255, 236, 170, 0.16)";
+    c.fill();
+    B.rect(c, x + 63, y + 4, 13, 9, "#ffe9a8");
+    [66.4, 71].forEach((dx) => B.rect(c, x + dx, y + 4, 1.4, 9, "#4a5468"));
+    face(p, MID, 118, 26);
+    // Le sbarre, lucide da un lato
+    const dy = -up * 78;
+    for (let i = -36; i <= 36; i += 12) B.rect(c, MID + i - 1.9, y + dy, 3.8, h, M.lin(c, MID + i - 1.9, 0, MID + i + 1.9, 0, "#dfe6ef", "#66738c"));
+    [y + 6, y + h - 8].forEach((by) => B.rect(c, x, by + dy, w, 4, M.lin(c, 0, by + dy, 0, by + dy + 4, "#dfe6ef", "#66738c")));
+    c.restore();
+  }
+
+  // La volante corre a sirene accese, il paese le scorre dietro
+  function drawChase(p, k) {
+    const t = now();
+    const run = t / 1000;
+    c.save();
+    c.beginPath();
+    c.rect(PANEL.x, PANEL.y, PANEL.w, 118);
+    c.clip();
+    for (let i = 0; i < 9; i++) {
+      const x = PANEL.x - 40 + ((((i * 40 - run * 95) % 360) + 360) % 360);
+      const tall = [26, 38, 22, 62, 30, 24, 44, 28, 34][i];
+      B.rect(c, x, 164 - tall, 30, tall, "#b3ccd6");
+      M.shape(c, i === 3 ? [[x + 4, 164 - tall], [x + 15, 130 - tall], [x + 26, 164 - tall]] : [[x - 3, 164 - tall], [x + 15, 153 - tall], [x + 33, 164 - tall]], "#9dbbc7");
+      for (let j = 0; j < 2; j++) B.rect(c, x + 6 + j * 12, 170 - tall, 6, 7, "#d9eaf0");
+    }
+    c.restore();
+    B.rect(c, PANEL.x, 164, PANEL.w, 24, "#6b7682");
+    B.rect(c, PANEL.x, 164, PANEL.w, 2, "#8d99a5");
+    for (let i = 0; i < 8; i++) B.rect(c, PANEL.x - 40 + ((((i * 40 - run * 330) % 320) + 320) % 320), 176, 20, 2.6, "#ffffff");
+    drawSiren(k * 5, 0.42);
+    // Entra di corsa da sinistra, resta un attimo al centro e scappa via a destra
+    const x = MID - 190 * (1 - ease(clamp(k / 0.28))) + 220 * Math.pow(clamp((k - 0.72) / 0.28), 2);
+    for (let i = 0; i < 4; i++) M.line(c, [[x - 62 - i * 6, 140 + i * 10], [x - 84 - ((t / 9 + i * 13) % 24), 140 + i * 10]], "rgba(255, 255, 255, 0.9)", 2.2);
+    for (let i = 0; i < 4; i++) {
+      const q = (run * 2.6 + i / 4) % 1;
+      B.oval(c, x - 54 - q * 34, 180 - q * 9, 4 + q * 7, 3 + q * 5, `rgba(222, 230, 236, ${0.75 * (1 - q)})`);
+    }
+    c.save();
+    c.translate(x, 160 + Math.sin(t / 45) * 1.1);
+    c.rotate(Math.sin(t / 90) * 0.012);
+    c.scale(2.05, 2.05);
+    drawPoliceCar(p, 0, 0, 1, t);
+    c.restore();
   }
 
   function drawIconScene(icon, head, sub) {
@@ -1697,10 +1861,12 @@
   }
 
   function drawJailFace(p) {
-    face(p, MID, 100, 20);
-    for (let x = -18; x <= 18; x += 9) B.rect(c, MID + x - 1.3, 75, 2.6, 50, "#6d7a94");
-    B.rect(c, MID - 25, 74, 50, 3, "#6d7a94");
-    B.rect(c, MID - 25, 124, 50, 3, "#6d7a94");
+    c.save();
+    c.translate(MID, 99);
+    c.scale(0.72, 0.72);
+    c.translate(-MID, -117);
+    drawJailCell(p);
+    c.restore();
   }
 
   function drawPlates(t) {
