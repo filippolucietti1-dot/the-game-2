@@ -24,7 +24,17 @@
   ];
   const CROSS = { dmg: 50, wait: 1.1, windup: 0.25, reach: 1.5, start: 1.25 };
   const CAKE = { hp: 35, back: 14 };
-  const LOOT = { erba: { time: 1.5, money: 10 }, cocaina: { time: 3, money: 30 } };
+  const LOOT = { erba: { time: 1.5, money: 10 }, cocaina: { time: 3, money: 30 }, confessione: { time: 2, money: 0 } };
+  const TITHE = 0.2;            // la parte che si tiene il Don al confessionale
+  const RAID = 30;              // ultimi secondi: i soldi in tasca valgono solo in chiesa
+  const HOLY = { stun: 4, boss: 1.5, r: 2, range: 5.5, speed: 11, start: 1, max: 2, back: 20, wait: 0.6 };
+  const BOSS = {
+    at: 120, hp: [600, 850, 1100], speed: 2.5, windup: 0.6, wait: 1.9, reach: 2.2, start: 1.8, body: 0.8,
+    zone: { wait: 5, time: 1.15, r: 1.7, range: 7 }, loot: [100, 100, 100]
+  };
+  const BOUNTY = 1.5;           // stendere chi porta la corona vale così
+  // Secondi a terra: chi viene convertito torna prima di tutti
+  const BACK = { convert: 1.5, friend: 4, cross: 4, crossCpu: 8, tutti: 3 };
   const TIME = 240;
   const HATCH = 60;             // secondi da resistere in chiesa prima che si apra il laboratorio
   const BELLS = 100;            // secondi dall'inizio: la chiesa si riempie
@@ -39,7 +49,7 @@
   const LEVELS = [
     { name: "FACILE", err: 0.24, react: 0.75, horde: 0.7, fire: 0.55 },
     { name: "NORMALE", err: 0.15, react: 0.5, horde: 1, fire: 0.75 },
-    { name: "DIFFICILE", err: 0.08, react: 0.3, horde: 1.3, fire: 0.95 }
+    { name: "DIFFICILE", err: 0.08, react: 0.3, horde: 1.2, fire: 0.95 }
   ];
   // Contro i Cristiani gli amici sparano uguale a tutti i livelli: il livello cambia i rivali e l'orda
   const VS_FOE = { err: 0.15, react: 0.5, fire: 0.72 };
@@ -161,7 +171,7 @@
       id: `a${serial++}`, who: null, cpu: true, team: "vivo", x: 0, y: 0, f: 0, aim: Math.PI / 2,
       hp: HP, maxHp: HP, speed: SPEED, weapon: 0, ammo: WEAPONS.map((w) => w.ammo), cool: 0,
       dashT: 0, dashWait: 0, dashX: 0, dashY: 0, dead: false, back: 0, safe: 0, swing: 0,
-      money: 0, earned: 0, kills: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
+      money: 0, bank: 0, earned: 0, kills: 0, points: 0, holy: 0, holyWait: 0, stun: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
       hurt: 0, take: null, flash: 0, brain: { think: Math.random() * 0.3, seen: 0, turn: Math.random() * TAU, side: 1 },
       ...over
     };
@@ -172,12 +182,13 @@
     const map = M.build(mode === "cristiano" ? M.chiesa : M.palazzo);
     const match = {
       mode, map, level: LEVELS[level], t: 0, end: TIME, left: TIME, over: false, winner: null, reason: "",
-      actors: [], bullets: [], packs: [], cakes: [], events: [], cakeQueue: [], spawnT: 0, bells: false, open: mode !== "cristiano", last: false
+      actors: [], bullets: [], packs: [], cakes: [], events: [], cakeQueue: [], spawnT: 0, bells: false, open: mode !== "cristiano", last: false,
+      holy: [], vials: [], zones: [], raid: false, boss: null, crown: null
     };
     if (mode === "cristiano") {
       players.forEach((p, i) => {
         const [f, x, y] = map.def.spawn.players[i];
-        match.actors.push(makeActor({ ...p, f, x: x + 0.5, y: y + 0.5, aim: -Math.PI / 2 }));
+        match.actors.push(makeActor({ ...p, f, x: x + 0.5, y: y + 0.5, aim: -Math.PI / 2, holy: HOLY.start }));
       });
       const part = Math.min(1, match.level.horde);
       const S = map.def.spawn;
@@ -193,6 +204,7 @@
       });
     }
     map.order.forEach((f) => { for (let i = 0; i < map.def.tiramisuCount[f]; i++) placeCake(match, f); });
+    if (map.def.holy) map.order.forEach((f) => { for (let i = 0; i < map.def.holyCount[f]; i++) placeCake(match, f, "holy"); });
     return match;
   }
 
@@ -204,12 +216,13 @@
     return a;
   }
 
-  function placeCake(match, floor) {
-    const used = match.cakes.map((c) => c.key);
-    const free = match.map.def.tiramisu.filter((p) => p[0] === floor && !used.includes(p.join()));
+  // what: "cakes" (Tiramisù) o "holy" (Acqua santa)
+  function placeCake(match, floor, what = "cakes") {
+    const used = match[what].map((c) => c.key);
+    const free = match.map.def[what === "holy" ? "holy" : "tiramisu"].filter((p) => p[0] === floor && !used.includes(p.join()));
     if (free.length === 0) return;
     const [f, x, y] = free[Math.floor(Math.random() * free.length)];
-    match.cakes.push({ key: [f, x, y].join(), f, x: x + 0.5, y: y + 0.5 });
+    match[what].push({ key: [f, x, y].join(), f, x: x + 0.5, y: y + 0.5 });
   }
 
   // ----------------------------------------
@@ -282,24 +295,50 @@
     a.take = null;
     a.swing = 0;
     a.deaths++;
+    a.stun = 0;
     by.kills++;
+    by.points += match.crown === a.id ? BOUNTY : 1;
     if (by.team === "vivo") {
       WEAPONS.forEach((w, i) => { by.ammo[i] = Math.min(w.max, by.ammo[i] + w.onKill); });
     }
-    emit(match, "die", a, { by: by.id, how, team: a.team });
+    emit(match, "die", a, { by: by.id, how, team: a.team, bounty: match.crown === a.id });
     if (match.mode === "tutti") {
-      a.back = 3;
+      a.back = BACK.tutti;
+      crownLeader(match);
+      return;
+    }
+    if (a.boss) {
+      // Il bottino del Vescovo si sparge attorno
+      BOSS.loot.forEach((money, i) => {
+        const ang = (i * TAU) / BOSS.loot.length;
+        const x = a.x + Math.cos(ang) * 0.9;
+        const y = a.y + Math.sin(ang) * 0.9;
+        const ok = canWalk(match.map, a.f, a.x, a.y, x, y);
+        match.packs.push({ f: a.f, x: ok ? x : a.x, y: ok ? y : a.y, money });
+      });
+      a.gone = true;
+      match.zones = [];
+      emit(match, "bossdown", a, { by: by.id });
       return;
     }
     if (a.team === "vivo") {
       // La croce converte; se è stato un amico si perde il bottino e si riparte dalla chiesa
       if (a.money > 0) match.packs.push({ f: a.f, x: a.x, y: a.y, money: a.money });
       a.money = 0;
-      a.back = 3;
       a.turning = how === "croce";
+      a.back = a.turning ? BACK.convert : BACK.friend;
       if (a.turning) by.converts++;
-    } else if (a.who) a.back = a.cpu ? 9 : 5;
+    } else if (a.who) a.back = a.cpu ? BACK.crossCpu : BACK.cross;
     else a.gone = true;
+  }
+
+  // Tutti contro Tutti: la corona sta a chi ha più punti; a pari merito non cambia testa
+  function crownLeader(match) {
+    const best = match.actors.reduce((p, q) => (q.points > p.points ? q : p));
+    const now = match.actors.find((a) => a.id === match.crown);
+    if (best.points < 2 || (now && now.points >= best.points)) return;
+    match.crown = best.id;
+    emit(match, "crown", best);
   }
 
   function farthestSpot(match, a, spots, floors) {
@@ -406,15 +445,71 @@
   // La croce si alza (windup) e poi scende: chi si è spostato in tempo si salva
   function strike(match, a) {
     emit(match, "swing", a);
+    const reach = a.boss ? BOSS.reach : CROSS.reach;
     match.actors.forEach((b) => {
-      if (!isEnemy(match, a, b) || b.f !== a.f || dist(a, b) > CROSS.reach) return;
+      if (!isEnemy(match, a, b) || b.f !== a.f || dist(a, b) > reach) return;
       if (dist(a, b) > 0.5 && Math.abs(wrap(Math.atan2(b.y - a.y, b.x - a.x) - a.aim)) > 1.1) return;
       if (b.dashT > 0 || !canSee(match.map, a.f, a.x, a.y, b.x, b.y)) return;
       hurt(match, b, CROSS.dmg, a, "croce");
     });
   }
 
-  // ctl: { mx, my, aim (radianti o null), fire, dash, weapon (0-2 o null) }
+  // Acqua santa: vola fin dove si mira (o sul Cristiano più vicino) e blocca chi sta attorno
+  function throwHoly(match, a, ctl) {
+    let far = clamp(ctl.far || 4, 1.2, HOLY.range);
+    let ang = ctl.holyAuto ? null : ctl.aim; // dal pulsante sullo schermo mira da sola
+    if (ang === null || ang === undefined) {
+      const foe = nearestEnemy(match, a, HOLY.range + 1, (b) => b.team === "cristiano" && b.stun <= 0);
+      ang = foe ? Math.atan2(foe.y - a.y, foe.x - a.x) : a.aim;
+      if (foe) far = Math.min(HOLY.range, dist(a, foe));
+    }
+    let d = 0;
+    while (d < far) {
+      const c = cellAt(match.map, a.f, a.x + Math.cos(ang) * (d + 0.2), a.y + Math.sin(ang) * (d + 0.2));
+      if (c === 1 || c === 3) break;
+      d += 0.1;
+    }
+    a.holy--;
+    a.holyWait = HOLY.wait;
+    a.aim = ang;
+    a.safe = 0;
+    match.vials.push({ f: a.f, x0: a.x, y0: a.y, x1: a.x + Math.cos(ang) * d, y1: a.y + Math.sin(ang) * d, t: 0, time: Math.max(0.15, d / HOLY.speed), by: a.id });
+    emit(match, "throw", a);
+  }
+
+  function moveVials(match, dt) {
+    match.vials = match.vials.filter((v) => {
+      v.t += dt;
+      if (v.t < v.time) return true;
+      let n = 0;
+      match.actors.forEach((b) => {
+        if (b.team !== "cristiano" || b.dead || b.f !== v.f || Math.hypot(b.x - v.x1, b.y - v.y1) > HOLY.r + (b.boss ? 0.6 : 0)) return;
+        if (!canSee(match.map, v.f, v.x1, v.y1, b.x, b.y)) return;
+        b.stun = b.boss ? HOLY.boss : HOLY.stun;
+        b.swing = 0;
+        b.dashT = 0;
+        b.moving = false;
+        n++;
+      });
+      match.events.push({ type: "splash", f: v.f, x: v.x1, y: v.y1, id: v.by, n });
+      return false;
+    });
+  }
+
+  // Anatema del Vescovo: il cerchio si vede prima, poi colpisce chi è rimasto dentro
+  function moveZones(match, dt) {
+    match.zones = match.zones.filter((z) => {
+      z.t -= dt;
+      if (z.t > 0) return true;
+      match.events.push({ type: "slam", f: z.f, x: z.x, y: z.y });
+      match.actors.forEach((b) => {
+        if (b.team === "vivo" && !b.dead && b.f === z.f && b.dashT <= 0 && Math.hypot(b.x - z.x, b.y - z.y) < z.r) hurt(match, b, CROSS.dmg, z.by, "croce");
+      });
+      return false;
+    });
+  }
+
+  // ctl: { mx, my, aim (radianti o null), fire, dash, weapon (0-2 o null), holy, far (caselle) }
   function act(match, a, ctl, dt) {
     const map = match.map;
     a.cool = Math.max(0, a.cool - dt);
@@ -423,6 +518,11 @@
     a.hurt = Math.max(0, a.hurt - dt);
     a.flash = Math.max(0, a.flash - dt);
     const armed = a.team === "vivo";
+    a.holyWait = Math.max(0, a.holyWait - dt);
+    if (armed && ctl.holy && a.holyWait <= 0) {
+      if (a.holy > 0) throwHoly(match, a, ctl);
+      else emit(match, "empty", a);
+    }
     if (armed && ctl.weapon !== null && ctl.weapon !== undefined && ctl.weapon !== a.weapon) {
       if (a.ammo[ctl.weapon] > 0) {
         a.weapon = ctl.weapon;
@@ -493,8 +593,8 @@
         strike(match, a);
       }
     } else if (ctl.fire && a.cool <= 0) {
-      a.swing = CROSS.windup;
-      a.cool = CROSS.wait;
+      a.swing = a.boss ? BOSS.windup : CROSS.windup;
+      a.cool = a.boss ? BOSS.wait : CROSS.wait;
       emit(match, "raise", a);
     }
     pickUp(match, a);
@@ -503,7 +603,8 @@
   // Raccolta: fermi accanto a una postazione. Si può sparare, ma non muoversi
   function collect(match, a, dt) {
     if (match.mode !== "cristiano") return;
-    const st = match.map.stations.find((s) => s.f === a.f && Math.hypot(s.x - a.x, s.y - a.y) < 1.2);
+    const by = (s) => s.f === a.f && Math.hypot(s.x - a.x, s.y - a.y) < 1.2;
+    const st = match.map.stations.find(by) || (a.money > 0 && match.map.booths.find(by));
     if (!st || a.moving) {
       a.take = null;
       return;
@@ -513,6 +614,14 @@
     const L = LOOT[st.type];
     if (a.take.t >= L.time) {
       a.take.t = 0;
+      if (st.type === "confessione") {
+        const kept = Math.round(a.money * (1 - TITHE));
+        emit(match, "bank", a, { money: kept, tithe: a.money - kept });
+        a.bank += kept;
+        a.money = 0;
+        a.take = null;
+        return;
+      }
       a.money += L.money;
       a.earned += L.money;
       emit(match, "money", a, { money: L.money, kind: st.type });
@@ -536,6 +645,15 @@
       emit(match, "pack", a, { money: p.money });
       return false;
     });
+    if (a.holy < HOLY.max) {
+      match.holy = match.holy.filter((h) => {
+        if (a.holy >= HOLY.max || h.f !== a.f || dist(h, a) > 0.7) return true;
+        a.holy++;
+        match.cakeQueue.push({ t: HOLY.back, f: h.f, what: "holy" });
+        emit(match, "holy", a);
+        return false;
+      });
+    }
     const full = a.hp >= a.maxHp && WEAPONS.every((w, i) => a.ammo[i] >= w.max);
     if (full) return;
     match.cakes = match.cakes.filter((c) => {
@@ -563,7 +681,7 @@
           alive = false;
           break;
         }
-        const hit = match.actors.find((a) => a.f === b.f && canHurt(match, b.by, "vivo", b.f, a) && Math.hypot(a.x - b.x, a.y - b.y) < BODY);
+        const hit = match.actors.find((a) => a.f === b.f && canHurt(match, b.by, "vivo", b.f, a) && Math.hypot(a.x - b.x, a.y - b.y) < (a.boss ? BOSS.body : BODY));
         if (hit) {
           hurt(match, hit, b.dmg, b.by, WEAPONS[b.w].id);
           alive = false;
@@ -577,7 +695,7 @@
   // ----------------------------------------
   // 7. IL COMPUTER
   // ----------------------------------------
-  const IDLE = { mx: 0, my: 0, aim: null, fire: false, dash: false, weapon: null };
+  const IDLE = { mx: 0, my: 0, aim: null, fire: false, dash: false, weapon: null, holy: false, far: 0 };
 
   // Cammina verso un punto, anche su un altro piano
   function walkTo(match, a, goal, dt) {
@@ -632,7 +750,8 @@
         : canWalk(match.map, a.f, a.x, a.y, a.x + mx * 0.6, a.y + my * 0.6) ? 0.6 : 0;
       if (!far) continue;
       const p = { x: a.x + mx * far, y: a.y + my * far };
-      const score = foes.reduce((s, o) => s - 1 / Math.max(0.2, dist(p, o) - 0.6), 0) + far * 0.15;
+      const score = foes.reduce((s, o) => s - (o.stun > 0.6 ? 0.2 : 1) / Math.max(0.2, dist(p, o) - (o.boss ? 1.4 : 0.6)), 0) + far * 0.15
+        - match.zones.reduce((s, z) => s + (z.f === a.f && Math.hypot(z.x - p.x, z.y - p.y) < z.r + 0.4 ? 2 : 0), 0);
       if (score > bestS) {
         bestS = score;
         best = { mx, my };
@@ -673,11 +792,16 @@
       ctl.aim = ang + Math.sin(b.turn) * L.err + Math.sin(b.turn * 2.7) * L.err * 0.5;
       ctl.weapon = d < 3.2 && a.ammo[2] > 0 ? 2 : d < 5 && a.ammo[1] > 0 ? 1 : 0;
       ctl.fire = b.seen > L.react && d < WEAPONS[ctl.weapon].range + 0.4 && Math.sin(b.turn * 1.9) < L.fire * 2 - 1 + 0.1;
-      const danger = foe.team === "cristiano" ? 3.4 : 0;
+      const danger = foe.team !== "cristiano" ? 0 : foe.boss ? 4.2 : foe.stun > 0.6 ? 1 : 3.4;
       if (d < danger) {
         // La croce fa male: indietro, sparando
         move = escape(match, a);
-        ctl.dash = foe.swing > 0 && d < 1.9 && Math.random() < 0.25;
+        ctl.dash = foe.swing > 0 && d < (foe.boss ? 2.6 : 1.9) && Math.random() < 0.25;
+        if (a.holy > 0 && a.holyWait <= 0 && foe.stun <= 0 && Math.random() < dt * 3) {
+          const crowd = match.actors.filter((o) => o.team === "cristiano" && !o.dead && o.f === a.f && dist(o, a) < 3.6).length;
+          ctl.holy = crowd >= 3 || a.hp <= 50;
+          ctl.far = d;
+        }
       } else if (foe.team === "vivo" && a.hp > 30 && !(goal && goal.urgent)) {
         b.sideT = (b.sideT || 0) - dt;
         if (b.sideT <= 0) {
@@ -688,6 +812,8 @@
         move = { mx: Math.cos(ang) * push - Math.sin(ang) * 0.8 * b.side, my: Math.sin(ang) * push + Math.cos(ang) * 0.8 * b.side };
       }
     }
+    // Fuori dal cerchio dell'anatema
+    if (match.zones.some((z) => z.f === a.f && Math.hypot(z.x - a.x, z.y - a.y) < z.r + 0.2)) move = escape(match, a);
     ctl.mx = move.mx;
     ctl.my = move.my;
     // Non finire sulle scale mentre si combatte
@@ -714,8 +840,26 @@
       return;
     }
     if (match.mode === "cristiano") {
+      const vial = a.holy < HOLY.max && near(match.holy, 5);
+      if (vial) {
+        b.goal = { f: vial.f, x: vial.x, y: vial.y };
+        b.until = 0;
+        return;
+      }
+      // Durante la retata si torna su, e i soldi si portano al confessionale
+      if (a.money <= 0) b.saving = false;
+      else if (match.raid || a.money >= (b.enough || (b.enough = 90 + Math.random() * 220))) b.saving = true;
+      if (b.saving) {
+        if (b.goal && b.goal.booth && match.t < b.until) return;
+        const booth = pickOne(map.booths);
+        const spots = freeBeside(map, booth.f, booth.x, booth.y);
+        b.goal = { ...pickOne(spots), booth, urgent: true };
+        b.until = match.t + 20;
+        return;
+      }
+      if (b.goal && b.goal.booth) b.goal = null;
       // Finché i passaggi sono chiusi si gira per la chiesa
-      if (!match.open) {
+      if (!match.open || match.raid) {
         if (b.goal && !b.goal.urgent && match.t < b.until && dist(a, b.goal) > 1) return;
         const [f, x, y] = pickOne(map.def.tiramisu.concat(map.def.spawn.players).filter((p) => p[0] === 0));
         b.goal = { f, x: x + 0.5, y: y + 0.5 };
@@ -734,7 +878,9 @@
       return;
     }
     if (!b.goal || b.goal.urgent || match.t > (b.until || 0) || dist(a, b.goal) < 1) {
-      const prey = pickOne(match.actors.filter((o) => o !== a && !o.dead));
+      const others = match.actors.filter((o) => o !== a && !o.dead);
+      const king = others.find((o) => o.id === match.crown);
+      const prey = king && Math.random() < 0.35 ? king : pickOne(others);
       const [f, x, y] = pickOne(map.def.spawn.players);
       b.goal = prey && Math.random() < 0.75 ? { f: prey.f, x: prey.x, y: prey.y } : { f, x: x + 0.5, y: y + 0.5 };
       if (cellAt(map, b.goal.f, b.goal.x, b.goal.y)) b.goal = { f, x: x + 0.5, y: y + 0.5 };
@@ -742,7 +888,34 @@
     }
   }
 
+  // Il Vescovo resta nel laboratorio: cammina piano, colpisce largo e lancia l'anatema da lontano
+  function thinkBoss(match, a, dt) {
+    const b = a.brain;
+    const ctl = { ...IDLE };
+    b.think -= dt;
+    b.zoneT = (b.zoneT === undefined ? 3 : b.zoneT) - dt;
+    if (b.think <= 0 || !b.prey || b.prey.dead || b.prey.f !== a.f || b.prey.team !== "vivo") {
+      b.think = 0.5;
+      b.prey = match.actors.filter((o) => o.team === "vivo" && !o.dead && o.f === a.f).sort((p, q) => dist(p, a) - dist(q, a))[0];
+    }
+    const prey = b.prey;
+    if (!prey) return ctl;
+    const d = dist(a, prey);
+    const sees = canSee(match.map, a.f, a.x, a.y, prey.x, prey.y);
+    if (b.zoneT <= 0 && a.swing <= 0 && sees && d < BOSS.zone.range) {
+      b.zoneT = BOSS.zone.wait * (a.hp < a.maxHp / 2 ? 0.65 : 1);
+      match.zones.push({ f: a.f, x: prey.x, y: prey.y, r: BOSS.zone.r, t: BOSS.zone.time, time: BOSS.zone.time, by: a });
+      emit(match, "zone", a);
+    }
+    if (d < BOSS.start && sees) {
+      if (a.swing <= 0) ctl.aim = Math.atan2(prey.y - a.y, prey.x - a.x);
+      ctl.fire = true;
+    } else Object.assign(ctl, walkTo(match, a, prey, dt));
+    return ctl;
+  }
+
   function thinkFoe(match, a, dt) {
+    if (a.boss) return thinkBoss(match, a, dt);
     const b = a.brain;
     const ctl = { ...IDLE };
     b.think -= dt;
@@ -813,7 +986,7 @@
       { floor: LAB, kind: FOE.lab, want: FOE.lab.count + (FOE.lab.late - FOE.lab.count) * k, spots: S.grates.concat([[-1, 4, 4], [-1, 31, 4]]), gap: 4 }
     ].forEach((zone) => {
       if (!people.some((a) => a.f === zone.floor)) return;
-      const count = match.actors.filter((a) => !a.who && a.team === "cristiano" && a.f === zone.floor && !a.gone).length;
+      const count = match.actors.filter((a) => !a.who && !a.boss && a.team === "cristiano" && a.f === zone.floor && !a.gone).length;
       if (count >= Math.round(zone.want * horde)) return;
       const spots = zone.spots.filter(([f, x, y]) => people.every((p) => p.f !== f || Math.hypot(p.x - x - 0.5, p.y - y - 0.5) > zone.gap));
       if (spots.length === 0) return;
@@ -825,19 +998,38 @@
     });
   }
 
+  function callBoss(match) {
+    const a = makeActor({ team: "cristiano", f: LAB, speed: BOSS.speed, boss: true });
+    a.hp = a.maxHp = BOSS.hp[LEVELS.indexOf(match.level)];
+    const [f, x, y] = farthestSpot(match, a, match.map.def.spawn.boss);
+    Object.assign(a, { f, x: x + 0.5, y: y + 0.5 });
+    match.actors.push(a);
+    match.boss = a;
+    emit(match, "boss", a);
+  }
+
+  const purse = (a) => a.money + a.bank;
+
   function ranking(match) {
     const list = match.actors.filter((a) => a.who);
-    if (match.mode === "tutti") return list.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
+    if (match.mode === "tutti") return list.sort((a, b) => b.points - a.points || a.deaths - b.deaths);
     const alive = (a) => (inRace(a) ? 1 : 0);
-    return list.sort((a, b) => alive(b) - alive(a) || (alive(a) ? b.money - a.money : 0) || b.earned - a.earned);
+    return list.sort((a, b) => alive(b) - alive(a) || (alive(a) ? purse(b) - purse(a) : 0) || b.earned - a.earned);
   }
 
   function finish(match, reason) {
     match.over = true;
     match.reason = reason;
+    if (match.mode === "cristiano" && reason === "tempo") {
+      // La retata: chi è ancora di sotto perde quello che ha in tasca
+      match.actors.filter((a) => a.who && inRace(a)).forEach((a) => {
+        a.seized = a.f === LAB ? a.money : 0;
+        a.money -= a.seized;
+      });
+    }
     const list = ranking(match);
     // Senza un soldo (o senza un colpo a segno) non vince nessuno
-    const score = match.mode === "tutti" ? list[0].kills : list[0].money;
+    const score = match.mode === "tutti" ? list[0].points : purse(list[0]);
     match.winner = reason === "setta" || !score ? null : list[0];
     match.events.push({ type: "end" });
   }
@@ -854,7 +1046,11 @@
         return;
       }
       let ctl = controls[a.id];
-      if (!ctl) {
+      if (a.stun > 0) {
+        // Bagnato d'Acqua santa: fermo dov'è
+        a.stun = Math.max(0, a.stun - dt);
+        ctl = IDLE;
+      } else if (!ctl) {
         if (a.who && a.team === "cristiano") a.brain.hunter = true;
         ctl = a.team === "vivo" ? thinkSurvivor(match, a, dt) : thinkFoe(match, a, dt);
       } else if (ctl.fire && (ctl.aim === null || ctl.aim === undefined)) {
@@ -872,8 +1068,9 @@
         const b = up[j];
         if (a.f !== b.f || a.dashT > 0 || b.dashT > 0) continue;
         const d = dist(a, b);
-        if (d >= 0.6 || d === 0) continue;
-        const k = ((0.6 - d) / 2) * Math.min(1, dt * 12) / d;
+        const room = a.boss || b.boss ? 1.1 : 0.6; // il Vescovo occupa più posto
+        if (d >= room || d === 0) continue;
+        const k = ((room - d) / 2) * Math.min(1, dt * 12) / d;
         push[i][0] += (a.x - b.x) * k;
         push[i][1] += (a.y - b.y) * k;
         push[j][0] -= (a.x - b.x) * k;
@@ -889,11 +1086,13 @@
       slide(match.map, a, px * cut, py * cut);
     });
     moveBullets(match, dt);
+    moveVials(match, dt);
+    moveZones(match, dt);
     match.actors = match.actors.filter((a) => !a.gone);
     match.cakeQueue = match.cakeQueue.filter((q) => {
       q.t -= dt;
       if (q.t > 0) return true;
-      placeCake(match, q.f);
+      placeCake(match, q.f, q.what);
       return false;
     });
     if (match.mode === "cristiano") {
@@ -906,6 +1105,11 @@
         match.bells = true;
         match.actors.forEach((a) => { if (a.team === "cristiano" && a.f === 0) a.brain.hunter = true; });
         match.events.push({ type: "bells" });
+      }
+      if (!match.boss && match.t >= BOSS.at && match.left > RAID) callBoss(match);
+      if (!match.raid && match.open && match.left <= RAID) {
+        match.raid = true;
+        match.events.push({ type: "raid" });
       }
       const people = match.actors.filter((a) => a.who);
       const alive = people.filter(inRace);
@@ -921,7 +1125,7 @@
   }
 
   root.JACKERS = {
-    WEAPONS, LEVELS, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
+    WEAPONS, LEVELS, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
     createMatch, step, ranking, inRace, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
   };
 })(typeof window !== "undefined" ? window : globalThis);

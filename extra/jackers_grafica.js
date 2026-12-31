@@ -619,12 +619,125 @@
     box(c, x - 1, y - 1, 2, 2, "#ffffff");
   }
 
+  // Il Vescovo: un cappuccio enorme con le finiture d'oro e il pastorale
+  function drawBoss(c, a, x, y, t) {
+    const dir = dirOf(a.aim);
+    const s = dir === "left" ? -1 : 1;
+    c.fillStyle = "rgba(0,0,0,0.35)";
+    c.beginPath();
+    c.ellipse(x, y + 1, 24, 9, 0, 0, TAU);
+    c.fill();
+    const alpha = c.globalAlpha;
+    glow(c, x, y - 24, 46, "#ef476f", 0.28 + Math.sin(t * 3) * 0.08);
+    c.globalAlpha = alpha;
+    c.save();
+    c.translate(x, y);
+    c.scale(1.95, 1.95);
+    drawFoe(c, a, 0, 0, "#b5305a", t);
+    c.restore();
+    // stola e bordo del cappuccio
+    const bob = a.moving ? Math.abs(Math.sin(a.walk * 3)) * 2 : 0;
+    if (dir !== "up") {
+      box(c, x - 11, y - 25 - bob, 4, 20, GOLD);
+      box(c, x + 7, y - 25 - bob, 4, 20, GOLD);
+      box(c, x - 11, y - 15 - bob, 4, 2, "#b5305a");
+      box(c, x + 7, y - 15 - bob, 4, 2, "#b5305a");
+    }
+    // pastorale: si alza prima del colpo
+    c.save();
+    c.translate(x + s * 23, y - 14 - bob);
+    c.rotate(a.swing > 0 ? -s * 0.7 : a.cool > 1.55 ? s * 0.9 : s * 0.06);
+    [[INK, 7], ["#d9a521", 4], ["#ffe9a8", 1.2]].forEach(([col, w]) => {
+      c.strokeStyle = col;
+      c.lineWidth = w;
+      c.lineCap = "round";
+      c.beginPath();
+      c.moveTo(0, 15);
+      c.lineTo(0, -38);
+      c.arc(s * 7, -38, 7, s > 0 ? Math.PI : 0, s > 0 ? TAU + 1.2 : Math.PI - 1.2 - TAU, s < 0);
+      c.stroke();
+    });
+    c.restore();
+    c.lineCap = "butt";
+  }
+
+  // Boccetta d'Acqua santa (k = grandezza)
+  function drawVial(c, x, y, k = 1) {
+    c.save();
+    c.translate(x, y);
+    c.scale(k, k);
+    box(c, -6, -7, 12, 15, INK);
+    box(c, -3, -11, 6, 5, INK);
+    box(c, -5, -6, 10, 13, "#bfeaff");
+    box(c, -5, -1, 10, 8, "#4cc9f0");
+    box(c, -2, -10, 4, 4, "#a17a4c");
+    box(c, -1, -3, 2, 8, "#ffffff");
+    box(c, -3, -1, 6, 2, "#ffffff");
+    c.restore();
+  }
+
+  function drawHoly(c, x, y, t) {
+    c.fillStyle = "rgba(0,0,0,0.3)";
+    c.beginPath();
+    c.ellipse(x, y + 7, 8, 3, 0, 0, TAU);
+    c.fill();
+    glow(c, x, y - 3, 18, "#4cc9f0", 0.35 + Math.sin(t * 3 + x) * 0.1);
+    drawVial(c, x, y - 4 + Math.sin(t * 3 + x) * 2);
+  }
+
+  // Bagnato: gocce che girano attorno
+  function drawWet(c, x, y, t, big) {
+    const r = big ? 24 : 13;
+    c.strokeStyle = "rgba(76,201,240,0.85)";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.ellipse(x, y, r, r * 0.45, 0, 0, TAU);
+    c.stroke();
+    for (let i = 0; i < 5; i++) {
+      const g = t * 2.4 + (i * TAU) / 5;
+      const py = y - (big ? 52 : 28) + Math.sin(g) * 5;
+      box(c, x + Math.cos(g) * r - 2, py - 2, 4, 6, INK);
+      box(c, x + Math.cos(g) * r - 1, py - 1, 2, 4, "#a9e4f5");
+    }
+  }
+
+  function drawCrown(c, x, y) {
+    box(c, x - 9, y - 9, 18, 10, INK);
+    box(c, x - 8, y - 3, 16, 3, "#d9a521");
+    [-8, -2, 4].forEach((dx) => box(c, x + dx, y - 8, 4, 5, GOLD));
+    box(c, x - 1, y - 3, 2, 2, "#ef476f");
+  }
+
+  // Cerchio dell'anatema: si riempie, e quando è pieno colpisce
+  function drawZone(c, x, y, r, k, t) {
+    c.save();
+    c.translate(x, y);
+    c.fillStyle = "rgba(239,71,111,0.2)";
+    c.strokeStyle = "#ef476f";
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.arc(0, 0, r, 0, TAU);
+    c.fill();
+    c.stroke();
+    c.fillStyle = "rgba(239,71,111,0.42)";
+    c.beginPath();
+    c.arc(0, 0, r * k, 0, TAU);
+    c.fill();
+    c.rotate(t * 0.8);
+    c.strokeStyle = "rgba(255,209,102,0.8)";
+    c.setLineDash([7, 7]);
+    c.beginPath();
+    c.arc(0, 0, r * 0.78, 0, TAU);
+    c.stroke();
+    c.restore();
+  }
+
   // Disegni delle armi per l'HUD
   function weaponIcon(c, x, y, weapon) {
     gun(c, x - 11, y, 0, weapon, false);
   }
 
   window.JACKERS_ART = {
-    T, H, S, INK, GOLD, LOOKS, PAINT, floorArt, drawSurvivor, drawFoe, drawCake, drawPack, drawBullet, weaponIcon, woodCross, neonSign, box, block, glow, plant, makeCanvas, dirOf
+    T, H, S, INK, GOLD, LOOKS, PAINT, floorArt, drawSurvivor, drawFoe, drawCake, drawPack, drawBullet, drawBoss, drawVial, drawHoly, drawWet, drawCrown, drawZone, weaponIcon, woodCross, neonSign, box, block, glow, plant, makeCanvas, dirOf
   };
 })();

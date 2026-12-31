@@ -29,11 +29,12 @@
       sub: "Resisti in chiesa, scendi nel laboratorio, fai più soldi degli altri",
       help: [
         ["1.", "Resisti in chiesa un minuto: poi si apre il laboratorio."],
-        ["2.", "Nel laboratorio stai FERMO accanto a una postazione:"],
-        ["", "erba 1,5 s = 10 €, cocaina 3 s = 30 €. Il rumore li attira!"],
-        ["3.", "Ti stende un amico? Perdi i soldi e riparti dalla chiesa."],
+        ["2.", "Sotto stai FERMO alle postazioni: erba 10 €, cocaina 30 €."],
+        ["3.", "Ti stende un amico? Perdi i soldi in tasca e riparti da sopra."],
         ["4.", "Due colpi di croce e diventi un Cristiano, per sempre."],
-        ["5.", "A tempo scaduto vince, tra i vivi, chi ha più soldi."]
+        ["5.", "CONFESSIONALE in chiesa: soldi al sicuro, 20% al Don."],
+        ["6.", "A metà partita arriva il Vescovo: se cade lascia 300 €."],
+        ["7.", "Ultimi 30 s, RETATA: in tasca vale solo ciò che porti in chiesa."]
       ]
     },
     tutti: {
@@ -45,7 +46,8 @@
         ["3.", "Mitra e pompa finiscono i colpi: li ridanno"],
         ["", "le uccisioni e i Tiramisù, che curano anche."],
         ["4.", "Lo scatto ti salva: si ricarica in 3 secondi."],
-        ["5.", "A pari uccisioni vince chi è morto di meno."]
+        ["5.", "Chi è in testa porta la corona: stenderlo vale 1,5 punti."],
+        ["6.", "A pari punti vince chi è morto di meno."]
       ]
     }
   };
@@ -79,6 +81,7 @@
   let seen = {};           // piano -> stanze già viste
   let sparks = [];
   let texts = [];
+  let rings = [];          // schizzi d'Acqua santa
   let feed = [];
   let toast = null;
   let shake = 0;
@@ -157,6 +160,19 @@
     stairs: (k) => EXTRA.playJingle([330, 294, 262], 0.06, "triangle", 0.05 * k),
     empty: (k) => beep(900, 0.03, "square", 0.03 * k),
     swap: (k) => beep(520, 0.03, "square", 0.025 * k),
+    throw: (k) => boom(0.12, 1400, 0.05 * k, "highpass"),
+    holy: (k) => EXTRA.playJingle([784, 1046], 0.06, "triangle", 0.05 * k),
+    splash(k) {
+      boom(0.3, 3200, 0.11 * k, "highpass");
+      EXTRA.playJingle([1318, 1046, 1568], 0.05, "sine", 0.05 * k);
+    },
+    bank: (k) => EXTRA.playJingle([523, 659, 784, 1046], 0.08, "triangle", 0.07 * k),
+    zone: (k) => EXTRA.playJingle([147, 156, 147], 0.12, "sawtooth", 0.05 * k),
+    slam(k) {
+      boom(0.45, 700, 0.24 * k);
+      beep(60, 0.25, "square", 0.06 * k);
+    },
+    bossdown: (k) => EXTRA.playJingle([392, 523, 659, 784, 1046], 0.1, "square", 0.06 * k),
     ambush: (k) => EXTRA.playJingle([311, 466], 0.07, "sawtooth", 0.05 * k),
     convert: (k) => EXTRA.playJingle([392, 370, 349, 262], 0.13, "sawtooth", 0.04 * k)
   };
@@ -172,8 +188,10 @@
   let mouse = null;        // { x, y, down } sullo schermo di gioco
   let wantWeapon = null;
   let wantDash = false;
+  let wantHoly = "";       // "" | mira (dove punto) | auto (dal pulsante)
   let pad = null;          // levetta destra e grilletto del controller
   let padHeld = false;
+  let holyHeld = false;
   let lastAim = null;
 
   function releaseAll() {
@@ -182,6 +200,7 @@
     if (mouse) mouse.down = false;
     wantWeapon = null;
     wantDash = false;
+    wantHoly = "";
     lastAim = null;
     for (const k in inputDown) inputDown[k] = false;
     for (const k in EXTRA._overlayLatch) EXTRA._overlayLatch[k] = false;
@@ -218,6 +237,7 @@
     if (!playing()) return;
     if (/^Digit[123]$/.test(e.code)) wantWeapon = Number(e.code.slice(5)) - 1;
     if (e.code === "KeyQ" || e.code === "KeyE") cycleWeapon(1);
+    if (e.code === "KeyG" || e.code === "KeyR") wantHoly = "mira";
     if (["Space", "ShiftLeft", "ShiftRight", "KeyX", "KeyB"].includes(e.code)) wantDash = true;
   }, true);
   window.addEventListener("keyup", (e) => keys.delete(e.code), true);
@@ -246,7 +266,12 @@
       press(b.id);
       return;
     }
-    if (e.pointerType === "mouse" && playing()) mouse = { ...p, down: true };
+    if (e.pointerType === "mouse" && playing()) {
+      if (e.button === 2) {
+        mouse = { ...p, down: Boolean(mouse && mouse.down) };
+        wantHoly = "mira";
+      } else mouse = { ...p, down: true };
+    }
   });
   window.addEventListener("pointermove", (e) => {
     if (!active) return;
@@ -288,6 +313,8 @@
     const shoulder = v(4) > 0.4 || v(5) > 0.4;
     if (shoulder && !padHeld) cycleWeapon(v(5) > 0.4 ? 1 : -1);
     padHeld = shoulder;
+    if (v(6) > 0.4 && !holyHeld) wantHoly = "mira";
+    holyHeld = v(6) > 0.4;
   }
 
   function readControls() {
@@ -295,7 +322,8 @@
     const ctl = {
       mx: (inputDown.right ? 1 : 0) - (inputDown.left ? 1 : 0),
       my: (inputDown.down ? 1 : 0) - (inputDown.up ? 1 : 0),
-      aim: null, fire: false, dash: wantDash, weapon: wantWeapon
+      aim: null, fire: false, dash: wantDash, weapon: wantWeapon,
+      holy: Boolean(wantHoly), holyAuto: wantHoly === "auto", far: 0
     };
     if (pad && Math.hypot(pad.lx, pad.ly) > 0.25) {
       ctl.mx = pad.lx;
@@ -305,6 +333,7 @@
       const p = place(me.x, me.y);
       ctl.aim = Math.atan2(mouse.y - (p.y - 11), mouse.x - p.x);
       ctl.fire = mouse.down;
+      ctl.far = Math.hypot(mouse.y - p.y, mouse.x - p.x) / T;
     }
     if (pad && pad.aim !== null) ctl.aim = pad.aim;
     if (pad && pad.fire) ctl.fire = true;
@@ -322,6 +351,7 @@
     lastAim = ctl.aim;
     wantDash = false;
     wantWeapon = null;
+    wantHoly = "";
     return ctl;
   }
 
@@ -355,13 +385,14 @@
     if (phase === "play") {
       const list = [{ id: "pause", label: "II", x: 444, y: 6, w: 28, h: 24, quiet: true }];
       if (me && me.team === "vivo") J.WEAPONS.forEach((w, i) => list.push({ id: `w${i}`, x: 150 + i * 62, y: 256, w: 58, h: 28, weapon: i }));
+      if (me && me.team === "vivo" && mode === "cristiano") list.push({ id: "holy", x: 344, y: 248, w: 52, h: 36, holy: true });
       return list;
     }
     return [];
   }
 
   function press(id) {
-    if (id !== "pause" && !/^w\d$/.test(id)) playBeep(620, 0.04, "square", 0.035);
+    if (id !== "pause" && id !== "holy" && !/^w\d$/.test(id)) playBeep(620, 0.04, "square", 0.035);
     if (id === "less") rivals--;
     else if (id === "more") rivals++;
     else if (/^lv/.test(id)) level = Number(id.slice(2));
@@ -374,6 +405,7 @@
       overlay = "pause";
       releaseAll();
     } else if (id === "menu") setPhase("menu");
+    else if (id === "holy") wantHoly = "auto";
     else if (/^w\d$/.test(id)) wantWeapon = Number(id.slice(1));
     else if (id === "quit") {
       if (overlay === "pause") {
@@ -458,6 +490,8 @@
     });
     sparks = [];
     texts = [];
+    rings = [];
+    told = false;
     feed = [];
     shake = 0;
     flashRed = 0;
@@ -489,6 +523,12 @@
 
   let banner = null;       // annuncio grande all'apertura del laboratorio
   let lastTick = 0;
+  let siren = 0;
+
+  function announce(title, lines, color, secs = 4) {
+    toast = null;
+    banner = { title, lines, color, until: clock + secs, from: clock };
+  }
 
   function say(text, color, secs = 1.6) {
     toast = { text, color, until: clock + secs, from: clock };
@@ -503,8 +543,9 @@
     if (sparks.length > 160) sparks.splice(0, sparks.length - 160);
   }
 
+  let told = false;        // il consiglio del confessionale si dà una volta sola
   let killer = "";         // chi mi ha steso
-  const label = (a) => (a ? (a.who ? nameOf(a.who) : "Un Cristiano") : "Qualcuno");
+  const label = (a) => (a ? (a.boss ? "Il Vescovo" : a.who ? nameOf(a.who) : "Un Cristiano") : "Un Cristiano");
 
   function handle(e) {
     const mine = e.id === me.id;
@@ -531,22 +572,45 @@
         shake = 0.4;
         killer = by && by.who ? label(by).toUpperCase() : "";
       }
-      else if (e.by === me.id && dead && dead.who) say(`${label(dead).toUpperCase()} È FUORI!`, GOLD, 1.2);
+      else if (e.by === me.id && dead && dead.who) say(e.bounty ? `TAGLIA RISCOSSA: ${label(dead).toUpperCase()}! +1,5` : `${label(dead).toUpperCase()} È FUORI!`, GOLD, 1.4);
     } else if (e.type === "money" || e.type === "pack") {
       if (d < 10) texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: `+${e.money} €`, color: GREEN, t: 0, big: mine });
-      if (mine && e.type === "pack") say("PACCO RUBATO!", GREEN, 1.2);
+      if (mine && e.type === "pack") say("PACCO PRESO!", GREEN, 1.2);
+      if (mine && !told && me.money >= 90 && !match.raid) {
+        told = true;
+        say("METTILI AL SICURO: CONFESSIONALE!", GOLD, 2.6);
+      }
     } else if (e.type === "cake" && d < 10) {
       texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: "TIRAMISÙ! +35", color: GOLD, t: 0, big: mine });
       burst(e, "#fdf0d5", 8, 2);
     } else if (e.type === "empty" && mine) say("COLPI FINITI", RED, 0.8);
     else if (e.type === "ambush" && d < 7) texts.push({ f: e.f, x: e.x, y: e.y - 1.4, text: "!", color: RED, t: 0, big: true });
     else if (e.type === "grate" && d < 10) burst(e, "#9aa6b5", 8, 2);
-    else if (e.type === "open") {
-      toast = null;
-      banner = {
-        title: "TUTTI PER SÉ!", until: clock + 4.8, from: clock,
-        lines: ["Accumula più droga che puoi, attento ai cristiani,", "ma anche ai tuoi amici!"]
-      };
+    else if (e.type === "holy" && mine) texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: "ACQUA SANTA +1", color: CYAN, t: 0, big: true });
+    else if (e.type === "splash" && d < 13) {
+      rings.push({ f: e.f, x: e.x, y: e.y, t: 0 });
+      burst(e, "#a9e4f5", 16, 3.4);
+      if (mine && e.n) texts.push({ f: e.f, x: e.x, y: e.y - 1, text: `${e.n} BLOCCAT${e.n > 1 ? "I" : "O"}!`, color: CYAN, t: 0, big: true });
+    } else if (e.type === "bank" && mine) {
+      say(`${e.money} € AL SICURO`, GREEN, 1.8);
+      texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: `${e.tithe} € al Don`, color: GOLD, t: 0, big: true });
+    } else if (e.type === "slam" && d < 12) {
+      burst(e, RED, 18, 3.6);
+      if (d < 6) shake = Math.max(shake, 0.25);
+    } else if (e.type === "boss") {
+      announce("ARRIVA IL VESCOVO!", ["È nel laboratorio. Esci dai cerchi rossi:", "chi lo stende fa cadere 300 €."], RED);
+      boom(0.5, 300, 0.2);
+      EXTRA.playJingle([196, 185, 165, 131], 0.22, "sawtooth", 0.06);
+    } else if (e.type === "bossdown") {
+      const who = match.actors.find((a) => a.id === e.by);
+      say(`IL VESCOVO È CADUTO${who === me ? ": PRENDI I SOLDI!" : ""}`, GOLD, 2.2);
+      if (d < 13) burst(e, GOLD, 30, 4);
+    } else if (e.type === "raid") {
+      announce("RETATA!", ["I soldi in tasca valgono solo se sei IN CHIESA", "quando scade il tempo. Corri!"], CYAN);
+    } else if (e.type === "crown") {
+      say(mine ? "HAI LA CORONA: TI CERCANO TUTTI!" : `CORONA A ${label(match.actors.find((a) => a.id === e.id)).toUpperCase()}: VALE 1,5`, GOLD, 1.8);
+    } else if (e.type === "open") {
+      announce("TUTTI PER SÉ!", ["Accumula più droga che puoi, attento ai cristiani,", "ma anche ai tuoi amici!"], RED, 4.8);
       EXTRA.playSuccess();
       shake = 0.25;
     } else if (e.type === "bells") {
@@ -568,13 +632,13 @@
       say(match.reason === "setta" ? "NON RESTA PIÙ NESSUNO" : "TEMPO SCADUTO!", won ? GOLD : CREAM, 2.4);
       if (won) EXTRA.playSuccess();
       else EXTRA.playError();
-      const score = mode === "tutti" ? me.kills : me.team === "vivo" && !me.dead ? me.money : 0;
+      const score = mode === "tutti" ? me.points : J.inRace(me) ? J.purse(me) : 0;
       match.record = score > (best[mode] || 0);
       if (match.record) {
         best[mode] = score;
         try { localStorage.setItem(MODES[mode].best, String(score)); } catch (err) {}
       }
-      sentences = pickSentence(won);
+      sentences = me.seized ? `«I carabinieri ti hanno preso ${me.seized} €. A me bastava il 20%.»` : pickSentence(won);
     }
   }
 
@@ -644,8 +708,13 @@
       c.stroke();
     }
     if (a.team === "vivo") A.drawSurvivor(c, a, x, y, profile(a.who));
-    else A.drawFoe(c, a, x, y, a.who ? profile(a.who).shirtColor : null, clock);
+    else if (a.boss) {
+      // se mi copre lo si vede in trasparenza
+      if (me.f === a.f && !me.dead && a.y > me.y && a.y - me.y < 2.6 && Math.abs(a.x - me.x) < 1.2) c.globalAlpha = 0.5;
+      A.drawBoss(c, a, x, y, clock);
+    } else A.drawFoe(c, a, x, y, a.who ? profile(a.who).shirtColor : null, clock);
     c.globalAlpha = 1;
+    if (a.stun > 0) A.drawWet(c, x, y, clock, a.boss);
     if (a.hurt > 0 && a.team === "vivo") {
       c.globalAlpha = 0.5;
       A.glow(c, x, y - 12, 18, RED, 0.6);
@@ -654,6 +723,7 @@
   }
 
   function drawTags(a, x, y) {
+    if (a.boss) return; // la sua vita sta in alto, grande
     const top = y - (a.team === "vivo" ? 38 : 50);
     if (a.who || a.hp < a.maxHp) {
       const w = a.who ? 30 : 22;
@@ -663,6 +733,7 @@
       box(c, x - w / 2, top, w * k, 4, a.team === "cristiano" ? "#e9e4f5" : k > 0.5 ? GREEN : k > 0.25 ? GOLD : RED);
     }
     if (a.who) text(a === me ? "TU" : nameOf(a.who).toUpperCase(), x, top - 4, 9, a === me ? GREEN : "#ffffff");
+    if (a.id === match.crown) A.drawCrown(c, x, top - 14);
     if (a.take) {
       const need = J.LOOT[a.take.st.type].time;
       c.strokeStyle = INK;
@@ -670,7 +741,7 @@
       c.beginPath();
       c.arc(x, y - 14, 20, 0, TAU);
       c.stroke();
-      c.strokeStyle = a.take.st.type === "erba" ? GREEN : CYAN;
+      c.strokeStyle = a.take.st.type === "erba" ? GREEN : a.take.st.type === "confessione" ? GOLD : CYAN;
       c.lineWidth = 3.5;
       c.beginPath();
       c.arc(x, y - 14, 20, -Math.PI / 2, -Math.PI / 2 + (a.take.t / need) * TAU);
@@ -718,6 +789,9 @@
     match.cakes.forEach((q) => { if (q.f === f && spotted(q)) { const p = place(q.x, q.y); A.drawCake(c, p.x, p.y, clock); } });
     match.packs.forEach((q) => { if (q.f === f && spotted(q)) { const p = place(q.x, q.y); A.drawPack(c, p.x, p.y, clock); } });
 
+    match.holy.forEach((q) => { if (q.f === f && spotted(q)) { const p = place(q.x, q.y); A.drawHoly(c, p.x, p.y, clock); } });
+    match.zones.forEach((z) => { if (z.f === f) { const p = place(z.x, z.y); A.drawZone(c, p.x, p.y, z.r * T, 1 - z.t / z.time, clock); } });
+
     // Riga per riga: muro, poi chi ci sta davanti
     const lit = [];
     const dim = [];
@@ -744,6 +818,29 @@
       const p = place(b.x, b.y);
       A.drawBullet(c, p.x, p.y - 11, b);
     });
+    match.vials.forEach((v) => {
+      if (v.f !== f) return;
+      const k = v.t / v.time;
+      const p = place(v.x0 + (v.x1 - v.x0) * k, v.y0 + (v.y1 - v.y0) * k);
+      c.save();
+      c.translate(p.x, p.y - 10 - Math.sin(k * Math.PI) * 20);
+      c.rotate(k * 9);
+      A.drawVial(c, 0, 0, 0.9);
+      c.restore();
+    });
+    rings.forEach((q) => {
+      if (q.f !== f) return;
+      const p = place(q.x, q.y);
+      c.globalAlpha = 1 - q.t;
+      c.fillStyle = "rgba(76,201,240,0.3)";
+      c.strokeStyle = "#a9e4f5";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(p.x, p.y, J.HOLY.r * T * (0.4 + q.t * 0.6), 0, TAU);
+      c.fill();
+      c.stroke();
+      c.globalAlpha = 1;
+    });
     sparks.forEach((s) => {
       if (s.f !== f) return;
       const p = place(s.x, s.y);
@@ -764,6 +861,7 @@
       c.save();
       c.globalAlpha = a.team === "cristiano" ? 0.42 : 0.3;
       if (a.team === "vivo") A.drawSurvivor(c, a, p.x, p.y, profile(a.who));
+      else if (a.boss) A.drawBoss(c, a, p.x, p.y, clock);
       else A.drawFoe(c, a, p.x, p.y, null, clock);
       c.restore();
     });
@@ -902,6 +1000,24 @@
       .sort((a, b) => Math.hypot(a.p[1] - me.x, a.p[2] - me.y) - Math.hypot(b.p[1] - me.x, b.p[2] - me.y))[0];
   }
 
+  const points = (a) => String(a.points).replace(".", ",");
+
+  // Retata: lampeggianti lenti ai bordi e dove correre
+  function drawRaid() {
+    [[0, "#ef476f"], [W, "#3a86ff"]].forEach(([x, color], i) => {
+      const g = c.createRadialGradient(x, VH / 2, 10, x, VH / 2, 190);
+      g.addColorStop(0, color);
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      c.globalAlpha = 0.16 + 0.14 * Math.sin(clock * 4 + i * Math.PI);
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, VH);
+    });
+    c.globalAlpha = 1;
+    if (me.team !== "vivo" || me.dead || (banner && clock < banner.until)) return;
+    const below = me.f === J.LAB;
+    text(below ? "RETATA! TORNA IN CHIESA!" : "RETATA! RESISTI QUI FINO ALLA FINE", 240, 62, 11, below ? RED : GREEN);
+  }
+
   function drawHud() {
     // Tempo al centro
     const low = match.left <= 20;
@@ -911,8 +1027,8 @@
     // A sinistra i miei punti e il posto in classifica
     const list = J.ranking(match);
     const pos = list.indexOf(me) + 1;
-    const score = mode === "tutti" ? `${me.kills}` : `${me.money} €`;
-    const word = mode === "tutti" ? "UCCISIONI" : me.team === "vivo" ? "SOLDI" : "CONVERTITI";
+    const score = mode === "tutti" ? points(me) : `${me.money} €`;
+    const word = mode === "tutti" ? "PUNTI" : me.team === "vivo" ? "IN TASCA" : "CONVERTITI";
     panel(6, 5, 122, 24, "#4a4a6a");
     text(word, 12, 21, 9, "#b9b9d6", "left");
     text(me.team === "vivo" || mode === "tutti" ? score : String(me.converts), 122, 22, 14, mode === "tutti" ? GOLD : GREEN, "right");
@@ -920,6 +1036,15 @@
     if (mode === "cristiano") {
       const alive = list.filter(J.inRace).length;
       text(`VIVI ${alive}`, 122, 42, 10, alive <= 2 ? RED : CREAM, "right");
+      if (me.team === "vivo" && me.bank > 0) text(`Al sicuro ${me.bank} €`, 12, 56, 10, GREEN, "left");
+      const boss = match.boss;
+      if (boss && !boss.dead && me.f === J.LAB) {
+        box(c, 157, 34, 166, 12, INK);
+        box(c, 159, 36, 162, 8, "#3a2230");
+        box(c, 159, 36, 162 * clamp(boss.hp / boss.maxHp, 0, 1), 8, boss.stun > 0 ? CYAN : RED);
+        text("IL VESCOVO", 240, 43.5, 8, "#ffffff");
+      }
+      if (match.raid) drawRaid();
     }
 
     // Chi ha steso chi
@@ -949,7 +1074,13 @@
           const wait = Math.ceil(J.HATCH - match.t);
           text(`Resisti! Laboratorio tra ${wait}`, 240, 45, 11, wait <= 5 ? RED : GOLD);
         }
-        else if (st) pointer(st.p[1] + 0.5, st.p[2] + 0.5, st.s.label, GREEN);
+        else if (me.money > 0) {
+          const q = match.map.booths.slice().sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+          if (!me.take) pointer(q.x, q.y, "CONFESSIONALE", GOLD);
+        } else if (st && !match.raid) pointer(st.p[1] + 0.5, st.p[2] + 0.5, st.s.label, GREEN);
+      } else if (me.team === "vivo" && me.money > 0 && (match.raid || me.money >= 90)) {
+        const st = nearestStair();
+        if (st && !me.take) pointer(st.p[1] + 0.5, st.p[2] + 0.5, "CHIESA", match.raid ? RED : GOLD);
       } else if (me.team === "vivo" && me.earned === 0) {
         const st = match.map.stations.slice().sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
         if (!me.take) pointer(st.x, st.y, st.type.toUpperCase(), st.type === "erba" ? GREEN : CYAN);
@@ -964,10 +1095,12 @@
     }
     if (mode === "tutti") text(match.map.floors[me.f].name, 240, 42, 9, "#b9b9d6");
 
+    if (me.stun > 0) text(`BAGNATO! ${Math.ceil(me.stun)}`, 240, 120, 16, CYAN);
+
     if (me.dead) {
       box(c, 0, 0, W, VH, "rgba(40,0,12,0.42)");
       const secs = Math.ceil(Math.max(0, me.back));
-      const how = mode === "tutti" ? "Torni" : me.turning ? "Torni da Cristiano" : me.team === "vivo" ? "Hai perso i soldi: riparti dalla chiesa" : "Torni";
+      const how = mode === "tutti" ? "Torni" : me.turning ? "Torni da Cristiano" : me.team === "vivo" ? "Riparti dalla chiesa" : "Torni";
       const title = me.turning ? "TI HANNO PRESO" : killer ? `TI HA STESO ${killer}` : "SEI A TERRA";
       text(title, 240, 126, title.length > 18 ? 20 : 26, RED);
       text(`${how} tra ${secs}`, 240, 150, 13, CREAM);
@@ -991,8 +1124,8 @@
     c.save();
     c.globalAlpha = Math.min(1, (banner.until - clock) * 3) * k;
     box(c, 0, 52, W, 62, "rgba(13,14,22,0.74)");
-    box(c, 0, 52, W, 2, RED);
-    box(c, 0, 112, W, 2, RED);
+    box(c, 0, 52, W, 2, banner.color);
+    box(c, 0, 112, W, 2, banner.color);
     text(banner.title, 240, 75, 21 + (1 - k) * 10, GOLD);
     banner.lines.forEach((l, i) => text(l, 240, 91 + i * 14, 11.5, CREAM));
     c.restore();
@@ -1030,6 +1163,17 @@
       c.globalAlpha = ammo > 0 ? 1 : 0.35;
       A.weaponIcon(c, b.x + 20, b.y + 14, b.weapon);
       text(ammo === Infinity ? "∞" : String(ammo), b.x + b.w - 5, b.y + 18, 11, ammo > 0 ? CREAM : RED, "right");
+      c.globalAlpha = 1;
+      return;
+    }
+    if (b.holy) {
+      box(c, b.x, b.y, b.w, b.h, "rgba(18,44,66,0.9)");
+      c.strokeStyle = me.holy > 0 ? CYAN : "#4a4a6a";
+      c.lineWidth = 2;
+      c.strokeRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2);
+      c.globalAlpha = me.holy > 0 ? 1 : 0.35;
+      A.drawVial(c, b.x + 17, b.y + 20, 1.1);
+      text(String(me.holy), b.x + b.w - 7, b.y + 24, 14, "#ffffff", "right");
       c.globalAlpha = 1;
       return;
     }
@@ -1117,24 +1261,25 @@
     text(m.sub, 240, 78, 9.5, CREAM);
     text("AMICI DEL COMPUTER", 240, 100, 10, "#b9b9d6");
     text(String(rivals), 260, 130, 20, "#ffffff");
-    if (best[mode]) text(mode === "tutti" ? `Record: ${best[mode]} uccisioni` : `Record: ${best[mode]} €`, 240, 194, 9, GOLD);
+    if (best[mode]) text(mode === "tutti" ? `Record: ${String(best[mode]).replace(".", ",")} punti` : `Record: ${best[mode]} €`, 240, 194, 9, GOLD);
   }
 
   function drawHelp() {
     box(c, 0, 0, W, VH, "rgba(5,5,12,0.9)");
     text("COME SI GIOCA", 240, 26, 17, GOLD);
     MODES[mode].help.forEach(([n, line], i) => {
-      text(n, 42, 50 + i * 17, 11, MODES[mode].color, "left");
-      text(line, 64, 50 + i * 17, 11, CREAM, "left");
+      text(n, 34, 47 + i * 15, 10.5, MODES[mode].color, "left");
+      text(line, 54, 47 + i * 15, 10.5, CREAM, "left");
     });
-    const y = 160;
-    box(c, 34, y - 12, 412, 1, "#4a4a6a");
+    const y = 158;
+    box(c, 34, y - 8, 412, 1, "#4a4a6a");
     const rows = coarse()
       ? [["Croce", "ti muovi (anche in diagonale)"], ["A", "tocca = spari al più vicino; tieni e trascina = miri tu"], ["B", "scatto"], ["ARMA", "in alto a destra, oppure tocca l'arma sullo schermo"]]
       : [["WASD", "o frecce: ti muovi"], ["Mouse", "miri, click sinistro spari (tasto Z: mira da sola)"], ["Spazio", "scatto"], ["1 2 3", "o rotellina: cambi arma. Esc: pausa"]];
+    if (mode === "cristiano") rows.push(coarse() ? ["Ampolla", "toccala sullo schermo: Acqua santa, li blocca 4 s"] : ["G", "o tasto destro: Acqua santa, li blocca 4 s"]);
     rows.forEach(([k, line], i) => {
-      text(k, 42, y + 8 + i * 18, 11, GREEN, "left");
-      text(line, 96, y + 8 + i * 18, 10.5, "#ffffff", "left");
+      text(k, 34, y + 8 + i * 16, 10.5, GREEN, "left");
+      text(line, 88, y + 8 + i * 16, 10.5, "#ffffff", "left");
     });
   }
 
@@ -1146,7 +1291,7 @@
     text(match.reason === "setta" ? "VINCONO I CRISTIANI" : !match.winner ? "NON VINCE NESSUNO" : won ? "HAI VINTO!" : `VINCE ${nameOf(match.winner.who).toUpperCase()}`, 240, 34, 23, won ? GOLD : match.reason === "setta" ? RED : CREAM);
     if (sentences) text(`Il Don: ${sentences}`, 240, 53, 10, "#b9b9d6");
     panel(60, 62, 360, 26 + list.length * 21, "#4a4a6a");
-    const cols = mode === "tutti" ? [["UCCISIONI", 280], ["MORTI", 340], ["", 400]] : [["SOLDI", 268], ["RACCOLTI", 336], ["CONVERTITI", 410]];
+    const cols = mode === "tutti" ? [["PUNTI", 268], ["STESI", 336], ["MORTI", 402]] : [["SOLDI", 268], ["RACCOLTI", 336], ["CONVERTITI", 410]];
     cols.forEach(([t, x]) => text(t, x, 77, 8.5, "#b9b9d6", "right"));
     list.forEach((a, i) => {
       const y = 97 + i * 21;
@@ -1161,16 +1306,17 @@
       c.restore();
       text(a === me ? `${nameOf(a.who)} (tu)` : nameOf(a.who), 118, y, 11, a === me ? GREEN : "#ffffff", "left");
       if (mode === "tutti") {
-        text(String(a.kills), 268, y, 13, GOLD, "right");
-        text(String(a.deaths), 334, y, 12, CREAM, "right");
+        text(points(a), 268, y, 13, GOLD, "right");
+        text(String(a.kills), 336, y, 12, CREAM, "right");
+        text(String(a.deaths), 402, y, 12, CREAM, "right");
       } else {
         const alive = J.inRace(a);
-        text(alive ? `${a.money} €` : "† preso", 268, y, alive ? 13 : 10, alive ? GREEN : "#ff9fb2", "right");
+        text(alive ? `${J.purse(a)} €` : "† preso", 268, y, alive ? 13 : 10, alive ? GREEN : "#ff9fb2", "right");
         text(`${a.earned} €`, 336, y, 11, CREAM, "right");
         text(String(a.converts), 402, y, 11, CREAM, "right");
       }
     });
-    if (match.record) text("NUOVO RECORD!", 398, 53, 10, GOLD, "center");
+    if (match.record) text("NUOVO RECORD!", 424, 20, 9, GOLD);
   }
 
   // ----------------------------------------
@@ -1200,13 +1346,17 @@
       if (me.dead) releaseTaps();
       const n = Math.max(1, Math.ceil(dt / 0.034));
       for (let i = 0; i < n && !match.over; i++) {
-        J.step(match, { [me.id]: i ? { ...ctl, dash: false, weapon: null } : ctl }, dt / n);
+        J.step(match, { [me.id]: i ? { ...ctl, dash: false, weapon: null, holy: false } : ctl }, dt / n);
       }
       // Gli ultimi secondi prima del laboratorio si sentono
       const wait = Math.ceil(J.HATCH - match.t);
       if (mode === "cristiano" && !match.open && wait <= 5 && wait !== lastTick) {
         lastTick = wait;
         beep(660, 0.08, "square", 0.05);
+      }
+      if (match.raid && Math.floor(match.t / 0.7) !== siren) {
+        siren = Math.floor(match.t / 0.7);
+        beep(siren % 2 ? 587 : 440, 0.5, "triangle", 0.035);
       }
       const events = match.events;
       match.events = [];
@@ -1224,6 +1374,7 @@
       return s.life > 0;
     });
     texts = texts.filter((t) => (t.t += dt) < 1);
+    rings = rings.filter((t) => (t.t += dt * 2.2) < 1);
 
     c.setTransform(S, 0, 0, S, 0, 0);
     c.imageSmoothingEnabled = false;
@@ -1252,6 +1403,7 @@
 
   function releaseTaps() {
     wantDash = false;
+    wantHoly = "";
     wantWeapon = null;
     if (stick && stick.up) stick = null;
   }

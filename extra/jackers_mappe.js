@@ -46,7 +46,7 @@
           ["altare", 16, 1], ["altare", 17, 1], ["altare", 18, 1], ["altare", 19, 1],
           ["armadio", 7, 1], ["armadio", 9, 1], ["cassa", 1, 6], ["tavolo", 6, 5], ["tavolo", 7, 5],
           ["scrivania", 3, 11], ["scrivania", 4, 11], ["armadio", 1, 9], ["divano", 7, 14], ["divano", 8, 14],
-          ["confessionale", 26, 1], ["confessionale", 28, 1], ["panca", 28, 5], ["panca", 29, 5],
+          ["confessionale", 26, 1], ["confessionale", 28, 1], ["confessionale", 5, 1], ["panca", 28, 5], ["panca", 29, 5],
           ["cassa", 33, 9], ["cassa", 32, 9], ["barile", 26, 14], ["colonna", 29, 12],
           ["macerie", 8, 18], ["macerie", 27, 21], ["colonna", 13, 21], ["colonna", 22, 21], ["cassa", 2, 22], ["cassa", 33, 22]
         ]
@@ -87,7 +87,16 @@
     ],
     // quanti Tiramisù ci sono sempre su ogni piano
     tiramisuCount: { 0: 6, "-1": 6 },
+    // confessionali: qui si mettono i soldi al sicuro
+    booths: [[0, 26, 1], [0, 28, 1], [0, 5, 1]],
+    // Acqua santa da raccogliere, e quanta ce n'è sempre su ogni piano
+    holy: [
+      [0, 15, 2], [0, 21, 2], [0, 9, 4], [0, 33, 2], [0, 6, 10], [0, 29, 14], [0, 12, 21], [0, 24, 18],
+      [-1, 5, 2], [-1, 32, 2], [-1, 13, 5], [-1, 22, 9], [-1, 19, 14], [-1, 7, 10], [-1, 33, 21], [-1, 26, 10]
+    ],
+    holyCount: { 0: 3, "-1": 3 },
     spawn: {
+      boss: [[-1, 17, 14], [-1, 17, 2], [-1, 30, 10], [-1, 5, 21]],
       players: [[0, 18, 20], [0, 14, 19], [0, 21, 19], [0, 10, 19], [0, 25, 19], [0, 6, 19], [0, 30, 19]],
       hidden: [
         [0, 8, 2], [0, 27, 3], [0, 2, 10], [0, 33, 10], [0, 13, 1], [0, 26, 12],
@@ -217,6 +226,7 @@
       map.floors[l.floorIndex].cells[y * w + x] = LOW;
       map.stations.push({ type: l.type, f: l.floorIndex, x: x + 0.5, y: y + 0.5 });
     }));
+    map.booths = (def.booths || []).map(([f, x, y]) => ({ type: "confessione", f, x: x + 0.5, y: y + 0.5 }));
     def.stairs.forEach((s) => {
       map.stairs[s.a.join()] = { to: s.b, label: s.label };
       map.stairs[s.b.join()] = { to: s.a, label: s.label };
