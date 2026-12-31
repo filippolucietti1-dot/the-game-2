@@ -266,19 +266,9 @@
   // Vedono solo quello che vedrebbe una persona al loro posto: provano tante mani finte
   // con le carte che non conoscono e scelgono la mossa che sbaglia di meno.
   // ----------------------------------------
-  // Ogni tanto si distraggono e fanno la seconda scelta
-  const SLIPS = { nick: 0.1, pippo: 0.16, crose: 0.1, albi: 0.18, face: 0.2, ema: 0.08, cri: 0.14 };
-
-  // I tre livelli giocano tutti alla pari, senza sbirciare: cambia quanto ci pensano.
-  // rounds = mani finte provate, slip = quanto si distraggono (1 = SLIPS), gap = sbaglio più grosso che
-  // si concedono, fog = incertezza nella mano da 1, memory = ricordano le carte uscite, spite = gusto se sbagliano gli altri,
-  // read = quante mani finte scartano per trovarne una che torni con le dichiarazioni
-  const LEVELS = [
-    { name: "FACILE", rounds: 6, slip: 3, gap: 1.5, fog: 0.7, memory: false, spite: 0, read: 1 },
-    { name: "NORMALE", rounds: 70, slip: 1, gap: 0.6, fog: 0.16, memory: true, spite: 0.04, read: 1 },
-    { name: "DIFFICILE", rounds: 300, slip: 0, gap: 0, fog: 0, memory: true, spite: 0.1, read: 5 }
-  ];
-  const START_LEVEL = 1;
+  // Avversari bilanciati: ragionano bene ma ogni tanto si distraggono e fanno la seconda scelta
+  const SLIPS = { nick: 0.2, pippo: 0.32, crose: 0.2, albi: 0.36, face: 0.4, ema: 0.16, cri: 0.28 };
+  const ROUNDS = 30;
 
   const flex = (card, want) => power(card, want); // l'asso di denari segue quello che serve
 
@@ -343,52 +333,23 @@
     }
   }
 
-  // Quanto è strana una mano finta rispetto a quello che ognuno ha dichiarato e già preso
-  function oddness(list, rest) {
-    let at = 0;
-    let sum = 0;
-    for (let i = 1; i < list.length; i++) {
-      const p = list[i];
-      const hand = rest.slice(at, at += p.left);
-      if (p.bid !== null) sum += Math.abs(guess(hand, list.length - 1) - Math.max(0, p.bid - p.took));
-    }
-    return sum;
-  }
-
   // Distribuisce a caso le carte che non conosco e valuta ogni mossa possibile
-  function judge(game, me, mine, moves, setup, level) {
+  function judge(game, me, mine, moves, setup) {
     const list = [];
     let seat = game.players.indexOf(me);
     alive(game).forEach(() => {
       list.push(game.players[seat]);
       seat = nextSeat(game, seat);
     });
-    const known = new Set([...mine, ...(level.memory ? game.played : game.trick.map((q) => q.card))]);
+    const known = new Set([...mine, ...game.played]);
     const rest = [];
     for (let c = 0; c < 40; c++) if (!known.has(c)) rest.push(c);
     const cost = moves.map(() => 0);
     const mustDeal = list.reduce((sum, p, i) => sum + (i ? p.left : 0), 0);
-    const shuffle = () => {
+    for (let r = 0; r < ROUNDS; r++) {
       for (let k = 0; k < mustDeal; k++) {
         const j = k + Math.floor(Math.random() * (rest.length - k));
         [rest[k], rest[j]] = [rest[j], rest[k]];
-      }
-    };
-    for (let r = 0; r < level.rounds; r++) {
-      shuffle();
-      if (level.read > 1) {
-        // Chi ha detto 3 avrà carte buone, chi ha detto 0 no: tengo la mano finta più credibile
-        let best = rest.slice(0, mustDeal);
-        let odd = oddness(list, rest);
-        for (let k = 1; k < level.read && odd > 0; k++) {
-          shuffle();
-          const now = oddness(list, rest);
-          if (now >= odd) continue;
-          odd = now;
-          best = rest.slice(0, mustDeal);
-        }
-        const used = new Set(best);
-        rest.splice(0, rest.length, ...best, ...rest.filter((card) => !used.has(card)));
       }
       moves.forEach((move, m) => {
         let at = 0;
@@ -400,82 +361,52 @@
         setup(seats, move, list);
         // Prima di tutto non sbagliare io, poi un pizzico di gusto se sbagliano gli altri
         cost[m] += Math.abs(seats[0].need);
-        for (let i = 1; i < seats.length; i++) cost[m] -= Math.abs(seats[i].need) * level.spite;
+        for (let i = 1; i < seats.length; i++) cost[m] -= Math.abs(seats[i].need) * 0.04;
       });
     }
-    return moves.map((move, m) => ({ move, cost: cost[m] / level.rounds })).sort((a, b) => a.cost - b.cost);
+    return moves.map((move, m) => ({ move, cost: cost[m] / ROUNDS })).sort((a, b) => a.cost - b.cost);
   }
 
-  function choose(ranked, id, level) {
+  function choose(ranked, id) {
     const second = ranked[1];
     // La svista vale solo se le due scelte non sono troppo lontane
-    if (second && second.cost - ranked[0].cost < level.gap && Math.random() < (SLIPS[id] || 0.12) * level.slip) return second.move;
+    if (second && second.cost - ranked[0].cost < 0.9 && Math.random() < (SLIPS[id] || 0.25)) return second.move;
     return ranked[0].move;
   }
 
-  // Mano da 1: probabilità che una carta a caso, tolte quelle che vedo, batta tutte le altre in fronte
-  function winChance(cards, bids) {
-    const top = Math.max(-1, ...cards.map((card, i) => power(card, bids[i] === null || bids[i] > 0)));
+  // Mano da 1: vedo le carte degli altri e non la mia
+  function foreheadBid(game, seen, ban) {
+    let top = -1;
+    Object.entries(seen.others).forEach(([id, card]) => {
+      const p = game.players.find((q) => q.id === id);
+      top = Math.max(top, power(card, p.bid === null ? true : p.bid > 0));
+    });
+    const known = new Set(Object.values(seen.others));
     let win = 0;
     let all = 0;
     for (let c = 0; c < 40; c++) {
-      if (cards.includes(c)) continue;
+      if (known.has(c)) continue;
       all++;
       if (power(c, true) > top) win++;
     }
-    return win / all;
-  }
-
-  // Chi ha già parlato vede la mia carta: se con una certa carta in fronte a me
-  // avrebbe detto altro, è difficile che io abbia proprio quella
-  function hint(game, seen, card) {
-    let odds = 1;
-    const spoken = game.players.filter((p) => p.bid !== null && seen.others[p.id] !== undefined);
-    spoken.forEach((p) => {
-      const cards = [card, ...Object.keys(seen.others).filter((id) => id !== p.id).map((id) => seen.others[id])];
-      const says = winChance(cards, cards.map(() => null)) > 0.5 ? 1 : 0;
-      odds *= says === p.bid ? 1 : 0.25;
-    });
-    return odds;
-  }
-
-  // Mano da 1: vedo le carte degli altri e non la mia
-  function foreheadBid(game, seen, ban, level) {
-    const ids = Object.keys(seen.others);
-    const cards = ids.map((id) => seen.others[id]);
-    const bids = ids.map((id) => game.players.find((q) => q.id === id).bid);
-    let chance = winChance(cards, bids);
-    if (level.read > 1) {
-      const top = Math.max(-1, ...cards.map((card, i) => power(card, bids[i] === null || bids[i] > 0)));
-      let win = 0;
-      let all = 0;
-      for (let c = 0; c < 40; c++) {
-        if (cards.includes(c)) continue;
-        const odds = hint(game, seen, c);
-        all += odds;
-        if (power(c, true) > top) win += odds;
-      }
-      chance = win / all;
-    }
-    const want = chance + (Math.random() - 0.5) * level.fog > 0.5 ? 1 : 0;
+    const want = win / all + (Math.random() - 0.5) * 0.35 > 0.5 ? 1 : 0;
     return want === ban ? 1 - want : want;
   }
 
   // { type: "bid", v } oppure { type: "play", v } con v = carta, +100 se l'asso di denari vale il massimo
-  function botMove(game, seen, lv = START_LEVEL) {
-    const level = LEVELS[lv] || LEVELS[START_LEVEL];
+  function botMove(game, seen) {
     const me = game.players[game.turn];
     if (game.phase === "ace") return { type: "play", v: me.bid > me.took ? 100 : 0 };
     if (game.phase === "bid") {
       const ban = forbidden(game);
-      if (game.cards === 1) return { type: "bid", v: foreheadBid(game, seen, ban, level) };
+      if (game.cards === 1) return { type: "bid", v: foreheadBid(game, seen, ban) };
       const moves = [];
       for (let n = 0; n <= game.cards; n++) if (n !== ban) moves.push(n);
       const ranked = judge(game, me, seen.cards, moves, (seats, n, list) => {
         seats[0].need = n;
         rollout(seats, list.indexOf(game.players[game.leader]), { best: -2, who: 0, count: 0 }, null);
-      }, level);
-      return { type: "bid", v: choose(ranked, me.id, level) };
+      });
+      return { type: "bid", v: choose(ranked, me.id) };
     }
     const moves = [];
     seen.cards.forEach((card, at) => {
@@ -490,12 +421,12 @@
         who: table ? list.findIndex((p) => p.id === table.id) : 0,
         count: game.trick.length
       }, { at: move.at, power: move.power });
-    }, level);
-    return { type: "play", v: choose(ranked, me.id, level).v };
+    });
+    return { type: "play", v: choose(ranked, me.id).v };
   }
 
   window.BISCA = {
-    MIN_LIVES, MAX_LIVES, START_LIVES, HAND_SIZES, ACE, SUITS, RANKS, LEVELS, START_LEVEL,
+    MIN_LIVES, MAX_LIVES, START_LIVES, HAND_SIZES, ACE, SUITS, RANKS,
     newGame, startHand, seenBy, bid, forbidden, bidSum, flip, play, advance, voidHand,
     power, cardName, alive, botMove
   };
