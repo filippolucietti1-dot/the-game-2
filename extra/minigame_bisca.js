@@ -86,9 +86,8 @@
     notes.forEach((f, i) => setTimeout(() => { if (active) beep(f, 0.1, type); }, i * gap));
   }
 
-  // Memoria del telefono o del computer: partita da riprendere e livello scelto. Mai nel salvataggio della Storia
+  // Memoria del telefono o del computer: partita da riprendere. Mai nel salvataggio della Storia
   const SAVED_KEY = "THE_GAME_2_bisca_partita";
-  const LEVEL_KEY = "THE_GAME_2_bisca_livello";
 
   function remember(key, value) {
     try {
@@ -101,8 +100,6 @@
     try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
   }
 
-  const goodLevel = (n) => (BISCA.LEVELS[n] ? n : BISCA.START_LEVEL);
-
   // ----------------------------------------
   // 2. CHI DÀ LE CARTE: fa andare avanti la partita
   // ----------------------------------------
@@ -110,7 +107,6 @@
     const h = {
       phase: "lobby",           // "lobby" | "play" | "end"
       lives: BISCA.START_LIVES, // vite a testa, le sceglie chi apre il tavolo
-      level: goodLevel(recall(LEVEL_KEY)), // quanto sono bravi i computer
       game: null,
       secret: null,
       bots,
@@ -131,7 +127,6 @@
       h.game = old.game;
       h.bots = old.bots;
       h.lives = old.lives || BISCA.START_LIVES;
-      h.level = goodLevel(old.level);
       h.wins = old.wins || {};
       if (h.game) BISCA.voidHand(h.game);
     }
@@ -163,7 +158,6 @@
       host: me,
       bots: host.bots,
       lives: host.lives,
-      level: host.level,
       wins: host.wins,
       seats: humans(),
       cpu: host.game && host.phase !== "lobby" ? host.game.players.map((p) => p.id).filter(isCpu) : lobbyBots()
@@ -193,8 +187,8 @@
   function saveMatch() {
     if (host.phase === "lobby") return;
     const p = myPlayer();
-    const { lives, level, wins, bots, game, secret } = host;
-    remember(SAVED_KEY, host.phase === "play" && p && !p.out ? { me, lives, level, wins, bots, game, secret } : null);
+    const { lives, wins, bots, game, secret } = host;
+    remember(SAVED_KEY, host.phase === "play" && p && !p.out ? { me, lives, wins, bots, game, secret } : null);
   }
 
   // La partita lasciata a metà, se è mia e se quelli al tavolo possono ancora giocare
@@ -208,7 +202,7 @@
 
   function resumeMatch(s) {
     host = newHost(null, s.bots);
-    Object.assign(host, { phase: "play", lives: s.lives, level: goodLevel(s.level), wins: s.wins || {}, game: s.game, secret: s.secret });
+    Object.assign(host, { phase: "play", lives: s.lives, wins: s.wins || {}, game: s.game, secret: s.secret });
     publish();
     later(1800, step);
   }
@@ -232,7 +226,7 @@
         else if (game.phase === "flip") BISCA.flip(game, h.secret);
         else if (game.phase === "trick") BISCA.advance(game);
         else {
-          const move = BISCA.botMove(game, BISCA.seenBy(game, h.secret, game.players[game.turn].id), h.level);
+          const move = BISCA.botMove(game, BISCA.seenBy(game, h.secret, game.players[game.turn].id));
           if (move.type === "bid") BISCA.bid(game, move.v);
           else BISCA.play(game, h.secret, move.v % HIGH, move.v >= HIGH);
         }
@@ -356,7 +350,7 @@
   }
 
   function botPlays(id) {
-    const move = BISCA.botMove(host.game, BISCA.seenBy(host.game, host.secret, id), host.level);
+    const move = BISCA.botMove(host.game, BISCA.seenBy(host.game, host.secret, id));
     applyMove(move.type, move.v);
   }
 
@@ -413,13 +407,6 @@
   function setLives(lives) {
     if (!host || host.phase !== "lobby") return;
     host.lives = lives;
-    publish();
-  }
-
-  function setLevel(level) {
-    if (!host || host.phase !== "lobby") return;
-    host.level = level;
-    remember(LEVEL_KEY, level);
     publish();
   }
 
@@ -1022,12 +1009,6 @@
     for (let v = BISCA.MIN_LIVES; v <= BISCA.MAX_LIVES; v++) {
       list.push(btn(`lives${v}`, String(v), 146 + (v - 1) * 54, 70, 46, 26, view.lives === v ? "gold" : "dark", () => setLives(v)));
     }
-    // Il livello serve solo se c'è almeno un computer al tavolo
-    if (view.cpu.length) {
-      BISCA.LEVELS.forEach(({ name }, v) => {
-        list.push(btn(`level${v}`, name, 146 + v * 90, 188, 82, 24, view.level === v ? "gold" : "dark", () => setLevel(v)));
-      });
-    }
     return list;
   }
 
@@ -1249,8 +1230,7 @@
       c.lineWidth = 1.5;
       c.stroke();
     }
-    // Online, chi è mosso dal computer ha il nome in grigio
-    ART.text(c, nameOf(p.id).toUpperCase(), x, y + 10, 10, net && view.cpu.includes(p.id) ? "#8d99ae" : "#fdfcf8", "center", 58);
+    ART.text(c, nameOf(p.id).toUpperCase() + (view.cpu.includes(p.id) ? " CPU" : ""), x, y + 10, 10, "#fdfcf8", "center", 58);
     const lost = s >= 0 ? view.game.result.lost[p.id] : 0;
     if (p.out && !(lost && s < 1.5)) {
       ART.text(c, `${p.place}° POSTO`, x, y + 19.5, 9.5, "#8d99ae", "center", 58);
@@ -1582,11 +1562,7 @@
       ART.text(c, id === me ? "TU" : cpu ? "COMPUTER" : "PRONTO", x, y + 45, 8, id === me ? "#06d6a0" : cpu ? "#8d99ae" : "#4cc9f0", "center", 56);
       if (view.wins[id]) ART.text(c, `VITTORIE ${view.wins[id]}`, x, y + 55, 8, GOLD, "center", 56);
     }
-    if (view.cpu.length) {
-      if (host) ART.text(c, "LIVELLO", 112, 204, 12, "#cfd3e6");
-      else ART.text(c, `Livello dei computer: ${BISCA.LEVELS[goodLevel(view.level)].name}`, W / 2, 204, 11, GOLD);
-    }
-    let hint = "Scegli vite, livello e avversari, poi inizia";
+    let hint = "Scegli vite e avversari, poi inizia";
     if (net && host) hint = all.length < 2 ? "Aspetta gli amici, o aggiungi il computer" : "Quando ci siete tutti, premi INIZIA";
     if (!host) hint = `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`;
     ART.text(c, hint, W / 2, 231, 10.5, "#fdfcf8");
