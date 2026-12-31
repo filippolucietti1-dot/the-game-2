@@ -216,6 +216,27 @@
       ]
     },
 
+    // Bisca al Colosseo: valzerino da osteria con la fisarmonica
+    bisca: {
+      bpm: 108,
+      leadWave: "sawtooth",
+      bassWave: "triangle",
+      leadVol: 0.016,
+      bassVol: 0.06,
+      lead: [
+        "G4", null, "B4", "D5", null, "B4", "C5", null, "A4", "F4", null, null,
+        "A4", null, "C5", "E5", null, "C5", "D5", null, "B4", "G4", null, null,
+        "B4", null, "D5", "G5", null, "D5", "E5", null, "C5", "A4", null, null,
+        "D5", null, "C5", "A4", null, "Fs4", "G4", null, null, "D4", null, null
+      ],
+      bass: [
+        "G2", "D3", "D3", "G2", "D3", "D3", "D2", "A2", "A2", "D2", "A2", "A2",
+        "A2", "E3", "E3", "A2", "E3", "E3", "G2", "D3", "D3", "G2", "D3", "D3",
+        "G2", "D3", "D3", "B2", "D3", "D3", "C3", "E3", "E3", "A2", "E3", "E3",
+        "D2", "A2", "A2", "D2", "A2", "A2", "G2", "D3", "D3", "G2", null, null
+      ]
+    },
+
     // Ai Leoni! al Colosseo: marcia di trombe e tamburi
     corsa: {
       bpm: 126,
@@ -327,6 +348,7 @@
 
     if (isVisible("reggaeCanvas")) return null;
     if (isVisible("pokerCanvas")) return "poker";
+    if (isVisible("biscaCanvas")) return "bisca";
     if (isVisible("corsaCanvas")) return document.getElementById("corsaCanvas").dataset.quiet === "1" ? null : "corsa";
     const bossEl = document.getElementById("bossFinalBattle");
     if (bossEl) {
