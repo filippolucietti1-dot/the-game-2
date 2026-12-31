@@ -21,6 +21,7 @@
   const LATE_MS = 2500;         // tolleranza per la rete prima di giocare al posto di chi è in ritardo
   const SEAT_BEAT_MS = 5000;    // "sono ancora al tavolo"
   const SEAT_GONE_MS = 15000;   // senza notizie per questo tempo gioca il computer al suo posto
+  const BANNER_MS = 1900;       // scritta grande all'inizio della mano
   const INTRO_MS = 2700;        // sipario di inizio partita, prima di dare le carte
   const OLD_TABLE_MS = 10 * 60 * 1000; // una partita ferma da più tempo non si riprende
   const HIGH = 100;             // asso di denari giocato come carta più alta: carta + 100
@@ -204,7 +205,8 @@
 
   // Se nessuna persona è più in gioco, si va più veloci
   function pace(ms) {
-    const watching = BISCA.alive(host.game).some((p) => !isCpu(p.id));
+    const { players, result } = host.game;
+    const watching = players.some((p) => !isCpu(p.id) && (!p.out || (result && result.out.includes(p.id))));
     return watching ? ms : ms * 0.5;
   }
 
@@ -753,10 +755,14 @@
       }
       if (g1.result && !g0.result) showResult(g1);
     }
-    if (next.f === "end" && !fx.endAt) fx.endAt = now();
+    if (next.f === "end" && !fx.endAt) {
+      fx.endAt = now();
+      overlay = "";
+    }
     if (next.turnId !== turnSeen.id) {
       // Prima si guardano le carte che arrivano, poi si sceglie
-      const dealt = g1.phase === "bid" ? fx.dealAt + g1.cards * 130 + 350 : 0;
+      // e i numeri si toccano solo quando la scritta "MANO DA..." è sparita
+      const dealt = g1.phase === "bid" ? fx.dealAt + Math.max(g1.cards * 130 + 350, BANNER_MS - 500) : 0;
       turnSeen = { id: next.turnId, at: Math.max(now(), fx.introAt + INTRO_MS, dealt) };
       askAce = false;
       if (isMyTurn()) {
@@ -970,6 +976,7 @@
   }
 
   function handle(action) {
+    if (view && view.f === "play" && introOn()) return;
     if (action === "a") {
       if (focusId) press(focusId);
     } else if (action === "b") {
@@ -1072,12 +1079,17 @@
     c.restore();
   }
 
+  // Mancano più prese delle carte che restano (quella appena giocata conta ancora)
+  function tooLate(p) {
+    const { game } = view;
+    const open = game.phase !== "trick" && game.trick.some((q) => q.id === p.id) ? 1 : 0;
+    return p.bid - p.took > p.left + open;
+  }
+
   // Quante prese ha detto e quante ne ha fatte: verde se è giusto così, rosso se ha già sbagliato
   function bidTone(p) {
     if (p.took === p.bid) return ["#06d6a0", "#08382c"];
-    if (p.took > p.bid || p.bid - p.took > p.left + (view.game.trick.some((q) => q.id === p.id) && view.game.phase !== "trick" ? 1 : 0)) {
-      return ["#ef476f", "#fdfcf8"];
-    }
+    if (p.took > p.bid || tooLate(p)) return ["#ef476f", "#fdfcf8"];
     return ["#fff3cf", "#11111e"];
   }
 
@@ -1293,7 +1305,7 @@
     const [bg] = bidTone(p);
     ART.text(c, "LE TUE PRESE", x, 218, 9.5, "#cfd3e6", "center", 98);
     ART.text(c, `${p.took} SU ${p.bid}`, x, 242, 23, bg, "center", 98);
-    const line = need > 0 && p.left === 0 && game.phase === "trick" ? "hai sbagliato!" : need === 0 ? (p.left ? "basta così!" : "giusto!") : need < 0 ? `${-need} di troppo` : need === 1 ? "ne manca 1" : `ne mancano ${need}`;
+    const line = need > 0 && p.left === 0 && game.phase === "trick" ? "hai sbagliato!" : need === 0 ? (p.left ? "basta così!" : "giusto!") : need < 0 ? `${-need} di troppo` : tooLate(p) ? "non ci arrivi più" : need === 1 ? "ne manca 1" : `ne mancano ${need}`;
     ART.text(c, line, x, 258, 10, "#fdfcf8", "center", 98);
   }
 
@@ -1311,12 +1323,12 @@
       }
     }
     if (game.phase === "bid" && t > fx.dealAt + 400) {
-      if (myTurn && t > turnSeen.at && t - fx.bannerAt > 1900) {
+      if (myTurn && t > turnSeen.at && t - fx.bannerAt > BANNER_MS) {
         ART.text(c, "QUANTE PRESE FAI?", 241, 118, 14, "#2b160c");
         ART.text(c, "QUANTE PRESE FAI?", 240, 117, 14, "#fff3cf");
         const ban = BISCA.forbidden(game);
         if (ban >= 0) ART.pill(c, `${ban} è vietato: la somma farebbe ${game.cards}`, 240, 176, 9.5, "#fdfcf8", "rgba(17, 13, 16, 0.85)");
-      } else if (!myTurn && game.turn >= 0 && t - fx.bannerAt > 1900) {
+      } else if (!myTurn && game.turn >= 0 && t - fx.bannerAt > BANNER_MS) {
         const id = game.players[game.turn].id;
         const dots = ".".repeat(1 + (Math.floor(t / 400) % 3));
         ART.pill(c, id === me ? "Mossa inviata..." : `${nameOf(id)} ci pensa${dots}`, 240, 140, 12, "#fdfcf8", "rgba(17, 13, 16, 0.85)");
@@ -1447,7 +1459,7 @@
       const when = 0.6 + i * 0.24;
       const k = clamp((s - when) / 0.32);
       if (k <= 0) return;
-      const n = p.place - 2;
+      const n = order.length - 2 - i; // non il posto: due eliminati insieme arrivano a pari merito
       const side = n % 2 ? 1 : -1;
       const x = KING.x + side * (82 + Math.floor(n / 2) * 54);
       const e = 1 - (1 - k) * (1 - k);
@@ -1458,8 +1470,8 @@
         face: CARDS.friendFace(p.id, Math.min(3, p.place - 1), `${p.place}°`, nameOf(p.id))
       });
       cue(`fallen${p.id}`, when + 0.3, () => beep(150 - i * 6, 0.07, "triangle", 0.09));
-      if (i > 0 || s < at.stamp) return;
-      // Targhetta sopra la carta dell'ultimo arrivato
+      if (p.place !== order[order.length - 1].place || s < at.stamp) return;
+      // Targhetta sopra la carta di chi è arrivato ultimo
       const hit = clamp((s - at.stamp) / 0.16);
       c.save();
       c.translate(x, cy - FALLEN.h / 2 - 9);
@@ -1618,9 +1630,9 @@
     else drawTable(t);
 
     drawBits();
-    if (view && view.f === "play" && t - fx.bannerAt < 1900) {
+    if (view && view.f === "play" && t - fx.bannerAt < BANNER_MS) {
       c.save();
-      c.globalAlpha = Math.min(1, (1900 - (t - fx.bannerAt)) / 300);
+      c.globalAlpha = Math.min(1, (BANNER_MS - (t - fx.bannerAt)) / 300);
       ART.pill(c, fx.banner, W / 2, 128, 17, GOLD, "rgba(17, 13, 16, 0.94)", GOLD);
       c.restore();
     }
@@ -1639,7 +1651,7 @@
       const first = buttons.find((b) => !b.disabled && b.y > 30 && !(view && b.id === "quit"));
       focusId = first ? first.id : "";
     }
-    if (!(t - fx.bannerAt < 1900 && view && view.f === "play" && view.game.phase === "bid" && !overlay)) buttons.forEach(drawButton);
+    if (!(t - fx.bannerAt < BANNER_MS && view && view.f === "play" && view.game.phase === "bid" && !overlay)) buttons.forEach(drawButton);
     if (view && view.f === "play" && introOn()) drawIntro(t);
     rafId = requestAnimationFrame(loop);
   }
