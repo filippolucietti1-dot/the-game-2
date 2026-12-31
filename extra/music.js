@@ -35,6 +35,35 @@
 
   // Tracce da 32 step (crome)
   const TRACKS = {
+    // Time Jackers: basso elettronico che corre, da fuga nei corridoi
+    jackers: {
+      bpm: 138,
+      leadWave: "sawtooth",
+      bassWave: "square",
+      leadVol: 0.014,
+      bassVol: 0.03,
+      lead: [
+        "E4", null, null, "G4", null, null, "Bb4", null,
+        "A4", null, "G4", null, "E4", null, null, null,
+        "E4", null, null, "G4", null, null, "B4", null,
+        "Bb4", null, "A4", null, "G4", null, null, null,
+        "C5", null, null, "B4", null, null, "G4", null,
+        "A4", null, "G4", null, "E4", null, "D4", null,
+        "E4", null, null, null, "Bb4", null, "A4", null,
+        "G4", null, "E4", null, null, null, null, null
+      ],
+      bass: [
+        "E2", "E2", "E3", "E2", "E2", "E3", "E2", "D3",
+        "E2", "E2", "E3", "E2", "G2", "G2", "A2", "Bb2",
+        "E2", "E2", "E3", "E2", "E2", "E3", "E2", "D3",
+        "E2", "E2", "E3", "E2", "B2", "Bb2", "A2", "G2",
+        "C3", "C3", "C3", "C3", "A2", "A2", "A2", "A2",
+        "G2", "G2", "G2", "G2", "D3", "D3", "D3", "D3",
+        "E2", "E2", "E3", "E2", "E2", "E3", "E2", "D3",
+        "E2", "E2", "E3", "E2", "G2", "G2", "A2", "Bb2"
+      ]
+    },
+
     intro: {
       bpm: 94,
       leadWave: "triangle",
@@ -325,6 +354,7 @@
   function resolveTrackId() {
     if (window.AUDIO_MUTED || window.MUSIC_MUTED || document.hidden) return null;
 
+    if (isVisible("jackersCanvas")) return "jackers";
     if (isVisible("reggaeCanvas")) return null;
     if (isVisible("pokerCanvas")) return "poker";
     if (isVisible("corsaCanvas")) return document.getElementById("corsaCanvas").dataset.quiet === "1" ? null : "corsa";

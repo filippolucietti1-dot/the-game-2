@@ -39,6 +39,8 @@
   }
 function isBossDodgeActive() {
     const el = document.getElementById("bossFinalBattle");
+    const shooter = document.getElementById("jackersCanvas");
+    if (shooter && shooter.dataset.mode === "play") return true; // Time Jackers: 8 direzioni
     return Boolean(el && el.dataset.dodge === "1");
   }
   function getContextProfile() {
@@ -50,6 +52,17 @@ function isBossDodgeActive() {
     // Scelta del personaggio e della stanza online
     if (document.getElementById("onlinePanel")) {
       return { active: ["up", "down", "left", "right", "a", "b"], aLabel: "OK", bLabel: "INDIETRO", focus: ["a"] };
+    }
+
+    // Time Jackers: in partita A spara, B scatta e MENU diventa ARMA
+    if (isVisible("jackersCanvas")) {
+      const fighting = document.getElementById("jackersCanvas").dataset.mode === "play";
+      return {
+        active: ["up", "down", "left", "right", "a", "b"].concat(fighting ? ["menu"] : []),
+        aLabel: fighting ? "SPARA" : "OK",
+        bLabel: fighting ? "SCATTO" : "INDIETRO",
+        focus: fighting ? [] : ["a"]
+      };
     }
 
     // Schermata titolo o cutscene intro

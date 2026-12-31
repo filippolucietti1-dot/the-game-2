@@ -144,7 +144,7 @@
       if (isBtnPressed(b[0])) wanted.add("KeyZ"); // A / Croce -> A (Conferma / Spara / Tira)
       if (isBtnPressed(b[1])) wanted.add("KeyX"); // B / Cerchio -> B (Corri / Indietro / Lento)
       if (isBtnPressed(b[2])) wanted.add("KeyR"); // X / Quadrato -> Ricarica al Saloon
-      if (isBtnPressed(b[3])) wanted.add("KeyF"); // Y / Triangolo -> Schermo Grande
+      if (isBtnPressed(b[3])) wanted.add(isVisible("jackersCanvas") ? "KeyQ" : "KeyF"); // Y / Triangolo -> Schermo Grande (cambia arma in Time Jackers)
 
       // Dorsali nel DJ Set Reggae: 4 corsie a due mani (L2=←, L1=↓, R1=↑, R2=→)
       if (inReggae) {
