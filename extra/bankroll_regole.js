@@ -110,8 +110,11 @@
     const p = ownerOf(game, i);
     if (p < 0) return 0;
     if (CELLS[i].kind === "line") return LINE_RENT * LINES.filter((k) => ownerOf(game, k) === p).length;
+    // Tutto il colore: l'affitto base si moltiplica per quante città sono (2 o 3).
+    // Con le case si aggiunge solo l'aumento dell'ultima, gli altri non si sommano
     const n = housesOn(game, i);
-    return CELLS[i].rent + (n ? CELLS[i].extra[n - 1] : 0);
+    const base = CELLS[i].rent * (hasColor(game, p, i) ? sameColor(i).length : 1);
+    return base + (n ? CELLS[i].extra[n - 1] : 0);
   }
 
   const cellValue = (game, i) => CELLS[i].price + (housesOn(game, i) ? housesOn(game, i) * houseCost(i) : 0);

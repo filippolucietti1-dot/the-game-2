@@ -675,7 +675,7 @@
     title(head, 92, 14);
     B.drawTile(c, e.i, MID - 52, 108, 104, 50, e.t === "build" ? shown.houses[e.i] : 0);
     title(`${e.n > 0 ? "+" : ""}${money(e.n)}`, 192, 18, e.n > 0 ? "#2a9d4a" : "#c22338");
-    if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title("Ha tutto il colore: può costruire!", 213, 10, "#b3541e");
+    if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title(`Tutto il colore: affitto x${BANKROLL.sameColor(e.i).length} e può costruire!`, 213, 10, "#b3541e");
   }
 
   function drawJail(p, head, sub) {
@@ -934,7 +934,7 @@
     [
       ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
       ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
-      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore puoi costruire fino a 3 case su ognuna."]],
+      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto sale e puoi costruire fino a 3 case."]],
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ ed esci al giro dopo."]],
@@ -1057,7 +1057,7 @@
         text: "Come si gioca?",
         action: () => g.say("CANCELLO IV • BANKROLL", [
           "Tiri un dado e vai avanti. Se la città è libera puoi comprarla: da lì in poi chi ci arriva ti paga l'affitto.",
-          "Con tutte le città di un colore puoi costruire fino a 3 case su ognuna, e l'affitto sale di brutto.",
+          "Con tutte le città di un colore l'affitto raddoppia (o triplica, se sono 3) e puoi costruire fino a 3 case su ognuna.",
           "Vince chi arriva per primo al patrimonio scelto all'inizio. Chi scende sotto i -500 $ è fuori."
         ])
       },
