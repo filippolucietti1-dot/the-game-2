@@ -1,7 +1,7 @@
 // ==========================================
 // EXTRA/MINIGAME_BANKROLL.JS - Bankroll nel Colosseo (Cancello IV)
 // Si gira il mondo comprando città e si vive di affitti: vince chi arriva prima al patrimonio scelto.
-// Per ora si gioca contro il computer; le quattro caselle "?" sono ancora vuote.
+// Da soli contro il computer (la partita lasciata a metà si riprende) o online; le quattro caselle "?" sono ancora vuote.
 // Ogni mossa produce un elenco di fatti (game.events): qui si raccontano uno alla volta, e solo
 // quando sono finiti tocca al prossimo.
 // ==========================================
@@ -182,10 +182,50 @@
     game.events = [];
     queue.push(...news);
     botAt = 0;
-    if (!net) return;
+    if (!net) {
+      saveMatch();
+      return;
+    }
     news.forEach((e) => log.push({ ...e, q: ++seq }));
     log = log.slice(-60);
     publish();
+  }
+
+  // Da soli: a ogni mossa la partita si salva su questo telefono (mai nel salvataggio della Storia),
+  // così si ritrova anche se la pagina si chiude. Se sono fuori o è finita non serve più
+  const SAVED_KEY = "THE_GAME_2_bankroll_partita";
+
+  function saveMatch(done = false) {
+    const p = mySeat();
+    const keep = !done && p >= 0 && !game.players[p].out;
+    try {
+      if (keep) localStorage.setItem(SAVED_KEY, JSON.stringify({ me, size: SIZE, setup, wins, idleTurns, lateOn, game }));
+      else localStorage.removeItem(SAVED_KEY);
+    } catch (e) {}
+  }
+
+  // La partita lasciata a metà, se è mia e se quelli al tavolo possono ancora giocare
+  function savedMatch() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(SAVED_KEY)); } catch (e) {}
+    const mine = window.ONLINE ? ONLINE.getCharacter() : "nick";
+    if (!s || s.me !== mine || s.size !== SIZE || !s.setup || !s.game || !Array.isArray(s.game.players)) return null;
+    const mate = (p) => p.id === mine || (IDS.includes(p.id) && (isOnline() || state.party.includes(p.id)));
+    return s.game.players.some((p) => p.id === mine && !p.cpu && !p.out) && s.game.players.every(mate) ? s : null;
+  }
+
+  function resumeMatch(s) {
+    setup = { ...setup, ...s.setup };
+    wins = s.wins || {};
+    idleTurns = s.idleTurns || [];
+    lateOn = s.lateOn || [];
+    game = s.game;
+    phase = "play";
+    clock = null;
+    botAt = 0;
+    catchUp();
+    // Ricorda di chi è il turno prima di far partire il tempo
+    if (game.phase === "roll") queue.push({ t: "turn", p: game.turn, round: game.round });
   }
 
   function move(type, v, auto) {
@@ -310,6 +350,7 @@
       phase = "end";
       overlay = "";
       endAt = t;
+      if (!net) saveMatch(true);
       const id = game.players[game.winner].id;
       wins[id] = (wins[id] || 0) + 1;
       tune(game.winner === mySeat() ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
@@ -1571,7 +1612,7 @@
     if (overlay === "quit") {
       B.box(c, 80, 88, 320, 112, 12, "#ffffff");
       B.text(c, "LASCI LA PARTITA?", W / 2, 116, 16, INK2);
-      B.text(c, "Quello che hai costruito andrà perso", W / 2, 135, 10.5, SOFT);
+      B.text(c, net ? "Quello che hai costruito andrà perso" : "La partita resta qui: la riprendi al cancello", W / 2, 135, 10.5, SOFT);
     }
     const buttons = getButtons();
     if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
@@ -1603,7 +1644,7 @@
     if (typeof clearJustPressed === "function") clearJustPressed();
   }
 
-  function openBankroll() {
+  function openBankroll(saved = null) {
     if (active) return;
     initAudio();
     dialogue.active = false;
@@ -1635,6 +1676,7 @@
     const room = window.ONLINE && window.BANKROLL_RETE && ONLINE.getRoom();
     setup.bots = room ? 0 : Math.min(3, botPool().length);
     if (room) joinTable(room);
+    else if (saved) resumeMatch(saved);
     canvas.style.display = "block";
     rafId = requestAnimationFrame(loop);
   }
@@ -1670,8 +1712,16 @@
     }
     const room = window.ONLINE && ONLINE.getRoom();
     const intro = `Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. ${room ? "Chi è nella stanza può sedersi: da 2 a 4 giocatori." : "Da solo si gioca contro il computer."}`;
-    g.ask("CANCELLO IV • BANKROLL", intro, [
-      { text: "Gioca", action: openBankroll },
+    const saved = room ? null : savedMatch();
+    const worth = saved && BANKROLL.netWorth(saved.game, saved.game.players.findIndex((p) => p.id === saved.me));
+    const sit = saved
+      ? [
+        { text: `Riprendo la partita (${money(worth)})`, action: () => openBankroll(saved) },
+        { text: "Ne comincio un'altra", action: () => openBankroll() }
+      ]
+      : [{ text: "Gioca", action: () => openBankroll() }];
+    g.ask("CANCELLO IV • BANKROLL", saved ? "Il tabellone è ancora lì, e nessuno ha toccato i tuoi soldi." : intro, [
+      ...sit,
       {
         text: "Come si gioca?",
         action: () => g.say("CANCELLO IV • BANKROLL", [
@@ -1684,5 +1734,5 @@
     ]);
   });
 
-  window.BANKROLL_TABLE = { open: openBankroll, close: closeBankroll, isOpen: () => active, getGame: () => game };
+  window.BANKROLL_TABLE = { open: () => openBankroll(), close: closeBankroll, isOpen: () => active, getGame: () => game };
 })();
