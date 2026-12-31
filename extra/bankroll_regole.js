@@ -103,20 +103,20 @@
   const step = (name, cash, jump = 0) => ({ name, cash, jump });
   const WORLDS = {
     paradiso: [
-      step("ENTRATA", 0), step("NUVOLA", 10), step("ARPA", 15), step("ALI", 25), step("NUVOLA", 10), step("COLOMBA", 20), step("ARPA", 15),
-      step("VENTO", 0, 2), step("ALI", 25), step("AUREOLA", 35), step("NUVOLA", 10), step("COLOMBA", 20), step("STELLA", 30), step("USCITA", 50)
+      step("ENTRATA", 0), step("NUVOLA", 20), step("ARPA", 30), step("ALI", 50), step("NUVOLA", 20), step("COLOMBA", 40), step("ARPA", 30),
+      step("VENTO", 0, 2), step("ALI", 50), step("AUREOLA", 70), step("NUVOLA", 20), step("COLOMBA", 40), step("STELLA", 60), step("USCITA", 80)
     ],
     inferno: [
-      step("ENTRATA", 0), step("BRACE", -10), step("FORCONE", -15), step("BRACE", -10), step("CALDAIA", -25), step("FORCONE", -15), step("CATENE", -20),
-      step("TESCHIO", -30), step("BRACE", -10), step("LAVA", 0, -3), step("CALDAIA", -25), step("CATENE", -20), step("FORCONE", -15), step("USCITA", 0)
+      step("ENTRATA", 0), step("BRACE", -20), step("FORCONE", -30), step("BRACE", -20), step("CALDAIA", -50), step("FORCONE", -30), step("CATENE", -40),
+      step("TESCHIO", -60), step("BRACE", -20), step("LAVA", 0, -3), step("CALDAIA", -50), step("CATENE", -40), step("FORCONE", -30), step("USCITA", 0)
     ]
   };
   // Torre: a ogni tiro si sale di un piano, con l'1 si cade e si perde tutto. Ci si ferma quando si vuole
-  const FLOORS = [20, 40, 60, 90, 130, 200];
+  const FLOORS = [50, 80, 120, 170, 230, 300];
   // Tre Porte: ogni avversario nasconde una trappola dietro una delle due porte di una fila
   const DOORS = 3;
-  const DOOR_PRIZE = 40;
-  const TRAP_COST = 30;
+  const DOOR_PRIZE = 80;
+  const TRAP_COST = 50;
 
   // ----------------------------------------
   // 4. CONTI
