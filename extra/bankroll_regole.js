@@ -389,6 +389,9 @@
       return false;
     };
 
+    // Una mossa arrivata storta dalla rete non deve bloccare la partita
+    if (["build", "sell", "unbuild", "put", "offer"].includes(type) && !OWNABLE.includes(v)) return refuse();
+
     // Nel proprio turno: si costruisce solo prima di tirare il dado, si vende anche dopo
     if (type === "build") {
       if (!managing || game.phase !== "roll" || !canBuild(game, p, v)) return refuse();
@@ -471,7 +474,7 @@
     if (game.phase === "accept") {
       const { i, offers } = game.auction;
       if (type === "accept") {
-        if (offers[v] === undefined) return refuse();
+        if (typeof v !== "number" || offers[v] === undefined) return refuse();
         game.own[i] = v;
         game.own[offers[v]] = p;
         tell(game, "trade", { p, to: v, i, j: offers[v] });

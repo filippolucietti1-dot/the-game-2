@@ -10,6 +10,7 @@
   const IDS = ["nick", "pippo", "crose", "albi", "face", "ema", "cri"];
   const SEAT_BEAT_MS = 5000;           // "sono ancora al tavolo"
   const SEAT_GONE_MS = 15000;          // senza notizie per questo tempo il telefono non c'è più
+  const MUTE_MS = 17000;               // i miei battiti tornano indietro ogni 5 secondi: se non arrivano il filo è caduto
   const OLD_TABLE_MS = 10 * 60 * 1000; // una partita ferma da più tempo non si riprende
 
   const now = () => performance.now();
@@ -25,7 +26,7 @@
     const n = {
       seats: {}, table: null, stream: null, clock: 0, hosting: false, epoch: 0, count: 0, out: null,
       sending: false, again: false, refused: 0, orphanAt: 0, checking: false, ready: false, gone: false,
-      lastSeats: "", timers: []
+      lastSeats: "", timers: [], heardAt: 0
     };
     const base = `${room.url}/bankroll`;
     // POST che vale come PUT: il browser non deve chiedere prima il permesso e la mossa arriva subito
@@ -85,6 +86,13 @@
       n.seats[id] = { s: p.s, seenAt: now() - age, move: old && old.s === p.s ? old.move : "" };
     }
 
+    // Tutti i posti insieme. Chi non c'è più si è alzato mentre non sentivo: se la partita è mia va detto
+    function readSeats(all) {
+      const before = IDS.filter((id) => id !== me && n.seats[id]);
+      IDS.forEach((id) => readSeat(id, all[id]));
+      if (n.hosting) before.filter((id) => !n.seats[id]).forEach((id) => on.left(id));
+    }
+
     function readTable(table) {
       if (!table || typeof table.d !== "string") return;
       if (n.hosting) {
@@ -115,7 +123,7 @@
     async function reload() {
       const all = (await ONLINE.request(`${base}.json`)) || {};
       if (n.gone) return;
-      IDS.forEach((id) => readSeat(id, (all.posti || {})[id]));
+      readSeats(all.posti || {});
       const table = all.tavolo;
       if (table && n.hosting && table.s === room.session && table.e === n.epoch) {
         n.count = Math.max(n.count, table.n);
@@ -141,6 +149,7 @@
     }
 
     function onData(e) {
+      n.heardAt = now();
       let msg;
       try {
         msg = JSON.parse(e.data);
@@ -151,8 +160,8 @@
       const [kind, id] = msg.path.split("/").filter(Boolean);
       if (!kind) {
         const all = msg.data || {};
-        IDS.forEach((who) => readSeat(who, (all.posti || {})[who]));
         if (all.tavolo) readTable(all.tavolo);
+        readSeats(all.posti || {});
         Object.entries(all.mosse || {}).forEach(([who, m]) => readMove(who, m));
       } else if (kind === "tavolo") {
         if (msg.data) readTable(msg.data);
@@ -171,6 +180,7 @@
       if (n.stream) n.stream.close();
       const es = new EventSource(`${base}.json`);
       n.stream = es;
+      n.heardAt = now();
       es.addEventListener("put", onData);
       es.addEventListener("patch", onData);
       es.onerror = () => {
@@ -183,6 +193,8 @@
     // Ogni secondo: chi c'è ancora? E chi fa andare avanti la partita?
     function pulse() {
       if (n.gone || !n.ready) return;
+      // Cambiando rete il filo può restare muto senza nessun errore: se ne apre un altro
+      if (now() - n.heardAt > MUTE_MS) openStream();
       const who = humans().join();
       if (who !== n.lastSeats) {
         n.lastSeats = who;
@@ -266,7 +278,7 @@
 
     start().catch((err) => { if (!n.gone) on.fail(err); });
 
-    return { code: room.code, publish, move, leave, wake, alive, humans, isHost: () => n.hosting, isReady: () => n.ready };
+    return { code: room.code, publish, move, leave, wake, alive, humans, seated: (id) => id === me || Boolean(n.seats[id]), isHost: () => n.hosting, isReady: () => n.ready };
   }
 
   window.BANKROLL_RETE = { join };

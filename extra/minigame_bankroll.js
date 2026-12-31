@@ -87,7 +87,7 @@
   const ease = (k) => k * k * (3 - 2 * k);
   const nameOf = (id) => (FRIENDS_DB[id] || NICK_PROFILE).name;
   const who = (p) => nameOf(game.players[p].id);
-  const mySeat = () => (game ? game.players.findIndex((p) => p.id === me) : -1);
+  const mySeat = () => (game ? game.players.findIndex((p) => p.id === me && !p.cpu) : -1);
   const isOnline = () => Boolean(window.ONLINE && ONLINE.isActive());
 
   function beep(freq, dur, type = "square", vol = 0.05) {
@@ -281,7 +281,8 @@
 
   // Se io sono fuori gli altri vanno più veloci
   function pace() {
-    if (net) return 1;
+    // Online solo quando sono rimasti i computer, così nessuno resta indietro
+    if (net) return game.players.some((x) => !x.cpu && !x.out) ? 1 : 0.45;
     const p = mySeat();
     return p >= 0 && game.players[p].out ? 0.45 : 1;
   }
@@ -295,6 +296,12 @@
     }
     if (queue.length) {
       const e = queue.shift();
+      // I soldi delle carte si sono già visti volare: basta aggiornare i conti
+      if (e.t === "cash") {
+        begin(e);
+        if (!queue.length) sync(0);
+        return;
+      }
       now1 = { e, at: t, dur: DURATION[e.t](e) * pace(), beat: -1 };
       begin(e);
       return;
@@ -305,7 +312,7 @@
       endAt = t;
       const id = game.players[game.winner].id;
       wins[id] = (wins[id] || 0) + 1;
-      tune(id === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
+      tune(game.winner === mySeat() ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
       return;
     }
     if (sent && (game.step !== sent.step || t - sent.at > 6000)) sent = null;
@@ -436,7 +443,10 @@
     botAt = 0;
     view = null;
     notice = "";
-    if (old && old.f === "play" && old.g) {
+    // Una partita finita o abbandonata da tutti non si riprende (a meno che la stessi guardando)
+    const watching = Boolean(old && game && old.m === match);
+    const alive = Boolean(old && old.g && old.g.phase !== "over" && old.g.players.some((x) => !x.cpu && !x.out && net.alive(x.id)));
+    if (old && old.f === "play" && old.g && (watching || alive)) {
       if (old.m !== match || !game || phase === "lobby") enter(old);
       else game = { ...old.g, events: [] };
       log = old.ev;
@@ -444,6 +454,8 @@
       seen = old.q;
       idleTurns = old.idle || [];
       lateOn = old.late || [];
+      // Chi si è alzato mentre nessuno faceva andare avanti la partita
+      old.g.players.map((x) => x.id).filter((id) => !net.seated(id)).forEach(remoteLeft);
     } else {
       if (old) setup = { ...old.setup };
       phase = "lobby";
@@ -455,7 +467,7 @@
   // Un'altra persona ha mosso
   function remoteMove(id, m) {
     if (!game || phase !== "play" || m.g !== `${match}.${game.step}`) return;
-    const p = game.players.findIndex((x) => x.id === id);
+    const p = game.players.findIndex((x) => x.id === id && !x.cpu);
     if (p < 0 || p !== game.actor || !BANKROLL.act(game, m.a, m.v)) return;
     idleTurns[p] = 0;
     remote = null;
@@ -504,6 +516,7 @@
     stepMatch(now());
   }, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden && active && net) net.wake(); });
+  window.addEventListener("online", () => { if (active && net) net.wake(); });
   window.addEventListener("pagehide", () => { if (active && net) closeBankroll(); });
 
   // ----------------------------------------
@@ -513,8 +526,8 @@
   const stepMs = (e) => (e.n > 6 ? 85 : 190);
   const DURATION = {
     turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
-    salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
-    rent: () => 2000, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
+    salary: () => 650, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
+    rent: () => 2000, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3900,
     auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 1900, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
     secret: () => 800, again: () => 850, out: (e) => (e.gone ? 1600 : 500), over: () => 300
   };
@@ -809,6 +822,20 @@
     overlay = "deed";
   }
 
+  // Perché adesso non posso comprare o costruire
+  function deedHint(i) {
+    const owner = BANKROLL.ownerOf(game, i);
+    const p = mySeat();
+    if (owner < 0) return "È libera: si compra quando ci finisci sopra";
+    if (owner !== p) return `È di ${who(owner)}`;
+    if (CELLS[i].kind !== "city" || BANKROLL.housesOn(game, i) >= BANKROLL.MAX_HOUSES) return "";
+    const missing = BANKROLL.sameColor(i).filter((k) => BANKROLL.ownerOf(game, k) !== p).map((k) => CELLS[k].name);
+    if (missing.length) return `Per costruire ti manca${missing.length > 1 ? "no" : ""} ${missing.join(" e ")}`;
+    if (!canManage()) return "";
+    if (game.phase !== "roll") return "Si costruisce solo prima di tirare il dado";
+    return game.players[p].cash < BANKROLL.houseCost(i) ? `${BANKROLL.housesOn(game, i) === 2 ? "L'albergo" : "Una casa"} costa ${money(BANKROLL.houseCost(i))}: non ti bastano` : "";
+  }
+
   function deedButtons() {
     const p = mySeat();
     const close = (x, w) => btn("close", "CHIUDI", x, 204, w, 26, "grey", () => { overlay = deedFrom; }, { size: 10 });
@@ -984,7 +1011,6 @@
       title("IN PRIGIONE!", 209, 15, "#c22338");
     },
     salary(e) { drawBig(e.p, "PASSA DAL VIA", `+${money(e.n)}`, "#2a9d4a"); },
-    cash(e) { drawBig(e.p, who(e.p).toUpperCase(), `${e.n > 0 ? "+" : ""}${money(e.n)}`, e.n > 0 ? "#2a9d4a" : "#c22338"); },
     bail(e) { drawBig(e.p, "PAGA: ESCE AL PROSSIMO GIRO", money(e.n), "#c22338"); },
     buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
     build(e) { drawDeal(e, shown.houses[e.i] === 3 ? "NUOVO ALBERGO!" : "NUOVA CASA!"); },
@@ -1011,22 +1037,7 @@
     poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
     jail(e, k) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`, 1 - ease(clamp(k / 0.22))); },
     stay(e) { drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce"); },
-    card(e, k) {
-      const flip = clamp(k / 0.12);
-      const { text, cash, each, to } = BANKROLL.CARDS[e.card];
-      c.save();
-      c.translate(MID, 144);
-      c.scale(Math.max(0.04, ease(flip)), 1);
-      B.box(c, -92, -70, 184, 140, 10, "rgba(20, 40, 60, 0.2)");
-      B.box(c, -92, -73, 184, 140, 10, "#ffffff");
-      B.box(c, -87, -68, 174, 130, 7, null, 1.6, "#35b56a");
-      B.drawIcon(c, "luck", 0, -62, 1);
-      B.paragraph(c, text, 0, 4, 11.5, INK2, 156);
-      const n = cash || each;
-      const sub = n ? `${n > 0 ? "+" : ""}${money(n)}${each ? (each > 0 ? " da ognuno" : " a ognuno") : ""}` : `Vai a: ${CELLS[to].name}`;
-      B.text(c, sub, 0, 50, 14, n ? (n > 0 ? "#2a9d4a" : "#c22338") : "#3a86d8");
-      c.restore();
-    },
+    card(e, k) { drawLuckStage(e); },
     auction(e, k) {
       const hit = Math.abs(Math.sin(clamp(k / 0.55) * Math.PI * 2));
       c.save();
@@ -1062,6 +1073,105 @@
     },
     over() { drawColosseum(); }
   };
+
+  // La carta fortuna: esce dal mazzo, si gira (verde bene, rosso male, blu ti sposti),
+  // poi i soldi volano dalla carta al tuo posto, o al contrario
+  const LUCK = { x: MID - 62, y: 66, w: 124, h: 156 };
+  function luckKind(card) {
+    const { cash, each, to } = card;
+    if (to !== undefined) return CELLS[to].kind === "jail" ? "bad" : "move";
+    return (cash || each) > 0 ? "good" : "bad";
+  }
+  const TONE = { good: ["#2a9d4a", "#e8f8ec"], bad: ["#c22338", "#fdeaec"], move: ["#3a86d8", "#e8f1fc"] };
+  function cardBack(x, y, w, h) {
+    B.box(c, x, y, w, h, 9, "#35b56a", 2.4, "#ffffff");
+    B.box(c, x + 6, y + 6, w - 12, h - 12, 6, null, 1.4, "rgba(255,255,255,0.7)");
+    B.drawIcon(c, "luck", x + w / 2, y + h / 2 - 24, 1);
+  }
+  function cardFace(e, t) {
+    const card = BANKROLL.CARDS[e.card];
+    const kind = luckKind(card);
+    const [main, pale] = TONE[kind];
+    const { x, y, w, h } = LUCK;
+    B.box(c, x, y, w, h, 9, "#ffffff", 2.4, main);
+    B.box(c, x + 5, y + 5, w - 10, 62, 6, pale);
+    B.text(c, kind === "good" ? "FORTUNA!" : kind === "bad" ? "SFORTUNA..." : "SI PARTE!", MID, y + 18, 11.5, main);
+    const cy = y + 45;
+    if (card.to !== undefined) {
+      if (kind === "bad") {
+        for (let i = -18; i <= 18; i += 9) B.rect(c, MID + i - 1.6, cy - 19, 3.2, 36, "#6d7a94");
+        B.rect(c, MID - 24, cy - 21, 48, 3.5, "#6d7a94");
+        B.rect(c, MID - 24, cy + 16, 48, 3.5, "#6d7a94");
+      } else if (CELLS[card.to].id === "treno") B.drawIcon(c, "treno", MID + Math.sin(t / 260) * 8, cy - 20, 1.1);
+      else if (CELLS[card.to].kind === "start") B.drawIcon(c, "start", MID + Math.sin(t / 260) * 6, cy - 17, 1.25);
+      else B.drawTile(c, card.to, MID - 34, cy - 16, 68, 32, 0);
+    } else if (kind === "good") {
+      // un mazzetto di banconote che cresce
+      for (let i = 0; i < 5; i++) if (t > i * 90) B.drawBill(c, MID + (i % 2 ? 5 : -5), cy + 14 - i * 6.2, 16, 0);
+    } else {
+      // banconote che scappano via
+      for (let i = 0; i < 4; i++) {
+        const p = ((t / 900 + i / 4) % 1);
+        B.drawBill(c, MID - 34 + i * 23, cy - 12 + p * 30, 11, t / 120 + i * 2, 1 - p * 0.8);
+      }
+    }
+    B.paragraph(c, card.text, MID, y + 96, 9.6, INK2, w - 14);
+    const n = card.cash || card.each;
+    const sub = n ? `${n > 0 ? "+" : ""}${money(n)}` : kind === "bad" ? "IN PRIGIONE" : `Vai ${CELLS[card.to].kind === "city" ? "a" : "al"} ${CELLS[card.to].name}`;
+    B.text(c, sub, MID, y + h - (card.each ? 17 : 10), n ? 19 : 12.5, main);
+    if (card.each) B.text(c, n > 0 ? "da ognuno" : "a ognuno", MID, y + h - 6, 8.5, main);
+  }
+  function drawLuckStage(e) {
+    const t = now() - now1.at;
+    const kind = luckKind(BANKROLL.CARDS[e.card]);
+    const { x, y, w, h } = LUCK;
+    if (kind === "good" && t > 900) ART.drawRays(c, MID, 144, 150, t / 1800, clamp((t - 900) / 300) * 0.55);
+    // il mazzo resta dietro finche' la carta non e' girata
+    if (t < 900) {
+      const out = ease(clamp((t - 250) / 350));
+      for (let i = 2; i >= 0; i--) cardBack(MID - 34 + i * 3, 100 - i * 3, 68, 88);
+      const flip = clamp((t - 600) / 300);
+      const gx = MID - 34 + (x - (MID - 34)) * out, gy = 100 + (y - 100) * out;
+      const gw = 68 + (w - 68) * out, gh = 88 + (h - 88) * out;
+      const sx = Math.max(0.04, Math.abs(Math.cos(flip * Math.PI)));
+      c.save();
+      c.translate(MID, 0);
+      c.scale(sx, 1);
+      c.translate(-MID, 0);
+      if (flip < 0.5) cardBack(gx, gy, gw, gh);
+      else cardFace(e, 0);
+      c.restore();
+      return;
+    }
+    const shake = kind === "bad" && t < 1300 ? Math.sin(t / 22) * 3 * (1 - (t - 900) / 400) : 0;
+    c.save();
+    c.translate(shake, 0);
+    cardFace(e, t - 900);
+    c.restore();
+  }
+  // Le banconote passano dalla carta al tuo posto (o al contrario), sopra a tutto
+  function drawLuckFlight() {
+    const e = now1 && now1.e;
+    if (!e || e.t !== "card") return;
+    const card = BANKROLL.CARDS[e.card];
+    const n = card.cash || card.each;
+    if (!n) return;
+    const t = now() - now1.at - 2100;
+    const mine = [417, plateY(e.p) + 22];
+    const from = [MID, 140];
+    const others = BANKROLL.alive(game).filter((k) => k !== e.p).map((k) => [417, plateY(k) + 22]);
+    const paths = card.each ? others.map((o) => (n > 0 ? [o, mine] : [mine, o])) : [n > 0 ? [from, mine] : [mine, from]];
+    paths.forEach(([a, b]) => {
+      for (let i = 0; i < 7; i++) {
+        const m = clamp((t - i * 70) / 520);
+        if (m > 0 && m < 1) B.drawBill(c, a[0] + (b[0] - a[0]) * ease(m), a[1] + (b[1] - a[1]) * ease(m) - Math.sin(m * Math.PI) * (26 + (i % 3) * 9), 9, i + m * 9);
+      }
+    });
+    if (t > 560 && !now1.paid) {
+      now1.paid = true;
+      tune(n > 0 ? [988, 1319, 1568, 1760] : [392, 330, 247], 80, "square");
+    }
+  }
 
   // Il tavolo dell'asta: in alto la proprietà in gioco, sotto un posto per ogni avversario.
   // drop = quanto manca all'arrivo della proprietà; deal, m = scambio in corso
@@ -1309,12 +1419,14 @@
     else if (game.phase !== "over") drawChoice();
     c.restore();
     drawPawns(t);
+    drawLuckFlight();
     // La scheda sta sopra a tutto il tabellone, che si scurisce
     const card = overlay === "deed" ? deed : !overlay && myTurn() && game.phase === "buy" ? game.players[game.turn].pos : -1;
     if (card >= 0) {
       c.fillStyle = "rgba(24, 22, 30, 0.5)";
       c.fillRect(0, 0, B.BOARD_W, H);
-      B.drawDeed(c, card, game);
+      const mine = BANKROLL.ownerOf(game, card) === mySeat();
+      B.drawDeed(c, card, game, overlay === "deed" ? deedHint(card) : "", mine);
     }
     drawPlates(t);
   }
@@ -1348,7 +1460,8 @@
     } else {
       B.text(c, `Vince chi arriva a ${money(setup.goal)}`, W / 2, 96, 13, INK2);
       B.text(c, setup.rounds ? `Durata: ${setup.rounds} turni` : "Si gioca senza fine", W / 2, 116, 11, SOFT);
-      B.text(c, `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`, W / 2, 146, 10.5, "#c22338");
+      const full = !people().includes(me);
+      B.text(c, full ? "Il tavolo è pieno: questa partita la guardi" : `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`, W / 2, 146, 10.5, "#c22338");
     }
     const ids = [...people(), ...lobbyBots()];
     ids.forEach((id, i) => {
@@ -1384,8 +1497,10 @@
     dim(clamp(s / 0.5) * 0.78);
     const { winner, players } = game;
     ART.drawRays(c, W / 2, 104, 190, s * 0.5, clamp((s - 0.4) / 0.6) * 0.8);
-    if (s > 0.5 && bits.length < 46 && Math.random() < 0.35) {
-      bits.push({ cash: true, rain: true, x: Math.random() * W, y: -10, vx: (Math.random() - 0.5) * 20, vy: 34 + Math.random() * 40, life: 9, size: 6 + Math.random() * 3, spin: Math.random() * 6 });
+    if (s > 0.5 && bits.length < 26 && Math.random() < 0.2) {
+      // Solo ai lati: in mezzo ci sono le scritte
+      const x = Math.random() * 56;
+      bits.push({ cash: true, rain: true, x: Math.random() < 0.5 ? x : W - x, y: -10, vx: (Math.random() - 0.5) * 6, vy: 34 + Math.random() * 40, life: 9, size: 6 + Math.random() * 3, spin: Math.random() * 6 });
     }
     drawBits(t);
     const pop = ease(clamp(s / 0.5));
@@ -1395,7 +1510,7 @@
     if (fall > 0) ART.drawCrown(c, W / 2, -20 + 64 * fall * fall, 40);
     c.save();
     c.globalAlpha = clamp((s - 1) / 0.4);
-    const mine = players[winner].id === me;
+    const mine = winner === mySeat();
     B.text(c, mine ? "HAI VINTO!" : `VINCE ${who(winner).toUpperCase()}!`, W / 2, 162, 24, GOLD, "center", 400);
     const rich = BANKROLL.netWorth(game, winner) >= game.goal;
     const alone = players.some((x) => x.gone) ? "Gli altri sono fuori" : "Gli altri sono in bancarotta";
@@ -1421,12 +1536,12 @@
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi subito 150 $ ed esci al giro dopo."]],
-      ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]],
+      ["FUORI", ["Se scendi sotto i -500 $, oppure se soldi, proprietà e case messi", "insieme arrivano a zero. Vendendo recuperi l'80% del prezzo."]],
       ["TEMPO", ["25 secondi a scelta, 90 nell'asta. Se scade, il gioco tira e passa per te.", "Online, dopo 3 turni persi di fila, al successivo sei fuori."]]
     ].reduce((y, [head, lines]) => {
       B.text(c, head, 34, y, 9.4, "#c22338", "left");
-      lines.forEach((line, i) => B.text(c, line, 112, y + i * 12, 9.4, INK2, "left", 336));
-      return y + lines.length * 12 + 5;
+      lines.forEach((line, i) => B.text(c, line, 112, y + i * 11.5, 9.4, INK2, "left", 336));
+      return y + lines.length * 11.5 + 4.5;
     }, 53);
   }
 

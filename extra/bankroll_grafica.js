@@ -481,7 +481,9 @@
   // Scheda di una proprietà come su Plato: prezzo, affitto, vendita e le tre costruzioni.
   // Quelle già costruite sono piene, le altre sbiadite. Restituisce l'altezza occupata
   const DEED = { x: 106, y: 31, w: 184, h: 212 };
-  function drawDeed(c, i, game) {
+  // hint = una riga che spiega perché adesso non si può comprare o costruire.
+  // Se la proprietà è mia prende il posto del costo della casa: sotto ci sono i pulsanti
+  function drawDeed(c, i, game, hint = "", mine = false) {
     const cell = CELLS[i];
     const { x, y, w, h } = DEED;
     const isCity = cell.kind === "city";
@@ -505,6 +507,7 @@
     if (!isCity) {
       drawIcon(c, cell.id, mid, y + 76, 1.9);
       text(c, "Più ne hai di questo tipo, più rendono", mid, y + 147, 8.6, "#7b8088", "center", w - 20);
+      if (hint) text(c, hint, mid, y + 164, 9, "#55565c", "center", w - 16);
       return;
     }
     cell.extra.forEach((n, k) => {
@@ -515,7 +518,12 @@
       drawBuilding(c, k, cols[k], y + 116, 1.12);
       c.restore();
     });
+    if (hint && mine) {
+      text(c, hint, mid, y + 149, 9.6, "#c22338", "center", w - 12);
+      return;
+    }
     text(c, `Ogni casa costa ${money(cell.house)}`, mid, y + 149, 10.8, "#2f2f35", "center", w - 16);
+    if (hint) text(c, hint, mid, y + 164, 9, "#55565c", "center", w - 16);
   }
 
   // Proprietà in piccolo, per gli elenchi e per l'Asta
