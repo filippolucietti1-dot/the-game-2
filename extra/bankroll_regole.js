@@ -389,9 +389,9 @@
       return false;
     };
 
-    // Case e vendite: quando si vuole, nel proprio turno
+    // Nel proprio turno: si costruisce solo prima di tirare il dado, si vende anche dopo
     if (type === "build") {
-      if (!managing || !canBuild(game, p, v)) return refuse();
+      if (!managing || game.phase !== "roll" || !canBuild(game, p, v)) return refuse();
       player.cash -= houseCost(v);
       game.houses[v] = housesOn(game, v) + 1;
       tell(game, "build", { p, i: v, n: -houseCost(v) });
@@ -524,7 +524,7 @@
         if (built !== undefined) return { type: "unbuild", v: built };
       }
       // Finisce una città prima di passare all'altra: è la terza casa che rende davvero
-      const site = OWNABLE.filter((i) => canBuild(game, p, i) && player.cash - houseCost(i) >= 180)
+      const site = OWNABLE.filter((i) => game.phase === "roll" && canBuild(game, p, i) && player.cash - houseCost(i) >= 180)
         .sort((a, b) => housesOn(game, b) - housesOn(game, a) || CELLS[b].price - CELLS[a].price)[0];
       if (site !== undefined) return { type: "build", v: site };
     }

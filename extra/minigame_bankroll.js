@@ -363,7 +363,7 @@
     const p = mySeat();
     const player = game.players[p];
     const own = BANKROLL.cellsOf(game, p);
-    const site = own.some((i) => BANKROLL.canBuild(game, p, i));
+    const site = game.phase === "roll" && own.some((i) => BANKROLL.canBuild(game, p, i));
     const mine = (x, y, w) => (own.length
       ? [btn("mine", site ? "COSTRUISCI" : "LE MIE CITTÀ", x, y, w, 22, site ? "gold" : "grey", () => { overlay = "mine"; }, { size: 9 })]
       : []);
@@ -456,7 +456,7 @@
     if (CELLS[deed].kind !== "city") return [sell(`VENDI  +${all}`, 113, 204, 100, 26, 9.5), close(219, 64)];
     const houses = BANKROLL.housesOn(game, deed);
     const build = btn("build", houses < BANKROLL.MAX_HOUSES ? `${houses === 2 ? "ALBERGO" : "CASA"}  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
-      BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 9 });
+      game.phase === "roll" && BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 9 });
     const undo = btn("unbuild", `TOGLI ${houses === 3 ? "ALBERGO" : "CASA"}  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, { size: 8 });
     return [undo, build, sell(`${houses ? "VENDI TUTTO" : "VENDI"}  +${all}`, 113, 215, 83, 23, 8), { ...close(200, 83), y: 215, h: 23, size: 9 }];
   }
@@ -922,7 +922,7 @@
     if (overlay === "deed") drawColosseum();
     else if (overlay === "mine") {
       title("LE TUE PROPRIETÀ", 78, 13);
-      title(canManage() ? "Toccane una per costruire o vendere" : "Toccane una per vedere la scheda", 91, 8.8, SOFT);
+      title(!canManage() ? "Toccane una per vedere la scheda" : game.phase === "roll" ? "Toccane una per costruire o vendere" : "Toccane una per vendere (si costruisce prima di tirare)", 91, 8.8, SOFT);
     } else if (e) SCENES[e.t](e, clamp((t - now1.at) / now1.dur));
     else if (introOn()) drawColosseum();
     else if (game.phase !== "over") drawChoice();
@@ -1018,7 +1018,7 @@
     B.text(c, "COME FUNZIONA", W / 2, 32, 15, INK2);
     [
       ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
-      ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
+      ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $.", "Case e albergo si costruiscono solo prima di tirare."]],
       ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto sale e puoi costruire: 2 case e poi l'albergo."]],
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
