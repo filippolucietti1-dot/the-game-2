@@ -28,11 +28,11 @@
       title: "SCAPPA DAL CRISTIANO!", color: RED, best: "THE_GAME_2_jackers_soldi",
       sub: "Resisti in chiesa, scendi nel laboratorio, fai più soldi degli altri",
       help: [
-        ["1.", "Resisti in chiesa 25 secondi: poi si aprono botola e scala."],
+        ["1.", "Resisti in chiesa un minuto: poi si apre il laboratorio."],
         ["2.", "Nel laboratorio stai FERMO accanto a una postazione:"],
         ["", "erba 1,5 s = 10 €, cocaina 3 s = 30 €. Il rumore li attira!"],
-        ["3.", "Laggiù anche gli amici possono spararti e derubarti."],
-        ["4.", "Due colpi di croce e diventi un Cristiano anche tu."],
+        ["3.", "Ti stende un amico? Perdi i soldi e riparti dalla chiesa."],
+        ["4.", "Due colpi di croce e diventi un Cristiano, per sempre."],
         ["5.", "A tempo scaduto vince, tra i vivi, chi ha più soldi."]
       ]
     },
@@ -197,6 +197,8 @@
     wantWeapon = w;
   }
 
+  // Chi stava ancora sparando non deve premere RIGIOCA senza volerlo
+  const justEnded = () => phase === "results" && clock - since < 0.7;
   const playing = () => active && phase === "play" && !overlay;
 
   window.addEventListener("keydown", (e) => {
@@ -218,7 +220,7 @@
 
   // Tasto A: un tocco spara al più vicino, tenuto premuto e trascinato mira dove si vuole
   if (btn("a")) btn("a").addEventListener("pointerdown", (e) => {
-    if (playing()) stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, at: clock };
+    if (playing()) stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0 };
   });
   if (btn("b")) btn("b").addEventListener("pointerdown", () => { if (playing()) wantDash = true; });
   if (menuBtn) menuBtn.addEventListener("pointerdown", () => { if (playing()) cycleWeapon(1); });
@@ -232,6 +234,7 @@
     if (!active) return;
     e.preventDefault();
     if (typeof initAudio === "function") initAudio();
+    if (justEnded()) return;
     const p = toScreen(e);
     const b = getButtons().find((q) => !q.disabled && p.x >= q.x - 4 && p.x <= q.x + q.w + 4 && p.y >= q.y - 4 && p.y <= q.y + q.h + 4);
     if (b) {
@@ -250,9 +253,8 @@
   });
   ["pointerup", "pointercancel"].forEach((type) => window.addEventListener(type, (e) => {
     if (stick && e.pointerId === stick.id) {
-      // tocco brevissimo: un colpo parte comunque
-      if (clock - stick.at < 0.12) stick.tap = true;
       stick.up = true;
+      stick.upAt = clock;
     }
     if (e.pointerType === "mouse" && mouse) mouse.down = false;
   }));
@@ -302,12 +304,16 @@
     }
     if (pad && pad.aim !== null) ctl.aim = pad.aim;
     if (pad && pad.fire) ctl.fire = true;
-    if (keys.has("KeyZ") || keys.has("Enter")) ctl.fire = true;
+    if (keys.has("KeyZ") || keys.has("Enter")) {
+      if (!ctl.fire && !(pad && pad.aim !== null)) ctl.aim = null; // coi tasti mira da sola
+      ctl.fire = true;
+    }
     if (stick) {
       ctl.fire = true;
       const far = Math.hypot(stick.dx, stick.dy) > 14;
       ctl.aim = far ? Math.atan2(stick.dy, stick.dx) : null;
-      if (stick.up) stick = null;
+      // il tocco non si perde se arriva un attimo prima che l'arma sia pronta
+      if (stick.up && (me.cool <= 0 || clock - stick.upAt > 0.25)) stick = null;
     }
     lastAim = ctl.aim;
     wantDash = false;
@@ -385,6 +391,10 @@
   // Frecce e tasti A/B nei menu
   function menuKeys() {
     const latch = EXTRA._overlayLatch;
+    if (phase === "end" || justEnded()) {
+      for (const k in latch) latch[k] = false;
+      return;
+    }
     const list = getButtons().filter((b) => !b.disabled);
     if (!list.some((b) => b.id === focusId)) {
       const first = list.find((b) => ["start", "again", "ok", "stay"].includes(b.id));
@@ -448,9 +458,9 @@
     shake = 0;
     flashRed = 0;
     setPhase("play");
-    const p = camTarget();
-    cam.x = p.x;
-    cam.y = p.y;
+    snapCam();
+    banner = null;
+    lastTick = 0;
     say(mode === "cristiano" ? "RESISTI IN CHIESA!" : "TUTTI CONTRO TUTTI!", MODES[mode].color, 2.2);
   }
 
@@ -473,6 +483,9 @@
     return art[f];
   }
 
+  let banner = null;       // annuncio grande all'apertura del laboratorio
+  let lastTick = 0;
+
   function say(text, color, secs = 1.6) {
     toast = { text, color, until: clock + secs, from: clock };
   }
@@ -486,6 +499,7 @@
     if (sparks.length > 160) sparks.splice(0, sparks.length - 160);
   }
 
+  let killer = "";         // chi mi ha steso
   const label = (a) => (a ? (a.who ? nameOf(a.who) : "Un Cristiano") : "Qualcuno");
 
   function handle(e) {
@@ -509,7 +523,10 @@
         feed.push({ a: label(by), b: label(dead), how: e.how, t: clock });
         if (feed.length > 3) feed.shift();
       }
-      if (mine) shake = 0.4;
+      if (mine) {
+        shake = 0.4;
+        killer = by && by.who ? label(by).toUpperCase() : "";
+      }
       else if (e.by === me.id && dead && dead.who) say(`${label(dead).toUpperCase()} È FUORI!`, GOLD, 1.2);
     } else if (e.type === "money" || e.type === "pack") {
       if (d < 10) texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: `+${e.money} €`, color: GREEN, t: 0, big: mine });
@@ -521,7 +538,11 @@
     else if (e.type === "ambush" && d < 7) texts.push({ f: e.f, x: e.x, y: e.y - 1.4, text: "!", color: RED, t: 0, big: true });
     else if (e.type === "grate" && d < 10) burst(e, "#9aa6b5", 8, 2);
     else if (e.type === "open") {
-      say("I PASSAGGI SONO APERTI: SCENDI!", GREEN, 2.6);
+      toast = null;
+      banner = {
+        title: "TUTTI PER SÉ!", until: clock + 4.8, from: clock,
+        lines: ["Accumula più droga che puoi, attento ai cristiani,", "ma anche ai tuoi amici!"]
+      };
       EXTRA.playSuccess();
       shake = 0.25;
     } else if (e.type === "bells") {
@@ -530,11 +551,12 @@
     } else if (e.type === "last") {
       const who = match.actors.find((a) => a.id === e.id);
       say(who === me ? "SEI L'ULTIMO! RESISTI!" : `RESTA SOLO ${label(who).toUpperCase()}`, GOLD, 2.6);
+    } else if (e.type === "respawn" && mine) {
+      snapCam();
+      if (mode === "cristiano" && me.team === "vivo") say("DI NUOVO IN CHIESA!", GOLD, 1.8);
     } else if (e.type === "convert" && mine) say("ORA SEI UN CRISTIANO: PRENDILI!", RED, 2.6);
     else if (e.type === "arrive" && mine) {
-      const p = camTarget();
-      cam.x = p.x;
-      cam.y = p.y;
+      snapCam();
       if (mode === "tutti" || e.f === J.LAB) say(match.map.floors[e.f].name.toUpperCase(), GOLD, 1.2);
     } else if (e.type === "end") {
       setPhase("end");
@@ -581,6 +603,12 @@
     return { x: clamp(me.x * T - W / 2 + ox, -10, w - W + 10), y: clamp(me.y * T - VH / 2 - 8 + oy, -34, h - VH + 34) };
   }
 
+  function snapCam() {
+    const p = camTarget();
+    cam.x = p.x;
+    cam.y = p.y;
+  }
+
   const place = (x, y) => ({ x: x * T - cam.x, y: y * T - cam.y });
 
   function canSpot(a) {
@@ -594,11 +622,13 @@
 
   function drawActor(a, x, y) {
     if (a.dashT > 0) {
-      c.globalAlpha = 0.3;
-      const bx = x - a.dashX * 16;
-      const by = y - a.dashY * 16;
-      if (a.team === "vivo") A.drawSurvivor(c, a, bx, by, profile(a.who));
-      else A.drawFoe(c, a, bx, by, null, clock);
+      for (let i = 3; i > 0; i--) {
+        c.globalAlpha = 0.36 - i * 0.09;
+        const bx = x - a.dashX * 11 * i;
+        const by = y - a.dashY * 11 * i;
+        if (a.team === "vivo") A.drawSurvivor(c, a, bx, by, profile(a.who));
+        else A.drawFoe(c, a, bx, by, null, clock);
+      }
       c.globalAlpha = 1;
     }
     if (a.safe > 0 && a.team === "vivo" && Math.floor(clock * 12) % 2) c.globalAlpha = 0.55;
@@ -884,7 +914,7 @@
     text(me.team === "vivo" || mode === "tutti" ? score : String(me.converts), 122, 22, 14, mode === "tutti" ? GOLD : GREEN, "right");
     text(`${pos}° su ${list.length}`, 12, 42, 10, pos === 1 ? GOLD : CREAM, "left");
     if (mode === "cristiano") {
-      const alive = list.filter((a) => a.team === "vivo" && !a.dead).length;
+      const alive = list.filter(J.inRace).length;
       text(`VIVI ${alive}`, 122, 42, 10, alive <= 2 ? RED : CREAM, "right");
     }
 
@@ -912,7 +942,8 @@
         const st = nearestStair();
         if (!match.open) {
           box(c, 141, 33, 198, 17, "rgba(13,14,22,0.88)");
-          text(`I passaggi si aprono tra ${Math.ceil(J.HATCH - match.t)}`, 240, 45, 11, GOLD);
+          const wait = Math.ceil(J.HATCH - match.t);
+          text(`Resisti! Laboratorio tra ${wait}`, 240, 45, 11, wait <= 5 ? RED : GOLD);
         }
         else if (st) pointer(st.p[1] + 0.5, st.p[2] + 0.5, st.s.label, GREEN);
       } else if (me.team === "vivo" && me.earned === 0) {
@@ -931,9 +962,11 @@
 
     if (me.dead) {
       box(c, 0, 0, W, VH, "rgba(40,0,12,0.42)");
-      const killer = mode === "cristiano" && me.turning ? "TI HANNO PRESO" : "SEI A TERRA";
-      text(killer, 240, 126, 26, RED);
-      text(me.turning ? `Torni da Cristiano tra ${Math.ceil(Math.max(0, me.back))}` : `Torni tra ${Math.ceil(Math.max(0, me.back))}`, 240, 150, 13, CREAM);
+      const secs = Math.ceil(Math.max(0, me.back));
+      const how = mode === "tutti" ? "Torni" : me.turning ? "Torni da Cristiano" : me.team === "vivo" ? "Hai perso i soldi: riparti dalla chiesa" : "Torni";
+      const title = me.turning ? "TI HANNO PRESO" : killer ? `TI HA STESO ${killer}` : "SEI A TERRA";
+      text(title, 240, 126, title.length > 18 ? 20 : 26, RED);
+      text(`${how} tra ${secs}`, 240, 150, 13, CREAM);
     }
     if (flashRed > 0) {
       c.fillStyle = `rgba(239,71,111,${(flashRed * 0.7).toFixed(3)})`;
@@ -948,7 +981,21 @@
     }
   }
 
+  function drawBanner() {
+    if (!banner || clock > banner.until || me.dead) return;
+    const k = Math.min(1, (clock - banner.from) * 5);
+    c.save();
+    c.globalAlpha = Math.min(1, (banner.until - clock) * 3) * k;
+    box(c, 0, 52, W, 62, "rgba(13,14,22,0.74)");
+    box(c, 0, 52, W, 2, RED);
+    box(c, 0, 112, W, 2, RED);
+    text(banner.title, 240, 75, 21 + (1 - k) * 10, GOLD);
+    banner.lines.forEach((l, i) => text(l, 240, 91 + i * 14, 11.5, CREAM));
+    c.restore();
+  }
+
   function drawToast() {
+    if (banner && clock < banner.until && !me.dead) return;
     if (!toast || clock > toast.until) return;
     const k = Math.min(1, (clock - toast.from) * 7);
     c.save();
@@ -1113,7 +1160,7 @@
         text(String(a.kills), 268, y, 13, GOLD, "right");
         text(String(a.deaths), 334, y, 12, CREAM, "right");
       } else {
-        const alive = a.team === "vivo" && !a.dead;
+        const alive = J.inRace(a);
         text(alive ? `${a.money} €` : "† preso", 268, y, alive ? 13 : 10, alive ? GREEN : "#ff9fb2", "right");
         text(`${a.earned} €`, 336, y, 11, CREAM, "right");
         text(String(a.converts), 402, y, 11, CREAM, "right");
@@ -1150,6 +1197,12 @@
       for (let i = 0; i < n && !match.over; i++) {
         J.step(match, { [me.id]: i ? { ...ctl, dash: false, weapon: null } : ctl }, dt / n);
       }
+      // Gli ultimi secondi prima del laboratorio si sentono
+      const wait = Math.ceil(J.HATCH - match.t);
+      if (mode === "cristiano" && !match.open && wait <= 5 && wait !== lastTick) {
+        lastTick = wait;
+        beep(660, 0.08, "square", 0.05);
+      }
       const events = match.events;
       match.events = [];
       events.forEach(handle);
@@ -1175,6 +1228,7 @@
       drawScene(dt);
       drawHud();
       drawToast();
+      drawBanner();
     }
     if (overlay === "help") drawHelp();
     if (overlay === "pause") {

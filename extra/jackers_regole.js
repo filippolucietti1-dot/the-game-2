@@ -15,7 +15,7 @@
   const SPEED = 4.2;            // caselle al secondo
   const RADIUS = 0.3;           // ingombro contro i muri
   const BODY = 0.44;            // ingombro contro i proiettili
-  const DASH = { time: 0.18, speed: 16.5, wait: 3 };
+  const DASH = { time: 0.45, speed: 9.2, wait: 3 }; // più lungo che veloce: circa 4 caselle
   const BULLET_SPEED = 17;
   const WEAPONS = [
     { id: "pistola", name: "PISTOLA", dmg: 20, wait: 1 / 3, spread: 1, pellets: 1, range: 7, ammo: Infinity, max: Infinity, onKill: 0, onCake: 0 },
@@ -23,16 +23,16 @@
     { id: "pompa", name: "FUCILE A POMPA", dmg: 12, wait: 0.9, spread: 14, pellets: 7, range: 4, ammo: 6, max: 12, onKill: 3, onCake: 4 }
   ];
   const CROSS = { dmg: 50, wait: 1.1, windup: 0.25, reach: 1.5, start: 1.25 };
-  const CAKE = { hp: 35, back: 20 };
+  const CAKE = { hp: 35, back: 14 };
   const LOOT = { erba: { time: 1.5, money: 10 }, cocaina: { time: 3, money: 30 } };
   const TIME = 240;
-  const HATCH = 25;             // secondi da resistere in chiesa prima che si aprano i passaggi
-  const BELLS = 120;            // secondi dall'inizio: la chiesa si riempie
+  const HATCH = 60;             // secondi da resistere in chiesa prima che si apra il laboratorio
+  const BELLS = 100;            // secondi dall'inizio: la chiesa si riempie
   const LAST = 40;              // l'ultimo sopravvissuto deve resistere ancora questo tempo
   const LAB = -1;
   const FOE = {
-    church: { hp: 40, speed: 3.2, count: 5, late: 8 },
-    lab: { hp: 60, speed: 3.9, count: 4, late: 8 },
+    church: { hp: 40, speed: 3.2, count: 10, late: 15 },
+    lab: { hp: 60, speed: 3.7, count: 9, late: 15 },
     turned: { hp: 100, speed: 4.6, cpu: 4.1 }
   };
   // err = quanto sbagliano la mira (radianti), react = dopo quanto sparano, horde = quanti Cristiani
@@ -41,6 +41,8 @@
     { name: "NORMALE", err: 0.15, react: 0.5, horde: 1, fire: 0.75 },
     { name: "DIFFICILE", err: 0.08, react: 0.3, horde: 1.3, fire: 0.95 }
   ];
+  // Contro i Cristiani gli amici sparano uguale a tutti i livelli: il livello cambia i rivali e l'orda
+  const VS_FOE = { err: 0.15, react: 0.5, fire: 0.72 };
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -177,9 +179,11 @@
         const [f, x, y] = map.def.spawn.players[i];
         match.actors.push(makeActor({ ...p, f, x: x + 0.5, y: y + 0.5, aim: -Math.PI / 2 }));
       });
-      const hidden = map.def.spawn.hidden.slice().sort(() => Math.random() - 0.5).slice(0, 5);
+      const part = Math.min(1, match.level.horde);
+      const S = map.def.spawn;
+      const hidden = S.hidden.slice().sort(() => Math.random() - 0.5).slice(0, Math.round(S.hidden.length * part * 0.85));
       hidden.forEach((s) => addFoe(match, s, { hide: true }));
-      map.def.spawn.patrol.forEach((route) => addFoe(match, route[0], { route, leg: 0 }));
+      S.patrol.slice(0, Math.ceil(S.patrol.length * part)).forEach((route) => addFoe(match, route[0], { route, leg: 0 }));
     } else {
       players.forEach((p) => {
         const a = makeActor({ ...p, dead: true });
@@ -188,7 +192,7 @@
         a.safe = 1.5;
       });
     }
-    for (let i = 0; i < map.def.tiramisuCount; i++) placeCake(match);
+    map.order.forEach((f) => { for (let i = 0; i < map.def.tiramisuCount[f]; i++) placeCake(match, f); });
     return match;
   }
 
@@ -200,9 +204,9 @@
     return a;
   }
 
-  function placeCake(match) {
+  function placeCake(match, floor) {
     const used = match.cakes.map((c) => c.key);
-    const free = match.map.def.tiramisu.filter((p) => !used.includes(p.join()));
+    const free = match.map.def.tiramisu.filter((p) => p[0] === floor && !used.includes(p.join()));
     if (free.length === 0) return;
     const [f, x, y] = free[Math.floor(Math.random() * free.length)];
     match.cakes.push({ key: [f, x, y].join(), f, x: x + 0.5, y: y + 0.5 });
@@ -212,12 +216,20 @@
   // 4. CHI È NEMICO DI CHI
   // ----------------------------------------
   function isEnemy(match, a, b) {
-    if (a === b || a.dead || b.dead) return false;
-    if (match.mode === "tutti") return true;
-    if (a.team !== b.team) return true;
-    // In chiesa i sopravvissuti si aiutano, in laboratorio è tutti contro tutti
-    return a.team === "vivo" && a.f === LAB && b.f === LAB;
+    return !a.dead && canHurt(match, a, a.team, a.f, b);
   }
+
+  // Vale anche per un colpo già partito, quando chi l'ha sparato è caduto o ha cambiato squadra
+  function canHurt(match, by, team, f, b) {
+    if (by === b || b.dead) return false;
+    if (match.mode === "tutti") return true;
+    if (team !== b.team) return true;
+    // In chiesa i sopravvissuti si aiutano, in laboratorio è tutti contro tutti
+    return team === "vivo" && f === LAB && b.f === LAB;
+  }
+
+  // Ancora in gara: chi è a terra per colpa di un amico tra poco torna, chi è preso dalla croce no
+  const inRace = (a) => a.team === "vivo" && !a.turning;
 
   function visible(match, a, b, range) {
     return a.f === b.f && dist(a, b) <= range && canSee(match.map, a.f, a.x, a.y, b.x, b.y);
@@ -280,11 +292,12 @@
       return;
     }
     if (a.team === "vivo") {
+      // La croce converte; se è stato un amico si perde il bottino e si riparte dalla chiesa
       if (a.money > 0) match.packs.push({ f: a.f, x: a.x, y: a.y, money: a.money });
       a.money = 0;
       a.back = 3;
-      a.turning = true;
-      if (by.team === "cristiano") by.converts++;
+      a.turning = how === "croce";
+      if (a.turning) by.converts++;
     } else if (a.who) a.back = a.cpu ? 9 : 5;
     else a.gone = true;
   }
@@ -311,6 +324,12 @@
       a.ammo = WEAPONS.map((w) => w.ammo);
       a.weapon = 0;
       a.safe = 1.5;
+    } else if (inRace(a)) {
+      // Steso da un amico: di nuovo in chiesa, lontano dai cappucci
+      spot = farthestSpot(match, a, S.players);
+      a.ammo = a.ammo.map((n, i) => Math.max(n, WEAPONS[i].ammo));
+      a.weapon = 0;
+      a.safe = 2.5;
     } else {
       // Torna da Cristiano: dove c'è ancora qualcuno da prendere
       const alive = match.actors.filter((b) => b.team === "vivo" && !b.dead);
@@ -431,7 +450,14 @@
     const y0 = a.y;
     if (a.dashT > 0) {
       const d = Math.min(dt, a.dashT);
-      a.dashT -= dt;
+      a.dashT = Math.max(0, a.dashT - dt);
+      if (len > 0.1) {
+        // dura abbastanza da poterlo curvare
+        const from = Math.atan2(a.dashY, a.dashX);
+        const ang = from + clamp(wrap(Math.atan2(my, mx) - from), -5 * dt, 5 * dt);
+        a.dashX = Math.cos(ang);
+        a.dashY = Math.sin(ang);
+      }
       slide(map, a, a.dashX * DASH.speed * d, a.dashY * DASH.speed * d);
     } else if (len > 0.05) {
       const speed = a.speed * (a.swing > 0 ? 0.45 : 1);
@@ -516,7 +542,7 @@
       if (c.f !== a.f || dist(c, a) > 0.7) return true;
       a.hp = Math.min(a.maxHp, a.hp + CAKE.hp);
       WEAPONS.forEach((w, i) => { a.ammo[i] = Math.min(w.max, a.ammo[i] + w.onCake); });
-      match.cakeQueue.push(CAKE.back);
+      match.cakeQueue.push({ t: CAKE.back, f: c.f });
       emit(match, "cake", a);
       return false;
     });
@@ -537,7 +563,7 @@
           alive = false;
           break;
         }
-        const hit = match.actors.find((a) => a.f === b.f && isEnemy(match, b.by, a) && Math.hypot(a.x - b.x, a.y - b.y) < BODY);
+        const hit = match.actors.find((a) => a.f === b.f && canHurt(match, b.by, "vivo", b.f, a) && Math.hypot(a.x - b.x, a.y - b.y) < BODY);
         if (hit) {
           hurt(match, hit, b.dmg, b.by, WEAPONS[b.w].id);
           alive = false;
@@ -617,7 +643,6 @@
 
   function thinkSurvivor(match, a, dt) {
     const b = a.brain;
-    const L = match.level;
     const ctl = { ...IDLE };
     const map = match.map;
     b.think -= dt;
@@ -625,11 +650,11 @@
     b.moodT = (b.moodT || 0) - dt;
     if (b.moodT <= 0) {
       b.moodT = 5 + Math.random() * 5;
-      b.greedy = Math.random() < 0.07; // ogni tanto qualcuno prova a derubare gli altri
+      b.greedy = Math.random() < 0.16; // ogni tanto qualcuno prova a derubare gli altri
     }
     if (b.think <= 0) {
       b.think = 0.15 + Math.random() * 0.1;
-      const wants = (o) => match.mode === "tutti" || o.team === "cristiano" || (b.angry === o && b.angryT > 0) || (b.greedy && o.money >= 60);
+      const wants = (o) => match.mode === "tutti" || o.team === "cristiano" || (b.angry === o && b.angryT > 0) || (b.greedy && o.money >= 40);
       const foe = nearestEnemy(match, a, 8, wants);
       if (foe !== b.foe) b.seen = 0;
       b.foe = foe;
@@ -640,6 +665,7 @@
     let move = goal ? walkTo(match, a, goal, dt) : { mx: 0, my: 0 };
 
     if (foe) {
+      const L = foe.team === "cristiano" ? VS_FOE : match.level;
       const d = dist(a, foe);
       const ang = Math.atan2(foe.y - a.y, foe.x - a.x);
       b.seen += dt;
@@ -777,9 +803,9 @@
   function reinforce(match, dt) {
     match.spawnT -= dt;
     if (match.spawnT > 0) return;
-    match.spawnT = 2.2;
+    match.spawnT = 1.6;
     const S = match.map.def.spawn;
-    const k = match.t / TIME;
+    const k = clamp((match.t - HATCH) / (TIME - HATCH), 0, 1);
     const horde = match.level.horde;
     const people = match.actors.filter((a) => a.team === "vivo" && !a.dead);
     [
@@ -791,7 +817,9 @@
       if (count >= Math.round(zone.want * horde)) return;
       const spots = zone.spots.filter(([f, x, y]) => people.every((p) => p.f !== f || Math.hypot(p.x - x - 0.5, p.y - y - 0.5) > zone.gap));
       if (spots.length === 0) return;
-      const foe = addFoe(match, pickOne(spots), { hunter: zone.floor === LAB || match.t > BELLS });
+      // Se si può, sbucano dove nessuno sta guardando
+      const unseen = spots.filter(([f, x, y]) => !people.some((p) => p.f === f && canSee(match.map, f, p.x, p.y, x + 0.5, y + 0.5)));
+      const foe = addFoe(match, pickOne(unseen.length ? unseen : spots), { hunter: true });
       foe.onStair = true;
       emit(match, "grate", foe);
     });
@@ -800,7 +828,7 @@
   function ranking(match) {
     const list = match.actors.filter((a) => a.who);
     if (match.mode === "tutti") return list.sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
-    const alive = (a) => (a.team === "vivo" && !a.dead ? 1 : 0);
+    const alive = (a) => (inRace(a) ? 1 : 0);
     return list.sort((a, b) => alive(b) - alive(a) || (alive(a) ? b.money - a.money : 0) || b.earned - a.earned);
   }
 
@@ -837,6 +865,7 @@
     });
     // Nessuno sta esattamente sopra un altro
     const up = match.actors.filter((a) => !a.dead);
+    const push = up.map(() => [0, 0]);
     for (let i = 0; i < up.length; i++) {
       for (let j = i + 1; j < up.length; j++) {
         const a = up[i];
@@ -845,16 +874,26 @@
         const d = dist(a, b);
         if (d >= 0.6 || d === 0) continue;
         const k = ((0.6 - d) / 2) * Math.min(1, dt * 12) / d;
-        // chi raccoglie non viene spostato, se no non finisce mai
-        if (!a.take) slide(match.map, a, (a.x - b.x) * k, (a.y - b.y) * k);
-        if (!b.take) slide(match.map, b, (b.x - a.x) * k, (b.y - a.y) * k);
+        push[i][0] += (a.x - b.x) * k;
+        push[i][1] += (a.y - b.y) * k;
+        push[j][0] -= (a.x - b.x) * k;
+        push[j][1] -= (a.y - b.y) * k;
       }
     }
+    up.forEach((a, i) => {
+      const [px, py] = push[i];
+      const far = Math.hypot(px, py);
+      // chi raccoglie non viene spostato, se no non finisce mai; in mezzo a tanti niente strattoni
+      if (!far || a.take) return;
+      const cut = Math.min(1, (4 * dt) / far);
+      slide(match.map, a, px * cut, py * cut);
+    });
     moveBullets(match, dt);
     match.actors = match.actors.filter((a) => !a.gone);
-    match.cakeQueue = match.cakeQueue.map((t) => t - dt).filter((t) => {
-      if (t > 0) return true;
-      placeCake(match);
+    match.cakeQueue = match.cakeQueue.filter((q) => {
+      q.t -= dt;
+      if (q.t > 0) return true;
+      placeCake(match, q.f);
       return false;
     });
     if (match.mode === "cristiano") {
@@ -869,12 +908,12 @@
         match.events.push({ type: "bells" });
       }
       const people = match.actors.filter((a) => a.who);
-      const alive = people.filter((a) => a.team === "vivo" && !a.dead);
+      const alive = people.filter(inRace);
       if (alive.length === 0) finish(match, "setta");
       else if (alive.length === 1 && people.length > 1 && !match.last) {
         // Rimasto solo: il tempo si accorcia, ma deve arrivare vivo alla fine
         match.last = true;
-        match.end = Math.min(match.end, match.t + LAST);
+        match.end = Math.min(match.end, Math.max(match.t, HATCH) + LAST);
         match.events.push({ type: "last", id: alive[0].id });
       }
     }
@@ -883,6 +922,6 @@
 
   root.JACKERS = {
     WEAPONS, LEVELS, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
-    createMatch, step, ranking, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
+    createMatch, step, ranking, inRace, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
   };
 })(typeof window !== "undefined" ? window : globalThis);
