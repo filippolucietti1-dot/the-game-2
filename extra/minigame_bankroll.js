@@ -924,8 +924,9 @@
   function drawPawns(t) {
     const e = now1 && now1.e;
     const k = now1 ? clamp((t - now1.at) / now1.dur) : 0;
-    // Prima chi sta fermo, poi chi si muove, così resta davanti
-    const order = BANKROLL.alive({ players: shown.out.map((out) => ({ out })) }).sort((a, b) => (a === shown.turn) - (b === shown.turn));
+    // In ordine di posto, così in gruppo si vedono tutti; chi si muove per ultimo, davanti
+    const moving = e && (e.t === "walk" || e.t === "fly") ? e.p : -1;
+    const order = BANKROLL.alive({ players: shown.out.map((out) => ({ out })) }).sort((a, b) => (a === moving) - (b === moving));
     order.forEach((p) => {
       const { id } = game.players[p];
       if (e && e.t === "walk" && e.p === p) {
@@ -950,9 +951,9 @@
       const mates = order.filter((q) => shown.pos[q] === shown.pos[p]).sort((a, b) => a - b);
       const i = mates.indexOf(p);
       const [x, y] = B.trackAt(shown.pos[p]);
-      const side = shown.pos[p] % 16 > 0 && shown.pos[p] % 16 < 8;
-      const off = (i - (mates.length - 1) / 2) * 13;
-      B.drawPawn(c, id, p, clamp(x + (side ? 0 : off), 55, 341), clamp(y + (side ? off : 0), 57, 253), { mark: p === shown.turn && !queue.length });
+      const n = mates.length;
+      const off = (i - (n - 1) / 2) * (n === 2 ? 18 : 9.5);
+      B.drawPawn(c, id, p, x + off, y, { size: n > 2 ? 0.9 : 1, mark: p === shown.turn && !queue.length });
     });
   }
 

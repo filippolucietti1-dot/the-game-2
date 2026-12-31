@@ -367,14 +367,12 @@
   }
 
   // ----------------------------------------
-  // 5. PEDINE: camminano sul bordo interno, così non coprono i nomi
+  // 5. PEDINE: stanno sopra la casella, così si capisce bene dove sono
   // ----------------------------------------
+  // x, y = piedi della pedina (in basso non deve uscire dallo schermo)
   function track(i) {
     const [x, y] = cellPos(((i % SIZE) + SIZE) % SIZE);
-    const k = ((i % SIZE) + SIZE) % SIZE;
-    if (k > 0 && k < 8) return [58, Math.min(Math.max(y + 28, 58), 251)];
-    if (k > 16 && k < 24) return [338, Math.min(Math.max(y + 28, 58), 251)];
-    return [Math.min(Math.max(x + 22, 58), 338), k >= 8 && k <= 16 ? 57 : 252];
+    return [x + 22, Math.min(y + 29, 284)];
   }
 
   // pos può stare a metà tra due caselle
@@ -394,11 +392,12 @@
 
   function drawPawn(c, id, seat, x, y, opts = {}) {
     const prof = FRIENDS_DB[id] || NICK_PROFILE;
-    const s = 0.74 * (opts.size || 1);
+    const k = opts.size || 1;
+    const s = 0.74 * k;
     if (!opts.flying) {
-      oval(c, x, y, 8, 2.8, "rgba(20, 40, 60, 0.22)");
+      oval(c, x, y, 8 * k, 2.8 * k, "rgba(20, 40, 60, 0.22)");
       c.beginPath();
-      c.ellipse(x, y, 8.6, 3, 0, 0, Math.PI * 2);
+      c.ellipse(x, y, 8.6 * k, 3 * k, 0, 0, Math.PI * 2);
       c.strokeStyle = SEATS[seat];
       c.lineWidth = 2;
       c.stroke();
@@ -417,8 +416,8 @@
       opts.walk ? Math.floor(t * 8) % 2 : 0, prof.hairStyle, id, opts.walk ? (t * 8) % 1 : 0, c);
     c.restore();
     if (opts.mark) {
-      const dy = Math.sin(t * 6) * 1.2;
-      poly(c, [[x - 4, y - 29 + dy], [x + 4, y - 29 + dy], [x, y - 24 + dy]], "#f2522f");
+      const my = Math.max(y - 29 + Math.sin(t * 6) * 1.2, 0);
+      poly(c, [[x - 4, my], [x + 4, my], [x, my + 5]], "#f2522f");
     }
   }
 
