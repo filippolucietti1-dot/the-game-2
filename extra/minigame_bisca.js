@@ -86,6 +86,28 @@
     notes.forEach((f, i) => setTimeout(() => { if (active) beep(f, 0.1, type); }, i * gap));
   }
 
+  // Memoria del telefono o del computer: partita da riprendere e carte illuminate. Mai nel salvataggio della Storia
+  const SAVED_KEY = "THE_GAME_2_bisca_partita";
+  const LIGHTS_KEY = "THE_GAME_2_bisca_luci";
+
+  function remember(key, value) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify(value));
+    } catch (e) {}
+  }
+
+  function recall(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+  }
+
+  let lights = recall(LIGHTS_KEY) !== false;
+
+  function toggleLights() {
+    lights = !lights;
+    remember(LIGHTS_KEY, lights);
+  }
+
   // ----------------------------------------
   // 2. CHI DÀ LE CARTE: fa andare avanti la partita
   // ----------------------------------------
@@ -165,6 +187,67 @@
     if (host.secret && mine.hand !== host.game.hand) mine = BISCA.seenBy(host.game, host.secret, me);
     receive(makeView());
     if (net) sendTable();
+    else saveMatch();
+  }
+
+  // Da soli: a ogni mossa la partita si salva qui, così si ritrova dopo una pagina ricaricata.
+  // Finita o persa non serve più. In attesa di iniziare non si tocca: può essercene una da riprendere
+  function saveMatch() {
+    if (host.phase === "lobby") return;
+    const p = myPlayer();
+    const { lives, wins, bots, game, secret } = host;
+    remember(SAVED_KEY, host.phase === "play" && p && !p.out ? { me, lives, wins, bots, game, secret } : null);
+  }
+
+  // La partita lasciata a metà, se è mia e se quelli al tavolo possono ancora giocare
+  function savedMatch() {
+    const s = recall(SAVED_KEY);
+    const who = window.ONLINE ? ONLINE.getCharacter() : "nick";
+    if (!s || s.me !== who || !s.game || !Array.isArray(s.game.players) || !s.secret || !s.secret.holes) return null;
+    const mate = (p) => p.id === who || (IDS.includes(p.id) && (isOnline() || state.party.includes(p.id)));
+    return s.game.players.some((p) => p.id === who && !p.out) && s.game.players.every(mate) ? s : null;
+  }
+
+  function resumeMatch(s) {
+    host = newHost(null, s.bots);
+    Object.assign(host, { phase: "play", lives: s.lives, wins: s.wins || {}, game: s.game, secret: s.secret });
+    publish();
+    later(1800, step);
+  }
+
+  // Quando restano solo i computer si può andare dritti al finale
+  const onlyBots = () => Boolean(host && host.phase === "play" && !host.skipping && host.game.phase !== "done" && !BISCA.alive(host.game).some((p) => !isCpu(p.id)));
+
+  function skipToEnd() {
+    if (!onlyBots()) return;
+    const h = host;
+    const { game } = h;
+    clearTimeout(h.timer);
+    h.skipping = true;
+    h.controller = "";
+    // Un pezzetto per fotogramma, così lo schermo non si blocca
+    const work = () => {
+      if (host !== h || !active) return;
+      const stop = now() + 9;
+      while (game.phase !== "done" && now() < stop) {
+        if (game.phase === "over") h.secret = BISCA.startHand(game);
+        else if (game.phase === "flip") BISCA.flip(game, h.secret);
+        else if (game.phase === "trick") BISCA.advance(game);
+        else {
+          const move = BISCA.botMove(game, BISCA.seenBy(game, h.secret, game.players[game.turn].id));
+          if (move.type === "bid") BISCA.bid(game, move.v);
+          else BISCA.play(game, h.secret, move.v % HIGH, move.v >= HIGH);
+        }
+      }
+      if (game.phase !== "done") {
+        setTimeout(work, 0);
+        return;
+      }
+      h.skipping = false;
+      h.turnNo++;
+      step();
+    };
+    work();
   }
 
   function later(ms, work) {
@@ -291,7 +374,7 @@
 
   // Mossa di una persona, mia o arrivata dalla rete
   function playerMove(id, turnId, type, v) {
-    if (!host || host.phase !== "play") return;
+    if (!host || host.phase !== "play" || host.skipping) return;
     if (type === "back") {
       if (!host.auto[id]) return;
       host.auto[id] = false;
@@ -308,7 +391,7 @@
 
   // Qualcuno si è seduto, alzato o è sparito
   async function seatsChanged() {
-    if (!host) return;
+    if (!host || host.skipping) return; // alla fine del salto il tavolo si pubblica comunque
     if (host.phase !== "play") {
       publish();
       return;
@@ -862,7 +945,9 @@
 
   function getButtons() {
     if (view && introOn()) return [];
-    if (overlay === "help") return [btn("close", "HO CAPITO", 180, 254, 120, 28, "green", () => { overlay = ""; })];
+    if (overlay === "help") {
+      return [btn("close", "HO CAPITO", 262, 254, 130, 28, "green", () => { overlay = ""; }), lightsButton(88, 254, 166, 28)];
+    }
     if (overlay === "quit") {
       return [
         btn("stay", "RESTO", 112, 150, 120, 34, "green", () => { overlay = ""; }),
@@ -876,7 +961,7 @@
     }
     list.push(btn("help", "?", 388, 4, 26, 22, "dark", () => { overlay = "help"; }));
     list.push(btn("exit", "ESCI", 420, 4, 54, 22, "red", askQuit));
-    if (view.f === "lobby") return [...lobbyButtons(), ...list];
+    if (view.f === "lobby") return [...lobbyButtons(), lightsButton(157, 190, 166, 22), ...list];
     if (view.f === "end") {
       if (!endReady()) return [];
       const again = host
@@ -888,10 +973,18 @@
     if (p && !p.out && view.cpu.includes(me)) {
       return [btn("back", "SONO TORNATO", 150, 164, 180, 30, "green", () => sendMove("back")), ...list];
     }
+    if (p && p.out && onlyBots() && now() - fx.bannerAt > BANNER_MS && !(view.game.result && view.game.result.out.includes(me))) {
+      return [btn("skip", "SALTA ALLA FINE", 175, 254, 170, 28, "green", skipToEnd), ...list];
+    }
     if (!isMyTurn() || now() < turnSeen.at) return list;
     if (view.game.phase === "bid") return [...bidButtons(), ...list];
     if (view.game.phase === "ace") return [...aceButtons(), ...list];
     return [...(askAce ? aceButtons() : []), ...handButtons(), ...list];
+  }
+
+  // Ognuno sceglie per sé, anche online
+  function lightsButton(x, y, w, h) {
+    return btn("lights", `CARTE ILLUMINATE: ${lights ? "SÌ" : "NO"}`, x, y, w, h, lights ? "blue" : "dark", toggleLights);
   }
 
   function lobbyButtons() {
@@ -1224,7 +1317,7 @@
       fx.handX[card] += (goal - fx.handX[card]) * 0.2;
       const chosen = myTurn && (askAce ? card === BISCA.ACE : focusId === `card${card}`);
       // Si illuminano solo le carte che, giocate adesso, passano in testa
-      const takes = myTurn && !askAce && BISCA.takes(card, game.trick);
+      const takes = lights && myTurn && !askAce && BISCA.takes(card, game.trick);
       const lift = chosen ? 6 : 0;
       const x = 240 - HAND.w / 2 + (fx.handX[card] - 240 + HAND.w / 2) * k;
       const y = 90 + (HAND.y - lift - 90) * k;
@@ -1357,7 +1450,8 @@
     // Chi non gioca più
     if (!p) ART.text(c, "Stai guardando: giocherai la prossima partita", 240, 246, 11, "#cfd3e6");
     else if (p.out && !(game.result && game.result.out.includes(me))) {
-      ART.text(c, `Sei fuori: ${p.place}° posto. Puoi guardare come va a finire`, 260, 246, 10, "#cfd3e6");
+      ART.text(c, `Sei fuori: ${p.place}° posto. Puoi guardare come va a finire`, 260, 240, 10, "#cfd3e6");
+      if (host && host.skipping) ART.pill(c, "Finiscono la partita senza di te...", 240, 128, 13, GOLD, "rgba(17, 13, 16, 0.94)", GOLD);
     }
   }
 
@@ -1423,7 +1517,7 @@
     let hint = "Scegli vite e avversari, poi inizia";
     if (net && host) hint = all.length < 2 ? "Aspetta gli amici, o aggiungi il computer" : "Quando ci siete tutti, premi INIZIA";
     if (!host) hint = `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`;
-    ART.text(c, hint, W / 2, 205, 10.5, "#fdfcf8");
+    ART.text(c, hint, W / 2, 231, 10.5, "#fdfcf8");
   }
 
   // Finale: gli sconfitti vengono buttati sul tavolo uno alla volta, poi cala la carta grande e
@@ -1643,7 +1737,7 @@
     if (overlay === "help") drawHelp();
     if (overlay === "quit") {
       drawPanel(80, 84, 320, 116, "TI ALZI DAL TAVOLO?");
-      ART.text(c, net ? "Il computer gioca al posto tuo finché non torni" : "La partita contro il computer finisce qui", W / 2, 128, 11, "#cfd3e6");
+      ART.text(c, net ? "Il computer gioca al posto tuo finché non torni" : "La partita resta qui: la riprendi al cancello", W / 2, 128, 11, "#cfd3e6");
     }
     const buttons = getButtons();
     if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
@@ -1665,7 +1759,7 @@
     if (typeof clearJustPressed === "function") clearJustPressed();
   }
 
-  function openBisca() {
+  function openBisca(saved = null) {
     if (active) return;
     initAudio();
     dialogue.active = false;
@@ -1690,6 +1784,10 @@
 
     const room = window.ONLINE && ONLINE.getRoom();
     if (!room) {
+      if (saved) {
+        resumeMatch(saved);
+        return;
+      }
       host = newHost(null, 0);
       host.bots = Math.min(3, botPool().length);
       publish();
@@ -1734,8 +1832,16 @@
     const intro = room
       ? "Un tavolo da osteria e un mazzo di trevigiane. Chi è nella stanza può sedersi: da 2 a 7 giocatori."
       : "Un tavolo da osteria e un mazzo di trevigiane. Dici quante prese fai: se sbagli, perdi vite.";
-    game.ask("CANCELLO III • BISCA", intro, [
-      { text: "Mi siedo", action: openBisca },
+    const saved = room ? null : savedMatch();
+    const left = saved && saved.game.players.find((p) => p.id === saved.me).lives;
+    const sit = saved
+      ? [
+        { text: `Riprendo la partita (${left} ${left === 1 ? "vita" : "vite"})`, action: () => openBisca(saved) },
+        { text: "Ne comincio un'altra", action: () => openBisca() }
+      ]
+      : [{ text: "Mi siedo", action: () => openBisca() }];
+    game.ask("CANCELLO III • BISCA", saved ? "Le tue carte sono ancora sul tavolo, nessuno ha sbirciato." : intro, [
+      ...sit,
       {
         text: "Come si gioca?",
         action: () => game.say("CANCELLO III • BISCA", [
@@ -1750,5 +1856,5 @@
     ]);
   });
 
-  window.BISCA_TABLE = { open: openBisca, close: closeBisca, isOpen: () => active, getView: () => view, getCards: () => mine };
+  window.BISCA_TABLE = { open: () => openBisca(), close: closeBisca, isOpen: () => active, getView: () => view, getCards: () => mine };
 })();
