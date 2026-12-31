@@ -148,13 +148,14 @@
       [-6, -1, 4, 9].forEach((x) => oval(c, x, -0.8, 1.1, 1.1, "#4a90c2"));
       c.restore();
     },
-    arena(c) {
-      box(c, 6, 6, 36, 20, 4, "#e8cf9a", 1);
-      rect(c, 6.5, 15.4, 35, 1.4, "#a57f43");
-      for (let i = 0; i < 5; i++) {
-        box(c, 9.4 + i * 6.3, 9, 3.8, 5, 1.8, "#5b3a22");
-        box(c, 9.4 + i * 6.3, 18, 3.8, i === 2 ? 7.6 : 5, 1.8, "#5b3a22");
-      }
+    luce(c) {
+      oval(c, 24, 11, 9.4, 9.4, "#ffc93c", 1);
+      poly(c, [[18, 16], [30, 16], [28, 21], [20, 21]], "#ffc93c");
+      oval(c, 20.6, 7.6, 2.8, 2.8, "#fff3c9");
+      stroke(c, [[21.4, 19.5], [21.4, 13], [24, 15.4], [26.6, 13], [26.6, 19.5]], "#e8891c", 1.6);
+      box(c, 19.6, 20.6, 8.8, 2.4, 1, "#8fa3b0");
+      box(c, 20.2, 23.2, 7.6, 2.4, 1, "#6f8593");
+      box(c, 21.8, 25.6, 4.4, 1.8, 0.9, "#4c5f6b");
     },
     luck(c) {
       stroke(c, [[24, 14], [28, 27]], "#1f7a43", 2);
@@ -238,10 +239,10 @@
       c.lineWidth = 1.6;
       c.strokeRect(x + 1.6, y + 1.6, w - 1.6, h - 1.6);
       text(c, "?", mid, y + 22.6, 18, GOLD);
-    } else if (cell.kind === "line" || cell.kind === "arena") {
+    } else if (cell.kind === "line") {
       rect(c, x + 0.8, y + 0.8, w, h, "#edf5f7");
-      drawIcon(c, cell.id || cell.kind, mid, y + 11.2, 0.68);
-      text(c, cell.name, mid, y + 9.4, 7.6, "#5c9a1f");
+      drawIcon(c, cell.id, mid, y + 11.2, 0.68);
+      text(c, cell.name, mid, y + 9.4, 7.6, "#5c9a1f", "center", 41);
     } else {
       drawIcon(c, cell.kind, mid, y + 1.6, 0.72);
       box(c, x + 1.5, y + 21.4, U - 3, 9.2, 4.6, SLATE);
@@ -471,7 +472,7 @@
     });
     if (!isCity) {
       drawIcon(c, cell.id, mid, y + 76, 1.9);
-      text(c, "Più trasporti hai, più ognuno rende", mid, y + 147, 8.6, "#7b8088", "center", w - 20);
+      text(c, "Più ne hai di questo tipo, più rendono", mid, y + 147, 8.6, "#7b8088", "center", w - 20);
       return;
     }
     cell.extra.forEach((n, k) => {

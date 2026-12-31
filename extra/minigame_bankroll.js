@@ -180,12 +180,12 @@
   const DURATION = {
     turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
     salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, sell: () => 850,
-    rent: () => 1500, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200, duel: () => 3100,
+    rent: () => 1500, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
     put: () => 1500, offer: () => 1100, trade: () => 2300, noTrade: () => 1000, noAuction: () => 1100,
     secret: () => 800, again: () => 850, out: () => 1900, over: () => 300
   };
   // Questi si possono saltare con un tocco
-  const SKIP = ["card", "duel", "rent", "trade", "put", "offer", "out", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
+  const SKIP = ["card", "rent", "trade", "put", "offer", "out", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
 
   function floatCash(p, n) {
     floats.push({ p, n, at: now() });
@@ -245,12 +245,6 @@
     if (e.t === "rent") {
       shown.cash[e.to] += e.n;
       floatCash(e.to, e.n);
-    }
-    if (e.t === "duel") {
-      shown.cash[e.p] += e.n;
-      shown.cash[e.to] -= e.n;
-      floatCash(e.p, e.n);
-      floatCash(e.to, -e.n);
     }
     if (e.t === "trade") {
       shown.own[e.i] = e.to;
@@ -377,10 +371,6 @@
         ...mine(143, 246, 110)
       ];
     }
-    if (game.phase === "duel") {
-      return BANKROLL.alive(game).filter((k) => k !== p).map((k, i, all) =>
-        btn(`duel${k}`, who(k).toUpperCase(), MID - (all.length * 78 - 6) / 2 + i * 78, 178, 72, 26, "red", () => move("duel", k), { size: 10 }));
-    }
     if (game.phase === "auction") {
       return [...tiles(BANKROLL.tradable(game, p), "put", (i) => move("put", i)), btn("pass", "LASCIA PERDERE", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })];
     }
@@ -397,7 +387,7 @@
     return [];
   }
 
-  // Elenco di proprietà da toccare: al massimo 23, quindi le righe si stringono se sono tante
+  // Elenco di proprietà da toccare: al massimo 24, quindi le righe si stringono se sono tante
   function tiles(list, id, pick) {
     const rows = Math.ceil(list.length / 5);
     const h = rows > 4 ? 17 : 22;
@@ -626,19 +616,6 @@
       B.text(c, sub, 0, 50, 14, n ? (n > 0 ? "#2a9d4a" : "#c22338") : "#3a86d8");
       c.restore();
     },
-    duel(e, k) {
-      const roll = clamp((k - 0.12) / 0.45);
-      const n = (v, s) => (roll < 1 ? 1 + (Math.floor(k * 50) * 5 + s) % 6 : v);
-      const won = roll === 1;
-      title("SFIDA NELL'ARENA", 84, 14, "#c22338");
-      [[e.p, e.a, 134, e.n > 0], [e.to, e.b, 262, e.n < 0]].forEach(([p, v, x, wins1], s) => {
-        face(p, x, 120, 20, won && !wins1);
-        B.drawDie(c, n(v, s * 3), x, 172, 34, (1 - roll) * 8 * (s ? -1 : 1));
-        if (won && wins1) ART.drawCrown(c, x, 92 + 6 * (1 - clamp((k - 0.57) / 0.1)), 15);
-      });
-      title("VS", 146, 16, SOFT);
-      if (won) title(`${who(e.n > 0 ? e.p : e.to)} vince ${money(Math.abs(e.n))}`, 214, 12);
-    },
     put(e) {
       title(`${who(e.p).toUpperCase()} METTE ALL'ASTA`, 96, 13);
       B.drawTile(c, e.i, MID - 48, 118, 96, 44, 0);
@@ -736,11 +713,6 @@
       title(`Paghi ${money(BANKROLL.BAIL)} per uscire al prossimo giro?`, 160, 10.5, SOFT);
     }
     if (game.phase === "buy") drawColosseum();
-    if (game.phase === "duel") {
-      B.drawIcon(c, "arena", MID, 70, 2);
-      title("CHI SFIDI AI DADI?", 145, 14);
-      title(`Chi fa di più prende ${money(BANKROLL.DUEL)} dall'altro`, 162, 10, SOFT);
-    }
     if (game.phase === "auction") {
       title("ASTA: COSA METTI IN GIOCO?", 78, 12.5);
       title("Gli altri ti offriranno una loro proprietà in cambio", 91, 8.8, SOFT);
@@ -963,8 +935,7 @@
       ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
       ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
       ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore puoi costruire fino a 3 case su ognuna."]],
-      ["TRASPORTI", ["Porto, treno e aereo: più ne hai, più rendono."]],
-      ["ARENA", ["Scegli un rivale: chi fa di più col dado prende 150 $ dall'altro."]],
+      ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ ed esci al giro dopo."]],
       ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]]

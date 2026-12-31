@@ -22,8 +22,7 @@
   const SELL_RATE = 0.8;
   const DEBT_LIMIT = -500;                 // sotto questa cifra si è fuori
   const MAX_HOUSES = 3;
-  const LINE_RENT = 35;                    // porto, treno e aereo: si moltiplica per quanti se ne hanno
-  const DUEL = 150;                        // (*) posta della sfida ai dadi nell'Arena
+  const LINE_RENT = 35;                    // porto, treno, elettricità e aereo: si moltiplica per quanti se ne hanno
 
   // ----------------------------------------
   // 2. CASELLE
@@ -57,7 +56,7 @@
     city("RIAD", "smeraldo", 250, 35, [130, 250, 520], 140),
     secret(),
     city("SYDNEY", "marrone", 300, 40, [150, 300, 750], 170),
-    spot("arena", "ARENA"),
+    line("luce", "ELETTRICITÀ", 200),
     city("PECHINO", "marrone", 300, 40, [150, 300, 750], 170),
     city("DUBAI", "marrone", 300, 40, [150, 300, 750], 170),
     spot("auction", "ASTA"),
@@ -158,7 +157,7 @@
       rounds,
       round: 1,
       turn: 0,
-      // "roll" | "jail" | "buy" | "duel" | "auction" (scelgo cosa mettere) | "offer" (offrono gli altri)
+      // "roll" | "jail" | "buy" | "auction" (scelgo cosa mettere) | "offer" (offrono gli altri)
       // | "accept" (scelgo l'offerta) | "over"
       phase: "roll",
       actor: 0,              // chi deve decidere adesso (nelle offerte dell'Asta non è chi ha il turno)
@@ -317,10 +316,6 @@
       game.phase = "jail";
       return;
     }
-    if (cell.kind === "arena") {
-      game.phase = "duel";
-      return;
-    }
     if (cell.kind === "auction") {
       const others = alive(game).some((k) => k !== p && tradable(game, k).length);
       if (others && tradable(game, p).length) {
@@ -371,7 +366,7 @@
 
   // ----------------------------------------
   // 6. MOSSE: act cambia la partita e dice se la mossa era valida
-  // v: casella (build, sell, put, offer), giocatore (duel, accept)
+  // v: casella (build, sell, put, offer), giocatore (accept)
   // ----------------------------------------
   function act(game, type, v, dice = () => randomInt(6) + 1) {
     const p = game.actor;
@@ -441,21 +436,6 @@
         game.own[i] = p;
         tell(game, "buy", { p, i, n: -CELLS[i].price });
       } else if (type !== "pass") return refuse();
-      endTurn(game);
-      return done();
-    }
-    if (game.phase === "duel") {
-      if (type !== "duel" || v === p || !game.players[v] || game.players[v].out) return refuse();
-      let a;
-      let b;
-      do {
-        a = dice();
-        b = dice();
-      } while (a === b);
-      const n = a > b ? DUEL : -DUEL;
-      player.cash += n;
-      game.players[v].cash -= n;
-      tell(game, "duel", { p, to: v, a, b, n });
       endTurn(game);
       return done();
     }
@@ -551,7 +531,6 @@
       const blocks = rivals.some((k) => worth(game, k, i) > CELLS[i].price * 2);
       return { type: left >= (keen || blocks ? 0 : 90) ? "buy" : "pass" };
     }
-    if (game.phase === "duel") return { type: "duel", v: rivals[0] };
     if (game.phase === "auction") {
       // Mette quella che un altro vuole di più e che in cambio può portargli qualcosa di buono
       const list = [];
@@ -579,7 +558,7 @@
   }
 
   window.BANKROLL = {
-    GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, DUEL, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
+    GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
     CELLS, SIZE, JAIL, OWNABLE, CARDS,
     newGame, act, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
     rentOf, LINE_RENT, houseCost, sellValue, canBuild
