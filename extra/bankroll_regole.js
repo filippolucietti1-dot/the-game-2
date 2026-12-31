@@ -7,14 +7,14 @@
 (function () {
   // ----------------------------------------
   // 1. NUMERI
-  // Presi da Plato: obiettivi, turni, stipendio, prigione, vendita, prezzi, partenza (1.000 e 1.050).
-  // PROVVISORI, da sostituire con quelli veri: tutto quello che è segnato con (*)
+  // Presi da Plato (regole ufficiali e video di una partita): tutto, tranne quello segnato con (*),
+  // che è nostro perché su Plato non c'è o non si è ancora visto
   // ----------------------------------------
   const GOALS = [3000, 5000, 7000];
   const ROUNDS = [30, 50, 0];              // 0 = senza limite
   const MIN_PLAYERS = 2;
   const MAX_PLAYERS = 4;
-  const START_CASH = [1000, 1050, 1100, 1150]; // chi parte dopo ha qualcosa in più (* terzo e quarto)
+  const START_CASH = [1000, 1050, 1100, 1150]; // chi parte dopo ha qualcosa in più
   const SALARY = 200;
   const JAIL_TURNS = 3;
   const BAIL = 150;
@@ -22,36 +22,52 @@
   const SELL_RATE = 0.8;
   const DEBT_LIMIT = -500;                 // sotto questa cifra si è fuori
   const MAX_HOUSES = 3;
-  const RENT_RATE = 0.3;                   // (*) affitto di una città rispetto al prezzo
-  const RENT_STEPS = [1, 3, 5, 8];         // (*) quante volte l'affitto con 0, 1, 2, 3 case
-  const FULL_COLOR = 2;                    // (*) tutto il colore, senza case
-  const HOUSE_RATE = 0.5;                  // (*) una casa costa metà del prezzo della città
-  const LINE_PRICE = 200;                  // (*) prezzo di porto, treno e aereo
-  const LINE_RENT = 40;                    // (*) si moltiplica per quanti se ne hanno
+  const LINE_RENT = 35;                    // porto, treno e aereo: si moltiplica per quanti se ne hanno
   const DUEL = 150;                        // (*) posta della sfida ai dadi nell'Arena
 
   // ----------------------------------------
   // 2. CASELLE
   // ----------------------------------------
-  const city = (name, color, price) => ({ kind: "city", name, color, price });
-  const line = (id, name) => ({ kind: "line", id, name, price: LINE_PRICE });
+  // rent = affitto senza case; extra = quanto si aggiunge con 1, 2 o 3 case; house = costo di una casa
+  const city = (name, color, price, rent, extra, house) => ({ kind: "city", name, color, price, rent, extra, house });
+  const line = (id, name, price) => ({ kind: "line", id, name, price });
   const spot = (kind, name) => ({ kind, name });
   // Le quattro caselle speciali sono ancora da decidere: per ora non succede niente
   const secret = () => spot("secret", "?");
 
   const CELLS = [
     spot("start", "VIA"),
-    city("RIO", "verde", 100), city("DELHI", "verde", 100), secret(),
-    city("BANGKOK", "azzurro", 130), line("porto", "PORTO"), city("IL CAIRO", "azzurro", 150), city("MADRID", "azzurro", 150),
+    city("RIO", "verde", 100, 10, [30, 90, 160], 50),
+    city("DELHI", "verde", 100, 10, [30, 90, 160], 50),
+    secret(),
+    city("BANGKOK", "azzurro", 130, 15, [40, 120, 300], 70),
+    line("porto", "PORTO", 100),
+    city("IL CAIRO", "azzurro", 150, 15, [60, 150, 350], 80),
+    city("MADRID", "azzurro", 150, 15, [60, 150, 350], 80),
     spot("luck", "FORTUNA"),
-    city("GIACARTA", "rosa", 170), city("BERLINO", "rosa", 180), secret(),
-    city("MOSCA", "arancio", 200), line("treno", "TRENO"), city("TORONTO", "arancio", 200), city("SEUL", "arancio", 200),
+    city("GIACARTA", "rosa", 170, 20, [60, 160, 360], 90),
+    city("BERLINO", "rosa", 180, 20, [70, 180, 400], 100),
+    secret(),
+    city("MOSCA", "arancio", 200, 30, [80, 190, 570], 120),
+    line("treno", "TRENO", 150),
+    city("TORONTO", "arancio", 200, 30, [90, 200, 570], 120),
+    city("SEUL", "arancio", 200, 30, [90, 200, 570], 120),
     spot("jail", "PRIGIONE"),
-    city("ZURIGO", "smeraldo", 250), city("RIAD", "smeraldo", 250), secret(),
-    city("SYDNEY", "marrone", 300), spot("arena", "ARENA"), city("PECHINO", "marrone", 300), city("DUBAI", "marrone", 300),
+    city("ZURIGO", "smeraldo", 250, 35, [130, 250, 520], 140),
+    city("RIAD", "smeraldo", 250, 35, [130, 250, 520], 140),
+    secret(),
+    city("SYDNEY", "marrone", 300, 40, [150, 300, 750], 170),
+    spot("arena", "ARENA"),
+    city("PECHINO", "marrone", 300, 40, [150, 300, 750], 170),
+    city("DUBAI", "marrone", 300, 40, [150, 300, 750], 170),
     spot("auction", "ASTA"),
-    city("PARIGI", "viola", 350), city("HONG KONG", "viola", 350), secret(),
-    city("RIESE", "rosso", 420), line("aereo", "AEREO"), city("VEDELAGO", "rosso", 420), city("VALLÀ", "rosso", 450)
+    city("PARIGI", "viola", 350, 45, [140, 350, 650], 200),
+    city("HONG KONG", "viola", 350, 50, [140, 350, 650], 200),
+    secret(),
+    city("RIESE", "rosso", 420, 70, [200, 500, 900], 200),
+    line("aereo", "AEREO", 250),
+    city("VEDELAGO", "rosso", 420, 70, [200, 500, 900], 200),
+    city("VALLÀ", "rosso", 450, 80, [250, 650, 1000], 200)
   ];
   const SIZE = CELLS.length;
   const JAIL = CELLS.findIndex((c) => c.kind === "jail");
@@ -84,8 +100,7 @@
   // 4. CONTI
   // ----------------------------------------
   const roundTo = (n, step) => Math.round(n / step) * step;
-  const baseRent = (i) => roundTo(CELLS[i].price * RENT_RATE, 5);
-  const houseCost = (i) => roundTo(CELLS[i].price * HOUSE_RATE, 5);
+  const houseCost = (i) => CELLS[i].house;
   const ownerOf = (game, i) => (game.own[i] === undefined ? -1 : game.own[i]);
   const housesOn = (game, i) => game.houses[i] || 0;
   const cellsOf = (game, p) => OWNABLE.filter((i) => ownerOf(game, i) === p);
@@ -97,22 +112,11 @@
     if (p < 0) return 0;
     if (CELLS[i].kind === "line") return LINE_RENT * LINES.filter((k) => ownerOf(game, k) === p).length;
     const n = housesOn(game, i);
-    if (n) return baseRent(i) * RENT_STEPS[n];
-    return baseRent(i) * (hasColor(game, p, i) ? FULL_COLOR : 1);
-  }
-
-  // Righe della scheda di una casella: descrizione e cifra
-  function rentTable(i) {
-    if (CELLS[i].kind === "line") return LINES.map((_, n) => [n ? `Con ${n + 1} trasporti` : "Affitto", LINE_RENT * (n + 1)]);
-    const base = baseRent(i);
-    return [
-      ["Affitto", base], ["Tutto il colore", base * FULL_COLOR],
-      ...[1, 2, 3].map((n) => [n === 1 ? "Con 1 casa" : `Con ${n} case`, base * RENT_STEPS[n]])
-    ];
+    return CELLS[i].rent + (n ? CELLS[i].extra[n - 1] : 0);
   }
 
   const cellValue = (game, i) => CELLS[i].price + (housesOn(game, i) ? housesOn(game, i) * houseCost(i) : 0);
-  const sellValue = (game, i) => Math.round(cellValue(game, i) * SELL_RATE);
+  const sellValue = (game, i) => roundTo(cellValue(game, i) * SELL_RATE, 5);
   const netWorth = (game, p) => game.players[p].cash + cellsOf(game, p).reduce((sum, i) => sum + cellValue(game, i), 0);
 
   // Si costruisce in modo uniforme: prima una casa su ogni città del colore, poi la seconda
@@ -158,7 +162,7 @@
       // | "accept" (scelgo l'offerta) | "over"
       phase: "roll",
       actor: 0,              // chi deve decidere adesso (nelle offerte dell'Asta non è chi ha il turno)
-      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, out: false, place: 0 })),
+      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, landed: false, out: false, place: 0 })),
       own: {},
       houses: {},
       deck: newDeck(),
@@ -222,11 +226,12 @@
     return false;
   }
 
-  function endTurn(game) {
+  // noRepeat: niente secondo tiro col 6 (chi esce di prigione riparte al giro dopo)
+  function endTurn(game, noRepeat) {
     if (checkEnd(game)) return;
     const player = game.players[game.turn];
     game.auction = null;
-    if (game.die === 6 && !player.out && !player.jail) {
+    if (game.die === 6 && !noRepeat && !player.out && !player.jail) {
       game.phase = "roll";
       game.actor = game.turn;
       tell(game, "again", { p: game.turn });
@@ -247,8 +252,18 @@
     game.turn = next;
     game.actor = next;
     game.die = 0;
-    game.phase = game.players[next].jail ? "jail" : "roll";
     tell(game, "turn", { p: next });
+    const inside = game.players[next];
+    game.phase = inside.jail ? "jail" : "roll";
+    // Ultimo turno fermo: non c'è più niente da pagare
+    if (inside.jail === 1) stayInside(game, next);
+  }
+
+  function stayInside(game, p) {
+    const player = game.players[p];
+    player.jail--;
+    tell(game, "stay", { p, n: player.jail });
+    endTurn(game);
   }
 
   function goTo(game, p, target) {
@@ -297,7 +312,10 @@
     }
     if (cell.kind === "jail") {
       player.jail = JAIL_TURNS;
+      player.landed = true;
       tell(game, "jail", { p });
+      game.phase = "jail";
+      return;
     }
     if (cell.kind === "arena") {
       game.phase = "duel";
@@ -392,17 +410,19 @@
     }
 
     if (game.phase === "jail") {
+      const landed = player.landed;
       if (type === "bail") {
         if (player.cash < BAIL) return refuse();
         player.jail = 0;
+        player.landed = false;
         pay(game, p, -BAIL, "bail");
-        game.phase = "roll";
+        endTurn(game, true);
         return done();
       }
       if (type !== "stay") return refuse();
-      player.jail--;
-      tell(game, "stay", { p, n: player.jail });
-      endTurn(game);
+      player.landed = false;
+      if (landed) endTurn(game);
+      else stayInside(game, p);
       return done();
     }
     if (game.phase === "roll") {
@@ -562,6 +582,6 @@
     GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, DUEL, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
     CELLS, SIZE, JAIL, OWNABLE, CARDS,
     newGame, act, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
-    rentOf, rentTable, houseCost, sellValue, canBuild
+    rentOf, LINE_RENT, houseCost, sellValue, canBuild
   };
 })();

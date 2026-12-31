@@ -365,16 +365,16 @@
     }
     if (game.phase === "jail") {
       return [
-        btn("bail", `PAGA ${money(BANKROLL.BAIL)}`, 86, 152, 110, 30, "green", player.cash >= BANKROLL.BAIL ? () => move("bail") : null, { size: 11 }),
-        btn("wait", "RESTO DENTRO", 202, 152, 110, 30, "grey", () => move("stay"), { size: 11 }),
-        ...mine(150, 192, 96)
+        btn("bail", `PAGA ${money(BANKROLL.BAIL)}`, 202, 168, 110, 28, "blue", player.cash >= BANKROLL.BAIL ? () => move("bail") : null, { size: 11 }),
+        btn("wait", "RESTO DENTRO", 84, 168, 110, 28, "grey", () => move("stay"), { size: 11 }),
+        ...mine(143, 203, 110)
       ];
     }
     if (game.phase === "buy") {
       return [
-        btn("buy", "COMPRA", 206, 106, 108, 32, "green", () => move("buy")),
-        btn("pass", "NO GRAZIE", 206, 146, 108, 24, "grey", () => move("pass"), { size: 10 }),
-        ...mine(206, 178, 108)
+        btn("pass", "PASSO", 116, 204, 78, 26, "grey", () => move("pass"), { size: 11 }),
+        btn("buy", "COMPRA", 202, 204, 78, 26, "blue", () => move("buy"), { size: 11 }),
+        ...mine(143, 246, 110)
       ];
     }
     if (game.phase === "duel") {
@@ -426,19 +426,20 @@
   }
 
   function deedButtons() {
-    const list = [btn("close", "CHIUDI", 206, 186, 108, 24, "grey", () => { overlay = deedFrom; }, { size: 10 })];
     const p = mySeat();
-    if (!canManage() || BANKROLL.ownerOf(game, deed) !== p) return list;
+    const close = (x, w) => btn("close", "CHIUDI", x, 204, w, 26, "grey", () => { overlay = deedFrom; }, { size: 10 });
+    if (!canManage() || BANKROLL.ownerOf(game, deed) !== p) return [close(159, 78)];
     const isCity = CELLS[deed].kind === "city";
     const locked = isCity && BANKROLL.sameColor(deed).some((k) => k !== deed && BANKROLL.housesOn(game, k));
-    if (isCity) {
-      list.unshift(btn("build", `CASA  ${money(BANKROLL.houseCost(deed))}`, 206, 126, 108, 24, "gold", BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 10 }));
-    }
-    list.splice(-1, 0, btn("sell", `VENDI  ${money(BANKROLL.sellValue(game, deed))}`, 206, 156, 108, 24, "red", locked ? null : () => {
+    const sell = (x, w) => btn("sell", "VENDI", x, 204, w, 26, "red", locked ? null : () => {
       move("sell", deed);
       overlay = "";
-    }, { size: 10 }));
-    return list;
+    }, { size: 10 });
+    if (!isCity) return [sell(116, 78), close(202, 78)];
+    return [
+      sell(113, 54), close(171, 54),
+      btn("build", "CASA", 229, 204, 54, 26, "blue", BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 10 })
+    ];
   }
 
   function press(id) {
@@ -594,7 +595,7 @@
     },
     salary(e) { drawBig(e.p, "PASSA DAL VIA", `+${money(e.n)}`, "#2a9d4a"); },
     cash(e) { drawBig(e.p, who(e.p).toUpperCase(), `${e.n > 0 ? "+" : ""}${money(e.n)}`, e.n > 0 ? "#2a9d4a" : "#c22338"); },
-    bail(e) { drawBig(e.p, "ESCE DI PRIGIONE", money(e.n), "#c22338"); },
+    bail(e) { drawBig(e.p, "PAGA: ESCE AL PROSSIMO GIRO", money(e.n), "#c22338"); },
     buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
     build(e) { drawDeal(e, "NUOVA CASA!"); },
     sell(e) { drawDeal(e, `VENDE ${who(e.p).toUpperCase()}`); },
@@ -607,7 +608,7 @@
       title(`${mine ? "Paghi" : `${who(e.p)} paga`} l'affitto di ${CELLS[e.i].name}`, 199, 10.5, SOFT);
     },
     poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
-    jail(e) { drawJail(e.p, "IN PRIGIONE!", `Fuori tra ${BANKROLL.JAIL_TURNS} turni, o pagando ${money(BANKROLL.BAIL)}`); },
+    jail(e) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`); },
     stay(e) { drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce"); },
     card(e, k) {
       const flip = clamp(k / 0.12);
@@ -697,7 +698,7 @@
     title(head, 92, 14);
     B.drawTile(c, e.i, MID - 52, 108, 104, 50, e.t === "build" ? shown.houses[e.i] : 0);
     title(`${e.n > 0 ? "+" : ""}${money(e.n)}`, 192, 18, e.n > 0 ? "#2a9d4a" : "#c22338");
-    if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title("Ha tutto il colore: affitto doppio!", 213, 10, "#b3541e");
+    if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title("Ha tutto il colore: può costruire!", 213, 10, "#b3541e");
   }
 
   function drawJail(p, head, sub) {
@@ -731,12 +732,10 @@
     }
     if (game.phase === "jail") {
       drawJailFace(p);
-      title(`Ti restano ${player.jail} ${player.jail === 1 ? "turno" : "turni"}`, 143, 11, SOFT);
+      title(`Sei fermo per ${player.jail} turni`, 144, 13);
+      title(`Paghi ${money(BANKROLL.BAIL)} per uscire al prossimo giro?`, 160, 10.5, SOFT);
     }
-    if (game.phase === "buy") {
-      B.drawDeed(c, player.pos, 82, 78, 114);
-      B.text(c, money(CELLS[player.pos].price), 260, 95, 17, INK2);
-    }
+    if (game.phase === "buy") drawColosseum();
     if (game.phase === "duel") {
       B.drawIcon(c, "arena", MID, 70, 2);
       title("CHI SFIDI AI DADI?", 145, 14);
@@ -768,19 +767,6 @@
     B.rect(c, MID - 25, 124, 50, 3, "#6d7a94");
   }
 
-  function drawDeedPanel() {
-    B.drawDeed(c, deed, 82, 78, 114, B.rentRow(game, deed));
-    const owner = BANKROLL.ownerOf(game, deed);
-    if (owner < 0) {
-      B.text(c, "LIBERA", 260, 94, 13, "#2a9d4a");
-      B.text(c, money(CELLS[deed].price), 260, 113, 14, INK2);
-      return;
-    }
-    face(owner, 222, 98, 12);
-    B.text(c, owner === mySeat() ? "È TUA" : who(owner).toUpperCase(), 241, 95, 11, INK2, "left", 74);
-    B.text(c, `affitto ${money(BANKROLL.rentOf(game, deed))}`, 241, 108, 8.6, SOFT, "left", 74);
-  }
-
   function drawPlates(t) {
     B.text(c, "Vince chi arriva", 439, 13, 7.4, "#cfd3d8");
     B.text(c, `a ${money(game.goal)}`, 439, 25, 10, "#8ddb3c");
@@ -807,7 +793,7 @@
       B.text(c, label, 439, plateY(f.p) + 5.4 - k * 7, 9.4, "#ffffff", "center", 62);
       c.restore();
     });
-    B.text(c, game.rounds ? `Turno ${shown.round} di ${game.rounds}` : `Turno ${shown.round}`, 439, 246, 7.8, "#cfd3d8");
+    B.text(c, game.rounds ? `Turni rimasti: ${game.rounds - shown.round + 1}` : `Turno ${shown.round}`, 439, 246, 7.8, "#cfd3d8");
   }
 
   function drawPawns(t) {
@@ -876,7 +862,7 @@
     c.save();
     ART.roundRect(c, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6);
     c.clip();
-    if (overlay === "deed") drawDeedPanel();
+    if (overlay === "deed") drawColosseum();
     else if (overlay === "mine") {
       title("LE TUE PROPRIETÀ", 78, 13);
       title(canManage() ? "Toccane una per costruire o vendere" : "Toccane una per vedere la scheda", 91, 8.8, SOFT);
@@ -885,6 +871,13 @@
     else if (game.phase !== "over") drawChoice();
     c.restore();
     drawPawns(t);
+    // La scheda sta sopra a tutto il tabellone, che si scurisce
+    const card = overlay === "deed" ? deed : !overlay && myTurn() && game.phase === "buy" ? game.players[game.turn].pos : -1;
+    if (card >= 0) {
+      c.fillStyle = "rgba(24, 22, 30, 0.5)";
+      c.fillRect(0, 0, B.BOARD_W, H);
+      B.drawDeed(c, card, game);
+    }
     drawPlates(t);
   }
 
@@ -969,11 +962,11 @@
     [
       ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
       ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
-      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto raddoppia e puoi costruire fino a 3 case."]],
+      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore puoi costruire fino a 3 case su ognuna."]],
       ["TRASPORTI", ["Porto, treno e aereo: più ne hai, più rendono."]],
       ["ARENA", ["Scegli un rivale: chi fa di più col dado prende 150 $ dall'altro."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
-      ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ e tiri."]],
+      ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ ed esci al giro dopo."]],
       ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]]
     ].reduce((y, [head, lines]) => {
       B.text(c, head, 34, y, 9.4, "#c22338", "left");
@@ -1013,7 +1006,7 @@
     if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
       // I tasti piccoli di lato non si scelgono da soli: premere A a vuoto non deve aprirli
       const main = buttons.filter((b) => !b.disabled && !["help", "exit", "quit"].includes(b.id));
-      const first = main.find((b) => b.id === "start" || b.id === "stay") || main[0];
+      const first = (overlay === "mine" ? null : main.find((b) => ["start", "stay", "buy", "close"].includes(b.id))) || main[0];
       focusId = first ? first.id : "";
     }
     buttons.forEach((b) => {
@@ -1093,7 +1086,7 @@
         text: "Come si gioca?",
         action: () => g.say("CANCELLO IV • BANKROLL", [
           "Tiri un dado e vai avanti. Se la città è libera puoi comprarla: da lì in poi chi ci arriva ti paga l'affitto.",
-          "Con tutte le città di un colore l'affitto raddoppia e puoi costruire fino a 3 case su ognuna.",
+          "Con tutte le città di un colore puoi costruire fino a 3 case su ognuna, e l'affitto sale di brutto.",
           "Vince chi arriva per primo al patrimonio scelto all'inizio. Chi scende sotto i -500 $ è fuori."
         ])
       },

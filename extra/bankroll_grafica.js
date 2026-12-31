@@ -216,7 +216,9 @@
     });
   }
 
-  function paintCell(c, i, own, houses) {
+  function paintCell(c, i, ownMap, houseMap) {
+    const own = ownMap[i] === undefined ? -1 : ownMap[i];
+    const houses = houseMap[i] || 0;
     const cell = CELLS[i];
     const [x, y] = cellPos(i);
     const mid = x + U / 2;
@@ -227,9 +229,9 @@
       rect(c, x + 0.8, y + 0.8, w, h, dark);
       rect(c, x + 0.8, y + 0.8, w, 10.4, light);
       if (own < 0) text(c, money(cell.price), mid, y + 8.9, 8, "#ffffff");
-      const words = cell.name === "HONG KONG" ? ["HONG", "KONG"] : [cell.name];
+      const words = cell.name === "HONG KONG" && !houses ? ["HONG", "KONG"] : [cell.name];
       if (words.length > 1) words.forEach((word, k) => text(c, word, mid, y + 19.6 + k * 8.2, 7.4, "#ffffff"));
-      else text(c, cell.name, mid, y + 24.2, 8.4, "#ffffff", "center", 39.5);
+      else text(c, cell.name, mid, y + (houses ? 20.6 : 24.2), 8.4, "#ffffff", "center", 39.5);
     } else if (cell.kind === "secret") {
       rect(c, x + 0.8, y + 0.8, w, h, "#241f33");
       c.strokeStyle = GOLD;
@@ -246,14 +248,14 @@
       text(c, cell.name, mid, y + 28.6, 7.2, "#ffffff", "center", 36);
     }
     if (own < 0) return;
-    // Di chi è (pallino) e quante case ci sono
-    const isCity = cell.kind === "city";
-    const x0 = isCity ? mid - houses * 4.8 : x + 38;
-    const y0 = isCity ? y + 6 : y + 26;
-    oval(c, x0, y0, 4.2, 4.2, "#ffffff");
-    oval(c, x0, y0, 3.2, 3.2, SEATS[own]);
-    for (let n = 1; n <= houses; n++) drawHouse(c, x0 + n * 9.6, y0);
+    // Di chi è: come su Plato, al posto del prezzo c'è l'affitto sul colore del proprietario
+    const rent = rentNow(i, own, ownMap, houseMap);
+    box(c, x + 2, y + 1.4, U - 4, 10.6, 1.5, SEATS[own], 1, "#ffffff");
+    text(c, money(rent), mid, y + 9.6, 8.2, "#1d1a26");
+    for (let n = 0; n < houses; n++) drawHouse(c, mid + (n - (houses - 1) / 2) * 10, y + 28.4, 0.86);
   }
+
+  const rentNow = (i, own, ownMap, houseMap) => BANKROLL.rentOf({ own: ownMap, houses: houseMap }, i);
 
   function paintColosseum(c, cx, y) {
     c.save();
@@ -316,7 +318,7 @@
       rect(s, 0, 0, W, H, DARK);
       rect(s, 0, 0, BOARD_W, H, "#ffffff");
       rect(s, BOARD_W, 0, 2.5, H, "#93a7ab");
-      CELLS.forEach((_, i) => paintCell(s, i, own[i] === undefined ? -1 : own[i], houses[i] || 0));
+      CELLS.forEach((_, i) => paintCell(s, i, own, houses));
       box(s, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6, PALE);
     }
     c.drawImage(sheet, 0, 0, W, H);
@@ -405,32 +407,82 @@
     c.restore();
   }
 
-  // Scheda di una proprietà: titolo colorato e affitti; "now" illumina la riga che vale adesso
-  function drawDeed(c, i, x, y, w, now = -1) {
-    const cell = CELLS[i];
-    const rows = BANKROLL.rentTable(i);
-    const h = 26 + rows.length * 14.5;
-    box(c, x, y + 2, w, h, 6, "rgba(20, 40, 60, 0.18)");
-    box(c, x, y, w, h, 6, "#ffffff");
+  // Le tre costruzioni della scheda: casetta, bottega, negozio. x, y = centro della base
+  function drawBuilding(c, n, x, y, k = 1) {
     c.save();
-    ART.roundRect(c, x, y, w, h, 6);
-    c.clip();
-    rect(c, x, y, w, 21, cell.kind === "city" ? COLORS[cell.color][1] : "#5b7f95");
-    if (now >= 0 && rows[now]) rect(c, x, y + 23 + now * 14.5, w, 14, "#fff0bf");
+    c.translate(x, y);
+    c.scale(k, k);
+    const quad = (pts, color) => poly(c, pts, color);
+    quad([[-19, 0], [0, -9.5], [19, 0], [0, 9.5]], ["#a8cf6b", "#c9d3d8", "#b9835f"][n]);
+    quad([[-19, 0], [0, 9.5], [0, 12], [-19, 2.5]], ["#8ab653", "#a9b6bd", "#9a6847"][n]);
+    quad([[19, 0], [0, 9.5], [0, 12], [19, 2.5]], ["#7aa446", "#97a5ad", "#865838"][n]);
+    if (n === 0) {
+      quad([[-12, -10], [0, -4], [0, 6], [-12, 0]], "#f2b9c4");
+      quad([[0, -4], [12, -10], [12, 0], [0, 6]], "#dd98a6");
+      quad([[0, -4], [12, -10], [6, -19]], "#dd98a6");
+      quad([[-15, -10.5], [-6, -24], [6, -19], [0, -3]], "#b0553f");
+      quad([[6, -19], [13.5, -9.5], [11, -8.4], [5.2, -16.6]], "#8f4030");
+      quad([[-8.5, -5.2], [-4, -3], [-4, 1.6], [-8.5, -0.6]], "#fff3c9");
+      quad([[4, -3], [8, -5], [8, 2], [4, 4]], "#7a4a35");
+    } else {
+      const top = n === 1 ? -15 : -20;
+      quad([[-14, top], [0, top + 7], [0, 7], [-14, 0]], n === 1 ? "#f3a53c" : "#f4ead8");
+      quad([[0, top + 7], [14, top], [14, 0], [0, 7]], n === 1 ? "#d98724" : "#dccdb2");
+      quad([[-14, top], [0, top - 7], [14, top], [0, top + 7]], n === 1 ? "#6d7480" : "#8a6a55");
+      quad([[-10.5, top], [0, top - 5], [10.5, top], [0, top + 5]], n === 1 ? "#8b939e" : "#a88670");
+      quad([[-11.5, -7], [-2.5, -2.5], [-2.5, 3.6], [-11.5, -0.9]], "#bfe6f2");
+      quad([[3, -2.8], [7, -4.8], [7, 2.8], [3, 4.8]], "#5a4334");
+      quad([[8.6, -5.6], [12, -7.3], [12, -1.4], [8.6, 0.3]], "#a9d6e4");
+      const tent = n === 1 ? "#ffd166" : "#3fb8a5";
+      quad([[-14, -10.4], [0, -3.4], [-1.6, 0.2], [-16.4, -7.2]], tent);
+      quad([[0, -3.4], [14, -10.4], [16.4, -7.2], [1.6, 0.2]], n === 1 ? "#e6b13e" : "#2e9c8b");
+      if (n === 2) {
+        rect(c, -17.6, -14, 2, 14, "#8a6a55");
+        oval(c, -16.6, -18, 6.4, 6.4, "#f4a6c6");
+        oval(c, -18.4, -20, 2.6, 2.6, "#fbc7dc");
+      }
+    }
     c.restore();
-    text(c, cell.name, x + w / 2, y + 15, 12, "#ffffff", "center", w - 12);
-    rows.forEach(([label, n], k) => {
-      text(c, label, x + 7, y + 33 + k * 14.5, 8.4, "#6b7480", "left", w - 52);
-      text(c, money(n), x + w - 7, y + 33 + k * 14.5, 9, "#2c3440", "right");
-    });
-    return h;
   }
 
-  // Quale riga della scheda vale adesso
-  function rentRow(game, i) {
-    if (BANKROLL.ownerOf(game, i) < 0) return -1;
-    const now = BANKROLL.rentOf(game, i);
-    return BANKROLL.rentTable(i).findIndex(([, n]) => n === now);
+  // Scheda di una proprietà come su Plato: prezzo, affitto, vendita e le tre costruzioni.
+  // Quelle già costruite sono piene, le altre sbiadite. Restituisce l'altezza occupata
+  const DEED = { x: 106, y: 38, w: 184, h: 200 };
+  function drawDeed(c, i, game) {
+    const cell = CELLS[i];
+    const { x, y, w, h } = DEED;
+    const isCity = cell.kind === "city";
+    const houses = BANKROLL.housesOn(game, i);
+    const mid = x + w / 2;
+    const cols = [x + 34, mid, x + w - 34];
+    box(c, x + 2.5, y + 3, w, h, 7, "#3a3a3a");
+    box(c, x, y, w, h, 7, "#ffffff");
+    if (isCity) {
+      c.save();
+      ART.roundRect(c, x, y, w, h, 7);
+      c.clip();
+      rect(c, x, y, w, 28, COLORS[cell.color][1]);
+      c.restore();
+    }
+    text(c, cell.name, mid, y + 19.5, 14, isCity ? "#ffffff" : "#5c9a1f", "center", w - 14);
+    [["Prezzo", cell.price], ["Affitto", BANKROLL.ownerOf(game, i) < 0 ? cell.rent || BANKROLL.LINE_RENT : BANKROLL.rentOf(game, i)], ["Vendita", BANKROLL.sellValue(game, i)]].forEach(([label, n], k) => {
+      text(c, label, cols[k], y + 45, 10.5, "#55565c", "center", 56);
+      text(c, money(n), cols[k], y + 60, 13, "#2f2f35", "center", 56);
+    });
+    if (!isCity) {
+      drawIcon(c, cell.id, mid, y + 76, 1.9);
+      text(c, "Più trasporti hai, più ognuno rende", mid, y + 147, 8.6, "#7b8088", "center", w - 20);
+      return;
+    }
+    cell.extra.forEach((n, k) => {
+      const built = houses === k + 1;
+      text(c, `+${money(n)}`, cols[k], y + 79, 9.6, built ? "#2a9d4a" : "#a5a8ad", "center", 56);
+      c.save();
+      if (houses <= k) c.globalAlpha *= 0.42;
+      drawBuilding(c, k, cols[k], y + 116, 1.12);
+      c.restore();
+    });
+    text(c, `Ogni casa costa ${money(cell.house)}`, mid, y + 149, 10.8, "#2f2f35", "center", w - 16);
   }
 
   // Proprietà in piccolo, per gli elenchi e per l'Asta
@@ -475,6 +527,6 @@
     SCALE, U, V, BOARD_W, PANEL, INK, SEATS, COLORS,
     rect, box, oval, poly, text, paragraph, money,
     cellPos, cellAt, drawBoard, drawGlow, drawIcon, drawHouse, paintColosseum,
-    trackAt, heading, drawPawn, drawDie, drawDeed, rentRow, drawTile, drawButton, drawBill
+    trackAt, heading, drawPawn, drawDie, DEED, drawDeed, drawBuilding, drawTile, drawButton, drawBill
   };
 })();
