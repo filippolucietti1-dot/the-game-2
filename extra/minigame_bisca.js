@@ -68,7 +68,7 @@
 
   function newFx() {
     return {
-      dealAt: -9999, said: {}, laid: [], sweep: null, trickAt: 0, resultAt: 0, handX: {}, motto: "", mottoAt: -9999,
+      dealAt: -9999, said: {}, laid: [], sweep: null, trickAt: 0, resultAt: 0, handX: {}, turnMine: -9999, dark: 0, motto: "", mottoAt: -9999,
       banner: "", bannerAt: -9999, tickAt: 0, introAt: -9999, endAt: 0, bits: [], cues: {}, lastT: 0
     };
   }
@@ -319,7 +319,7 @@
     const phase = game.phase;
     if (phase === "over" || phase === "done") later(pace(4600), step);
     else if (phase === "flip") later(pace(1500), step);
-    else if (phase === "trick") later(pace(game.cards === 1 ? 3200 : 1700), step);
+    else if (phase === "trick") later(pace(game.cards === 1 ? 4700 : 1700), step);
     else if (phase === "play" && game.played.length === 0) later(pace(1300), step); // si leggono le dichiarazioni
     else later(pace(300), step);
   }
@@ -753,20 +753,23 @@
   // ----------------------------------------
   // 4. COSA È CAMBIATO: animazioni e suoni
   // ----------------------------------------
+  // side: da che parte della faccia sta il numero delle prese (verso il centro)
   const SLOTS = {
-    A: { x: 40, y: 132 },
-    B: { x: 84, y: 74 },
-    C: { x: 160, y: 48 },
-    D: { x: 240, y: 48 },
-    E: { x: 320, y: 48 },
-    F: { x: 396, y: 74 },
-    G: { x: 440, y: 132 }
+    A: { x: 36, y: 153, side: 1 },
+    B: { x: 87, y: 81, side: 1 },
+    C: { x: 180, y: 58, side: 1 },
+    D: { x: 240, y: 58, side: 1 },
+    E: { x: 300, y: 58, side: -1 },
+    F: { x: 393, y: 81, side: -1 },
+    G: { x: 444, y: 153, side: -1 }
   };
   const LAYOUTS = ["", "D", "BF", "BDF", "ACEG", "ABDFG", "ABCEFG"];
-  const MY_SLOT = { x: 40, y: 226 };
+  const MY_SLOT = { x: 40, y: 230, side: 1 };
+  const FACE = 20;                                 // raggio delle facce
   const ROW = { y: 106, w: 29, h: 54, gap: 33 };   // carte giocate, in fila al centro
-  const HAND = { y: 206, w: 42, h: 78, gap: 48 };  // le mie carte
-  const FRONT = { w: 22, h: 40 };                  // carta in fronte
+  const HAND = { y: 207, w: 42, h: 78, gap: 48 };  // le mie carte
+  const FRONT = { w: 24, h: 44 };                  // carta in fronte
+  const SECRET = { x: 90, y: 207, w: 42, h: 78 };  // la mia, che non posso vedere
 
   // Io sto sempre in basso, gli altri in senso orario partendo da sinistra
   function slotOf(id, v = view) {
@@ -781,6 +784,10 @@
     const n = view.game.players.filter((p) => !p.out || (view.game.result && view.game.result.out.includes(p.id))).length;
     return 240 - (n * ROW.gap - (ROW.gap - ROW.w)) / 2 + i * ROW.gap;
   }
+
+  // Mano da 1: le carte degli altri le so già, la mia resta coperta e si gira per ultima
+  const SUSPENSE_MS = 1100;
+  const TURN_CARD_MS = 380;
 
   function receive(next) {
     const prev = view;
@@ -801,6 +808,7 @@
       fx.laid = g1.trick.map(() => -9999);
       fx.sweep = null;
       fx.handX = {};
+      fx.turnMine = -9999;
       fx.resultAt = 0;
       fx.sparked = false;
       if (wait) startIntro();
@@ -820,6 +828,12 @@
         beep(420 + p.bid * 90, 0.07, "triangle", 0.07);
       });
       if (g1.trick.length > g0.trick.length) {
+        if (g1.cards === 1 && g1.trick.some((q) => q.id === me)) {
+          const wait = g1.trick.length * 130 + 300;
+          fx.turnMine = now() + wait + SUSPENSE_MS;
+          for (let i = 0; i < 8; i++) setTimeout(() => { if (active) beep(120 + i * 7, 0.05, "triangle", 0.05 + i * 0.006); }, wait + i * 130);
+          setTimeout(() => { if (active) beep(660, 0.09, "triangle", 0.08); }, wait + SUSPENSE_MS + 150);
+        }
         for (let i = g0.trick.length; i < g1.trick.length; i++) {
           const wait = (i - g0.trick.length) * 130;
           fx.laid[i] = now() + wait;
@@ -827,12 +841,12 @@
           const motto = MOTTOS[g1.trick[i].card];
           if (motto) {
             fx.motto = motto;
-            fx.mottoAt = now() + wait + 300;
+            fx.mottoAt = (g1.cards === 1 && g1.trick[i].id === me ? fx.turnMine : now() + wait) + 300;
           }
         }
       }
       if (g1.phase === "trick" && g0.phase !== "trick") {
-        const wait = g0.phase === "flip" ? g1.trick.length * 130 + 500 : 420;
+        const wait = Math.max(g0.phase === "flip" ? g1.trick.length * 130 + 500 : 420, fx.turnMine + TURN_CARD_MS + 350 - now());
         fx.trickAt = now() + wait;
         const won = g1.trick[g1.best].id === me;
         setTimeout(() => tune(won ? [587, 784] : [330, 392], 80, "triangle"), wait);
@@ -851,14 +865,19 @@
       // Prima si guardano le carte che arrivano, poi si sceglie
       // e i numeri si toccano solo quando la scritta "MANO DA..." è sparita
       const dealt = g1.phase === "bid" ? fx.dealAt + Math.max(g1.cards * 130 + 350, BANNER_MS - 500) : 0;
-      turnSeen = { id: next.turnId, at: Math.max(now(), fx.introAt + INTRO_MS, dealt) };
+      const shown = g1.phase === "ace" ? fx.turnMine + TURN_CARD_MS + 200 : 0;
+      turnSeen = { id: next.turnId, at: Math.max(now(), fx.introAt + INTRO_MS, dealt, shown) };
       askAce = false;
       if (isMyTurn()) {
         focusId = "";
-        if (!introOn()) tune([660, 880], 90, "triangle");
+        if (!introOn()) setTimeout(() => tune([660, 880], 90, "triangle"), shown ? Math.max(0, turnSeen.at - now()) : 0);
       }
     }
   }
+
+  // Secondi dal risultato: quando si spezzano i cuori e quanto ci mettono a cadere
+  const BREAK_AT = 0.45;
+  const BREAK_S = 0.75;
 
   function showResult(game) {
     fx.resultAt = now() + 350;
@@ -868,6 +887,10 @@
       if (lost === 0) tune([523, 659, 784], 80);
       else if (lost > 0) tune([330, 262, 196], 110, "sawtooth");
     }, 400);
+    // Il rumore dei cuori che si spezzano
+    if (Object.values(game.result.lost).some((n) => n > 0)) {
+      [[190, 0], [120, 70]].forEach(([freq, more]) => setTimeout(() => { if (active) beep(freq, 0.07, "square", 0.05); }, 350 + BREAK_AT * 1000 + more));
+    }
     if (game.result.saved.length > 1) setTimeout(() => { if (active) showBanner("SPAREGGIO: UNA VITA A TESTA!"); }, 2300);
   }
 
@@ -1020,8 +1043,8 @@
 
   function aceButtons() {
     return [
-      btn("high", "LA PIÙ ALTA", 92, 171, 144, 27, "green", () => choose("play", HIGH)),
-      btn("low", "LA PIÙ BASSA", 244, 171, 144, 27, "red", () => choose("play", BISCA.ACE))
+      btn("high", "LA PIÙ ALTA", 92, 172, 144, 27, "green", () => choose("play", HIGH)),
+      btn("low", "LA PIÙ BASSA", 244, 172, 144, 27, "red", () => choose("play", BISCA.ACE))
     ];
   }
 
@@ -1178,20 +1201,26 @@
     c.restore();
   }
 
+  // La presa è decisa ma sullo schermo non si vede ancora: i numeri non devono anticiparla
+  const pending = () => view.game.phase === "trick" && now() <= fx.trickAt;
+  const tookBy = (p) => p.took - (pending() && view.game.trick[view.game.best].id === p.id ? 1 : 0);
+
   // Mancano più prese delle carte che restano (quella appena giocata conta ancora)
   function tooLate(p) {
     const { game } = view;
-    const open = game.phase !== "trick" && game.trick.some((q) => q.id === p.id) ? 1 : 0;
-    return p.bid - p.took > p.left + open;
+    const open = (game.phase !== "trick" || pending()) && game.trick.some((q) => q.id === p.id) ? 1 : 0;
+    return p.bid - tookBy(p) > p.left + open;
   }
 
   // Quante prese ha detto e quante ne ha fatte: verde se è giusto così, rosso se ha già sbagliato
   function bidTone(p) {
-    if (p.took === p.bid) return ["#06d6a0", "#08382c"];
-    if (p.took > p.bid || tooLate(p)) return ["#ef476f", "#fdfcf8"];
+    const took = tookBy(p);
+    if (took === p.bid) return ["#06d6a0", "#08382c"];
+    if (took > p.bid || tooLate(p)) return ["#ef476f", "#fdfcf8"];
     return ["#fff3cf", "#11111e"];
   }
 
+  // Targhetta accanto alla faccia: prima quante prese dice, poi quante ne ha fatte
   function drawBadge(p, x, y, t) {
     if (p.bid === null) return;
     const pop = 1 + Math.max(0, 1 - (t - (fx.said[p.id] || -9999)) / 260) * 0.9;
@@ -1200,72 +1229,91 @@
     c.save();
     c.translate(x, y);
     c.scale(pop, pop);
-    ART.pill(c, bidding ? `DICE ${p.bid}` : `${p.took} SU ${p.bid}`, 0, 0, 11, fg, bg, "#11111e");
+    c.fillStyle = "#11111e";
+    ART.roundRect(c, -18.5, -13.5, 37, 28, 5);
+    c.fill();
+    c.fillStyle = bg;
+    ART.roundRect(c, -17, -12, 34, 25, 4);
+    c.fill();
+    ART.text(c, bidding ? "DICE" : "PRESE", 0, -4.6, 7.5, fg);
+    ART.text(c, bidding ? String(p.bid) : `${tookBy(p)}/${p.bid}`, 0, 9.6, bidding ? 18 : 16.5, fg);
     c.restore();
   }
 
-  function drawPlate(p, x, y, hot, t) {
-    c.fillStyle = "rgba(17, 13, 16, 0.92)";
-    ART.roundRect(c, x - 33, y, 66, 23, 4);
+  function drawPlate(p, x, y, hot, s) {
+    c.fillStyle = "rgba(17, 11, 14, 0.94)";
+    ART.roundRect(c, x - 31, y, 62, 23, 5);
     c.fill();
-    c.strokeStyle = hot ? "#06d6a0" : "rgba(201, 150, 47, 0.7)";
-    c.lineWidth = hot ? 1.5 : 1;
-    c.stroke();
-    ART.text(c, nameOf(p.id).toUpperCase() + (view.cpu.includes(p.id) ? " CPU" : ""), x, y + 9, 9, "#fdfcf8", "center", 62);
-    const { result } = view.game;
-    const lost = result && result.lost[p.id];
-    const s = t - fx.resultAt;
-    if (p.out && !(lost && s < 1500)) {
-      ART.text(c, `${p.place}° POSTO`, x, y + 19.5, 10, "#8d99ae", "center", 62);
+    if (hot) {
+      c.strokeStyle = "#06d6a0";
+      c.lineWidth = 1.5;
+      c.stroke();
+    }
+    // Online, chi è mosso dal computer ha il nome in grigio
+    ART.text(c, nameOf(p.id).toUpperCase(), x, y + 10, 10, net && view.cpu.includes(p.id) ? "#8d99ae" : "#fdfcf8", "center", 58);
+    const lost = s >= 0 ? view.game.result.lost[p.id] : 0;
+    if (p.out && !(lost && s < 1.5)) {
+      ART.text(c, `${p.place}° POSTO`, x, y + 19.5, 9.5, "#8d99ae", "center", 58);
       return;
     }
-    // Le vite appena perse lampeggiano prima di spegnersi
-    const blink = lost && s < 1500 && (s < 0 || Math.floor(s / 150) % 2 === 0);
-    CARDS.drawLives(c, blink ? Math.min(view.game.lives, p.lives + lost) : p.lives, view.game.lives, x, y + 16.5);
+    CARDS.drawLives(c, p.lives, view.game.lives, x, y + 17, 7, lost, clamp((s - BREAK_AT) / BREAK_S));
   }
 
   function drawPlayer(p, i, t) {
     const { game } = view;
     const slot = slotOf(p.id);
     const bottom = slot === MY_SLOT;
-    const onTurn = game.turn === i;
+    const onTurn = game.turn === i && !(game.phase === "ace" && t < turnSeen.at); // non svela l'asso prima che si giri
     const { result } = game;
-    const s = result && result.lost[p.id] !== undefined ? (t - fx.resultAt) / 1000 : -1;
+    // Prima che compaia il risultato i cuori sono ancora interi
+    const s = result && result.lost[p.id] !== undefined ? Math.max(0, (t - fx.resultAt) / 1000) : -1;
     const lost = s >= 0 ? result.lost[p.id] : 0;
-    const exact = s >= 0 && lost === 0;
+    const exact = s > 0 && lost === 0;
     const took = game.phase === "trick" && t > fx.trickAt && game.trick[game.best].id === p.id;
     let time = null;
     if (onTurn && view.limit && !view.cpu.includes(p.id)) time = Math.max(0, 1 - (t - turnSeen.at) / view.limit);
-    const shake = lost > 0 && s < 0.6 ? Math.sin(s * 60) * 3 * (1 - s / 0.6) : 0;
+    const shake = lost > 0 && s > BREAK_AT && s < BREAK_AT + 0.4 ? Math.sin(s * 60) * 3 * (1 - (s - BREAK_AT) / 0.4) : 0;
     const hop = exact && s < 1 ? Math.abs(Math.sin(s * Math.PI * 2)) * 5 * (1 - s) : 0;
-    if (exact) ART.drawRays(c, slot.x, slot.y, 46, t / 1000, clamp(Math.min(s * 4, (2.4 - s) * 2)));
-    ART.drawPortrait(c, p.id, slot.x + shake, slot.y - hop, 15, {
-      dim: p.out && (s < 0 || s > 1.5), time, ring: exact || took ? "#06d6a0" : lost ? "#ef476f" : onTurn ? "#fdfcf8" : "#c9962f"
-    });
-    drawPlate(p, slot.x, slot.y + 15, onTurn || took || exact, t);
-    if (!p.out || s >= 0) drawBadge(p, slot.x, slot.y + 47, t);
-    if (!p.out) drawHeld(p, i, slot, bottom, t);
+    if (fx.dark > 0 && !p.out && !bottom) CARDS.drawBeam(c, slot.x, slot.y, fx.dark);
+    if (exact) ART.drawRays(c, slot.x, slot.y, 54, t / 1000, clamp(Math.min(s * 4, (2.4 - s) * 2)));
+    if (!p.out && !bottom && game.cards > 1) drawFan(p, i, slot, t);
+    // Chi è eliminato scivola via e resta la sedia
+    const gone = p.out ? (s < 0 ? 1 : clamp((s - 1.5) / 0.6)) : 0;
+    if (gone > 0) CARDS.drawChair(c, slot.x, slot.y);
+    if (gone < 1) {
+      c.save();
+      c.globalAlpha = 1 - gone;
+      ART.drawPortrait(c, p.id, slot.x + shake, slot.y - hop + gone * 16, FACE, {
+        time, ring: exact || took ? "#06d6a0" : lost && s > 0 ? "#ef476f" : onTurn ? "#fdfcf8" : "#c9962f"
+      });
+      c.restore();
+    }
+    drawPlate(p, slot.x, slot.y + FACE + 2, onTurn || took || exact, s);
+    // Le mie prese sono già scritte grandi in basso a destra
+    if (!bottom && (!p.out || (s >= 0 && s < 1.5))) drawBadge(p, slot.x + slot.side * 41, slot.y + 4, t);
+    if (!p.out && !bottom && game.cards === 1) drawFront(p, i, slot, t);
 
     // Chi dà le carte parla per ultimo
     if (game.dealer === i && !p.out) {
-      const dx = slot.x - 24;
-      const dy = slot.y + 4;
+      const dx = slot.x - slot.side * 19;
+      const dy = slot.y + 14;
       c.fillStyle = "#11111e";
       c.beginPath();
-      c.arc(dx, dy + 1, 6.6, 0, Math.PI * 2);
+      c.arc(dx, dy + 1, 7, 0, Math.PI * 2);
       c.fill();
       c.fillStyle = "#fdfcf8";
       c.beginPath();
-      c.arc(dx, dy, 6, 0, Math.PI * 2);
+      c.arc(dx, dy, 6.4, 0, Math.PI * 2);
       c.fill();
-      ART.text(c, "M", dx, dy + 3, 8.5, "#a3222f");
+      ART.text(c, "M", dx, dy + 3, 9, "#a3222f");
     }
 
-    if (s >= 0 && s < 3.6) {
+    if (s > 0 && s < 3.6) {
       const up = ease(clamp(s / 0.35));
+      const y = slot.y - 21 - up * 4;
       c.save();
       c.globalAlpha = Math.min(1, (3.6 - s) * 3) * up;
-      const y = bottom ? slot.y - 14 - up * 4 : slot.y - 16 - up * 4;
+      if (lost && s < BREAK_AT + BREAK_S) CARDS.drawBreak(c, slot.x, slot.y, 27 * (1.25 - 0.25 * up), clamp((s - BREAK_AT) / BREAK_S));
       if (p.out) ART.pill(c, "FUORI!", slot.x, y, 12, "#fdfcf8", "#b3273f", "#11111e");
       else if (lost) {
         ART.pill(c, `-${lost}  `, slot.x, y, 13, "#fdfcf8", "#b3273f", "#11111e");
@@ -1275,29 +1323,29 @@
     }
   }
 
-  // Carte in mano agli altri, oppure la carta in fronte
-  function drawHeld(p, i, slot, bottom, t) {
+  // Mano da 1: la carta in fronte
+  function drawFront(p, i, slot, t) {
     const { game } = view;
-    const since = t - fx.dealAt;
-    if (since < 0 || p.left === 0) return;
-    if (game.cards === 1) {
-      const k = clamp((since - i * 60) / 300);
-      if (k <= 0) return;
-      const known = mine.hand === game.hand ? mine.others[p.id] : undefined;
-      const card = p.id === me || known === undefined ? -1 : known;
-      const x = 240 + (slot.x - FRONT.w / 2 - 240) * ease(k);
-      const y = 110 + (slot.y - 45 - 110) * ease(k);
-      CARDS.drawCard(c, card, x, y, FRONT.w, FRONT.h, { flip: card < 0 ? 0 : clamp((since - 420 - i * 60) / 220) });
-      return;
-    }
-    if (bottom) return;
+    const since = t - fx.dealAt - i * 60;
+    const k = clamp(since / 300);
+    if (k <= 0 || p.left === 0) return;
+    const known = mine.hand === game.hand ? mine.others[p.id] : undefined;
+    const card = known === undefined ? -1 : known;
+    const x = 240 + (slot.x - FRONT.w / 2 - 240) * ease(k);
+    const y = 110 + (slot.y - 8 - FRONT.h - 110) * ease(k);
+    CARDS.drawCard(c, card, x, y, FRONT.w, FRONT.h, { flip: card < 0 ? 0 : clamp((since - 420) / 220) });
+  }
+
+  // Le carte coperte degli altri spuntano da dietro la faccia
+  function drawFan(p, i, slot, t) {
+    const since = t - fx.dealAt - i * 25;
     for (let n = 0; n < p.left; n++) {
-      const k = clamp((since - n * 130 - i * 25) / 260);
+      const k = clamp((since - n * 130) / 260);
       if (k <= 0) continue;
       const mid = n - (p.left - 1) / 2;
-      const x = 240 + (slot.x + 15 + mid * 3.6 - 240) * ease(k);
-      const y = 110 + (slot.y - 15 + Math.abs(mid) * 0.8 - 110) * ease(k);
-      CARDS.drawCard(c, -1, x, y, 11, 20, { angle: mid * 0.13 });
+      const x = 240 + (slot.x + slot.side * 27 + mid * 4.4 - 6 - 240) * ease(k);
+      const y = 110 + (slot.y - 27 + Math.abs(mid) * 0.9 - 110) * ease(k);
+      CARDS.drawCard(c, -1, x, y, 12, 22, { angle: mid * 0.13 });
     }
   }
 
@@ -1307,8 +1355,19 @@
     if (!p || p.out) return;
     if (game.cards === 1) {
       if (p.left && t > fx.dealAt) {
-        ART.text(c, "La tua carta ce l'hai in fronte:", 240, 240, 11, "#fdfcf8");
-        ART.text(c, "la vedono tutti tranne te", 240, 255, 11, "#cfd3e6");
+        const k = ease(clamp((t - fx.dealAt) / 300));
+        const glow = 0.45 + Math.sin(t / 320) * 0.25;
+        CARDS.drawCard(c, -1, 240 + (SECRET.x - 240) * k, 90 + (SECRET.y - 90) * k, SECRET.w, SECRET.h, { glow: GOLD, halo: glow });
+        if (k === 1) {
+          const y = SECRET.y + SECRET.h / 2;
+          c.fillStyle = "#11111e";
+          c.beginPath();
+          c.arc(SECRET.x + SECRET.w / 2, y, 17, 0, Math.PI * 2);
+          c.fill();
+          ART.text(c, "?", SECRET.x + SECRET.w / 2, y + 9.5, 29, GOLD);
+        }
+        ART.text(c, "Questa ce l'hai in fronte:", 258, 243, 11.5, "#fdfcf8");
+        ART.text(c, "la vedono tutti tranne te", 258, 259, 11, "#cfd3e6");
       }
       return;
     }
@@ -1347,7 +1406,8 @@
       }
     }
     // Chi sta vincendo si illumina solo quando la sua carta è arrivata
-    const landed = game.trick.map((q, i) => t - (fx.laid[i] || -9999) > 300);
+    const last = (q) => game.cards === 1 && q.id === me; // la mia carta in fronte, ancora coperta
+    const landed = game.trick.map((q, i) => (last(q) ? t > fx.turnMine + TURN_CARD_MS : t - (fx.laid[i] || -9999) > 300));
     let best = -1;
     game.trick.forEach((q, i) => {
       if (!landed[i]) return;
@@ -1358,15 +1418,18 @@
       const from = slotOf(q.id);
       const x = rowX(i);
       const lead = i === best;
-      const waiting = game.phase === "ace" && q.card === BISCA.ACE;
-      const fx0 = from === MY_SLOT && game.cards > 1 ? 240 : from.x;
+      const waiting = game.phase === "ace" && q.card === BISCA.ACE && landed[i];
+      const turn = last(q) ? clamp((t - fx.turnMine) / TURN_CARD_MS) : 1;
+      // Nell'attesa la mia carta si solleva piano
+      const rise = last(q) && turn < 1 ? clamp((t - fx.turnMine + SUSPENSE_MS) / SUSPENSE_MS) : 0;
+      const fx0 = from !== MY_SLOT ? from.x : game.cards > 1 ? 240 : SECRET.x + SECRET.w / 2;
       CARDS.drawCard(c, q.card, fx0 - ROW.w / 2 + (x - fx0 + ROW.w / 2) * ease(k), from.y - 30 + (ROW.y - from.y + 30) * ease(k) - (lead ? 3 : 0), ROW.w, ROW.h, {
-        glow: waiting ? "#4cc9f0" : lead ? GOLD : "", flip: q.id === me && game.cards === 1 ? k : 1,
+        glow: waiting ? "#4cc9f0" : lead ? GOLD : rise > 0 ? "#fdfcf8" : "", halo: rise * 0.8, flip: turn, scale: 1 + rise * 0.18,
         dim: game.phase === "trick" && t > fx.trickAt && !lead ? 0.65 : 0
       });
       if (k < 1) return;
-      ART.text(c, nameOf(q.id).toUpperCase(), x + ROW.w / 2, ROW.y + ROW.h + 8.5, 8, lead ? "#fff3cf" : "#2b160c", "center", ROW.gap - 1);
-      if (q.card === BISCA.ACE && !waiting) ART.pill(c, q.high ? "ALTO" : "BASSO", x + ROW.w / 2, ROW.y + ROW.h - 6, 7.5, "#fdfcf8", q.high ? "#0a7d5c" : "#b3273f");
+      ART.text(c, nameOf(q.id).toUpperCase(), x + ROW.w / 2, ROW.y + ROW.h + 8.5, 8, lead || fx.dark > 0.5 ? "#fff3cf" : "#2b160c", "center", ROW.gap - 1);
+      if (q.card === BISCA.ACE && landed[i] && !waiting) ART.pill(c, q.high ? "ALTO" : "BASSO", x + ROW.w / 2, ROW.y + ROW.h - 6, 7.5, "#fdfcf8", q.high ? "#0a7d5c" : "#b3273f");
     });
     if (game.phase === "trick" && t > fx.trickAt) {
       ART.drawCrown(c, rowX(game.best) + ROW.w - 2, ROW.y - 1 + Math.sin(t / 160) * 0.8, 12);
@@ -1398,11 +1461,12 @@
       ART.text(c, "poi conta il numero", x, 258, 8.5, "#cfd3e6", "center", 98);
       return;
     }
-    const need = p.bid - p.took;
+    const need = p.bid - tookBy(p);
+    const waiting = game.cards === 1 && (game.phase !== "trick" || pending()); // la mia carta è ancora coperta
     const [bg] = bidTone(p);
     ART.text(c, "LE TUE PRESE", x, 218, 9.5, "#cfd3e6", "center", 98);
-    ART.text(c, `${p.took} SU ${p.bid}`, x, 242, 23, bg, "center", 98);
-    const line = need > 0 && p.left === 0 && game.phase === "trick" ? "hai sbagliato!" : need === 0 ? (p.left ? "basta così!" : "giusto!") : need < 0 ? `${-need} di troppo` : tooLate(p) ? "non ci arrivi più" : need === 1 ? "ne manca 1" : `ne mancano ${need}`;
+    ART.text(c, `${tookBy(p)} SU ${p.bid}`, x, 242, 23, waiting ? "#fff3cf" : bg, "center", 98);
+    const line = waiting ? "vediamo..." : need > 0 && p.left === 0 && game.phase === "trick" && !pending() ? "hai sbagliato!" : need === 0 ? (p.left ? "basta così!" : "giusto!") : need < 0 ? `${-need} di troppo` : tooLate(p) ? "non ci arrivi più" : need === 1 ? "ne manca 1" : `ne mancano ${need}`;
     ART.text(c, line, x, 258, 10, "#fdfcf8", "center", 98);
   }
 
@@ -1441,7 +1505,7 @@
 
     // Una riga sotto le carte giocate
     if (askAce || (myTurn && game.phase === "ace")) {
-      if (game.phase === "ace") ART.pill(c, "HAI L'ASSO DI DENARI! QUANTO VALE?", 240, 216, 11, "#11111e", GOLD, "#11111e");
+      if (game.phase === "ace" && t > turnSeen.at) ART.pill(c, "HAI L'ASSO DI DENARI! QUANTO VALE?", 240, 216, 11, "#11111e", GOLD, "#11111e");
     } else if (t > fx.mottoAt && t - fx.mottoAt < 2300 && game.trick.length) {
       ART.pill(c, `«${fx.motto}»`, 240, 182, 10, "#7a1f2e", "#fff3cf", "#7a4a2b");
     } else if (myTurn && game.phase === "play") {
@@ -1461,8 +1525,8 @@
 
   function drawTable(t) {
     const { game } = view;
-    drawInfo();
     game.players.forEach((p, i) => drawPlayer(p, i, t));
+    drawInfo();
     drawTrick(t);
     drawMyHand(t);
     drawMyScore(t);
@@ -1725,11 +1789,19 @@
     c.setTransform(CARDS.SCALE, 0, 0, CARDS.SCALE, 0, 0);
     updateBits(Math.min(0.05, (t - fx.lastT) / 1000 || 0));
     fx.lastT = t;
-    CARDS.drawRoom(c, t / 1000);
+    // Mano da 1: si abbassano le luci finché non si sa chi ha preso
+    const night = view && view.f === "play" && view.game.cards === 1 && !view.game.result && t > fx.dealAt - 300 && !(view.game.phase === "trick" && t > fx.trickAt + 500);
+    fx.dark = clamp(fx.dark + (night ? 0.03 : -0.05));
+    // Quando si spezza un cuore il tavolo trema un attimo
+    const hit = view && view.f === "play" && view.game.result && Object.values(view.game.result.lost).some((n) => n > 0) ? (t - fx.resultAt) / 1000 - BREAK_AT : -1;
+    c.save();
+    if (hit > 0 && hit < 0.3) c.translate(Math.sin(hit * 75) * 2 * (1 - hit / 0.3), 0);
+    CARDS.drawRoom(c, t / 1000, fx.dark);
     if (!view) drawNotice();
     else if (view.f === "lobby") drawLobby();
     else if (view.f === "end") drawEnd(t);
     else drawTable(t);
+    c.restore();
 
     drawBits();
     if (view && view.f === "play" && t - fx.bannerAt < BANNER_MS) {

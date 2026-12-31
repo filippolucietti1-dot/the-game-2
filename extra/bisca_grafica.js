@@ -176,34 +176,50 @@
     c.fillRect(x - r * 0.07, y + r * 0.4, r * 0.14, r * 0.26);
   }
 
+  // Le due lampade sopra il tavolo
+  const LAMPS = [138, 342];
+
+  function lamp(c, x) {
+    c.fillStyle = INK;
+    c.fillRect(x - 0.7, 0, 1.4, 8);
+    shape(c, [[x - 4, 7], [x + 4, 7], [x + 17, 18], [x - 17, 18]], "#1f6b4a", 1);
+    c.fillStyle = "rgba(255, 255, 255, 0.25)";
+    c.fillRect(x - 5, 9.5, 1.6, 6);
+    oval(c, x, 18.4, 16, 2.4, "#ffe9b0");
+    oval(c, x, 19.6, 5, 3.4, "#fffbe6");
+  }
+
   function buildRoom() {
     const made = makeBuffer(W, H);
     const c = made.c;
-    // Muro d'intonaco caldo, più scuro ai lati
-    const wall = c.createRadialGradient(240, 40, 30, 240, 60, 300);
-    wall.addColorStop(0, "#b98348");
-    wall.addColorStop(0.55, "#8a5830");
-    wall.addColorStop(1, "#46291a");
+    // Muro scuro: il tavolo chiaro deve staccare
+    const wall = c.createLinearGradient(0, 0, 0, 176);
+    wall.addColorStop(0, "#1d1216");
+    wall.addColorStop(1, "#3c2426");
     c.fillStyle = wall;
     c.fillRect(0, 0, W, 176);
-    // Mattoni a vista dove l'intonaco è caduto
-    [[14, 96], [430, 100], [128, 22], [352, 30]].forEach(([x, y], k) => {
-      for (let i = 0; i < 7; i++) {
-        c.fillStyle = ["#a24b34", "#8f3f2c", "#b0593f"][(i + k) % 3];
-        c.fillRect(x + (i % 3) * 13 + (Math.floor(i / 3) % 2) * 6, y + Math.floor(i / 3) * 6, 12, 5);
+    // Mattoni appena visibili
+    for (let row = 0; row < 15; row++) {
+      for (let k = -1; k < 21; k++) {
+        const n = (row * 7 + k * 13 + 40) % 5;
+        c.fillStyle = `rgba(${n < 2 ? "214, 120, 92" : "150, 74, 66"}, ${0.07 + n * 0.022})`;
+        c.fillRect(k * 24 + (row % 2) * 12 + 1, 14 + row * 11, 22, 9);
       }
-    });
-    // Travi del soffitto
-    c.fillStyle = "#2e1a11";
-    c.fillRect(0, 0, W, 7);
-    c.fillStyle = "#4a2c1b";
-    c.fillRect(0, 0, W, 4);
-    for (let x = 22; x < W; x += 72) {
-      c.fillStyle = "#2e1a11";
-      c.fillRect(x, 0, 14, 13);
-      c.fillStyle = "#5b3722";
-      c.fillRect(x + 1, 0, 11, 11);
     }
+    // Zoccolo di legno dietro al tavolo
+    c.fillStyle = "#24140f";
+    c.fillRect(0, 130, W, 40);
+    for (let x = 0; x < W; x += 20) {
+      c.fillStyle = "#331d15";
+      c.fillRect(x + 1, 133, 18, 37);
+    }
+    c.fillStyle = "#5b3722";
+    c.fillRect(0, 128, W, 3);
+    // Travi del soffitto
+    c.fillStyle = "#120a0a";
+    c.fillRect(0, 0, W, 6);
+    c.fillStyle = "#2f1b14";
+    c.fillRect(0, 0, W, 4);
     // Mensole con le bottiglie
     [[4, 44], [430, 44]].forEach(([x, y], side) => {
       const glass = ["#2f6b3c", "#7a1f2e", "#3f7d4a", "#c9a24a"];
@@ -231,16 +247,16 @@
     c.fillStyle = "#2b160c";
     roundRect(c, 58, 64, 364, 136, 52);
     c.fill();
-    c.fillStyle = "#54301b";
+    c.fillStyle = "#6b3f24";
     roundRect(c, 58, 60, 364, 134, 52);
     c.fill();
     roundRect(c, 63, 64, 354, 125, 48);
     c.save();
     c.clip();
     const top = c.createRadialGradient(240, 112, 20, 240, 122, 210);
-    top.addColorStop(0, "#c98a50");
-    top.addColorStop(0.55, "#a2673a");
-    top.addColorStop(1, "#6d4023");
+    top.addColorStop(0, "#e0a566");
+    top.addColorStop(0.55, "#bf8048");
+    top.addColorStop(1, "#8a5430");
     c.fillStyle = top;
     c.fillRect(58, 60, 364, 134);
     for (let i = 0; i < 6; i++) {
@@ -271,11 +287,33 @@
     // Due ombre di vino
     glass(c, 372, 176);
     glass(c, 104, 176);
-    // Banda in basso per le proprie carte
-    c.fillStyle = "rgba(18, 11, 10, 0.88)";
-    c.fillRect(0, 200, W, H - 200);
-    c.fillStyle = "#c9962f";
-    c.fillRect(0, 199, W, 1);
+    lamp(c, LAMPS[0]);
+    lamp(c, LAMPS[1]);
+    // In basso il bordo di legno davanti a me, dove tengo le carte
+    c.fillStyle = "#2c1811";
+    c.fillRect(0, 199, W, H - 199);
+    for (let i = 0; i < 4; i++) {
+      const y = 206 + i * 21;
+      c.fillStyle = i % 2 ? "#321c14" : "#2a1710";
+      c.fillRect(0, y, W, 20);
+      c.fillStyle = "rgba(0, 0, 0, 0.4)";
+      c.fillRect(0, y + 20, W, 1);
+      c.strokeStyle = "rgba(255, 190, 130, 0.05)";
+      c.lineWidth = 0.9;
+      for (let k = 0; k < 5; k++) {
+        const x = ((i * 137 + k * 103) % 500) - 20;
+        c.beginPath();
+        c.moveTo(x, y + 6 + (k % 3) * 4);
+        c.bezierCurveTo(x + 24, y + 3 + (k % 3) * 4, x + 46, y + 9 + (k % 3) * 4, x + 78, y + 6 + (k % 3) * 4);
+        c.stroke();
+      }
+    }
+    c.fillStyle = "#0f0706";
+    c.fillRect(0, 197, W, 9);
+    c.fillStyle = "#9a6236";
+    c.fillRect(0, 198, W, 6);
+    c.fillStyle = "#d39a5e";
+    c.fillRect(0, 198, W, 1.4);
     return made.buf;
   }
 
@@ -296,16 +334,56 @@
     c.fillRect(x - 3.6, y - 11, 1, 9);
   }
 
-  function drawRoom(c, t) {
+  // dark: 0 = lampade accese, 1 = spente (mano da 1)
+  function drawRoom(c, t, dark = 0) {
     if (!room) room = TIENI(buildRoom());
     c.drawImage(room, 0, 0, W, H);
-    // Luce della lampada che trema appena
-    const k = 0.16 + Math.sin(t * 2.3) * 0.012 + Math.sin(t * 7.1) * 0.006;
-    const g = c.createRadialGradient(240, 96, 10, 240, 110, 190);
-    g.addColorStop(0, `rgba(255, 214, 140, ${k})`);
-    g.addColorStop(1, "rgba(255, 214, 140, 0)");
+    // La luce scende dalle lampade e trema appena
+    LAMPS.forEach((x, i) => {
+      const k = (0.2 + Math.sin(t * 2.3 + i * 2) * 0.012 + Math.sin(t * 7.1 + i) * 0.006) * (1 - dark);
+      if (k <= 0) return;
+      const g = c.createRadialGradient(x, 20, 4, x, 40, 175);
+      g.addColorStop(0, `rgba(255, 220, 150, ${k * 1.5})`);
+      g.addColorStop(0.35, `rgba(255, 214, 140, ${k * 0.7})`);
+      g.addColorStop(1, "rgba(255, 214, 140, 0)");
+      c.fillStyle = g;
+      c.beginPath();
+      c.moveTo(x - 16, 19);
+      c.lineTo(x + 16, 19);
+      c.lineTo(x + 150, 197);
+      c.lineTo(x - 150, 197);
+      c.closePath();
+      c.fill();
+    });
+    if (dark > 0) {
+      c.fillStyle = `rgba(10, 5, 10, ${0.72 * dark})`;
+      c.fillRect(0, 0, W, H);
+    }
+  }
+
+  // Faro dal soffitto su un giocatore, k = quanto è acceso
+  function drawBeam(c, x, y, k) {
+    const from = x + (240 - x) * 0.25;
+    const g = c.createLinearGradient(0, 0, 0, y + 22);
+    g.addColorStop(0, `rgba(255, 236, 180, ${0.34 * k})`);
+    g.addColorStop(1, `rgba(255, 226, 150, ${0.12 * k})`);
     c.fillStyle = g;
-    c.fillRect(50, 0, 380, 198);
+    c.beginPath();
+    c.moveTo(from - 5, 0);
+    c.lineTo(from + 5, 0);
+    c.lineTo(x + 31, y + 18);
+    c.ellipse(x, y + 18, 31, 7, 0, 0, Math.PI);
+    c.closePath();
+    c.fill();
+  }
+
+  // Sedia vuota di chi è stato eliminato
+  function drawChair(c, x, y) {
+    oval(c, x, y + 21, 19, 4, "rgba(0, 0, 0, 0.4)");
+    const wood = "#8a5630";
+    [[-15, 4], [11, 4]].forEach(([dx, w]) => shape(c, [[x + dx, y - 20], [x + dx + w, y - 20], [x + dx + w, y + 21], [x + dx, y + 21]], wood, 1));
+    [-17, -8, 1].forEach((dy) => shape(c, [[x - 11, y + dy], [x + 11, y + dy], [x + 11, y + dy + 5], [x - 11, y + dy + 5]], "#a56a3c", 1));
+    shape(c, [[x - 17, y + 11], [x + 17, y + 11], [x + 19, y + 17], [x - 19, y + 17]], "#b97c48", 1);
   }
 
   // ----------------------------------------
@@ -316,12 +394,38 @@
     POKER_ART.drawSuit(c, 1, x, y, s, full ? "#ef476f" : "#4a4355");
   }
 
-  function drawLives(c, lives, max, x, y, s = 7) {
-    for (let i = 0; i < max; i++) drawHeart(c, x + (i - (max - 1) / 2) * (s + 2), y, s, i < lives);
+  // Cuore che si spezza in due metà: k da 0 (intero) a 1 (cadute)
+  function drawBreak(c, x, y, s, k) {
+    if (k >= 1) return;
+    const e = k * k;
+    [-1, 1].forEach((side) => {
+      c.save();
+      c.globalAlpha *= 1 - e * e;
+      c.translate(x + side * (0.06 + k * 0.42) * s, y + e * s * 1.3);
+      c.rotate(side * k * 0.7);
+      // Taglio a zig zag
+      c.beginPath();
+      c.moveTo(0, -s);
+      [[0.16, -0.32], [-0.14, -0.05], [0.14, 0.2]].forEach(([dx, dy]) => c.lineTo(dx * s, dy * s));
+      c.lineTo(0, s);
+      c.lineTo(side * s, s);
+      c.lineTo(side * s, -s);
+      c.closePath();
+      c.clip();
+      drawHeart(c, 0, 0, s, true);
+      c.restore();
+    });
+  }
+
+  // lost = vite appena perse, k = a che punto sono del rompersi
+  function drawLives(c, lives, max, x, y, s = 7, lost = 0, k = 1) {
+    const at = (i) => x + (i - (max - 1) / 2) * (s + 2);
+    for (let i = 0; i < max; i++) drawHeart(c, at(i), y, s, i < lives);
+    for (let i = lives; i < Math.min(max, lives + lost); i++) drawBreak(c, at(i), y, s, k);
   }
 
   window.BISCA_ART = {
     SCALE, drawCard, friendFace, drawCoin, drawSpotlight, drawSuit: CARTE.drawSuit, drawCrown: CARTE.drawCrown, drawScroll: CARTE.drawScroll, drawRoom,
-    drawHeart, drawLives, text
+    drawBeam, drawChair, drawHeart, drawBreak, drawLives, text
   };
 })();
