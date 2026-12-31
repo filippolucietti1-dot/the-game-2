@@ -485,6 +485,35 @@
     return refuse();
   }
 
+  // Chi abbandona (o non gioca più) è fuori subito: le sue proprietà tornano libere
+  function forfeit(game, p) {
+    const player = game.players[p];
+    if (!player || player.out || game.phase === "over") return false;
+    game.events = [];
+    player.place = alive(game).length;
+    player.out = true;
+    player.gone = true; // uscito, non in bancarotta
+    cellsOf(game, p).forEach((i) => release(game, i));
+    tell(game, "out", { p, gone: true });
+    game.step++;
+    if (p === game.turn) {
+      game.auction = null;
+      endTurn(game, true);
+      return true;
+    }
+    if (checkEnd(game) || !game.auction) return true;
+    // Era nell'Asta di un altro: la sua offerta sparisce e non lo si aspetta più
+    delete game.auction.offers[p];
+    if (game.phase === "offer" && game.actor === p) {
+      game.auction.asked.push(p);
+      nextOffer(game);
+    } else if (game.phase === "accept" && !Object.keys(game.auction.offers).length) {
+      tell(game, "noTrade", { p: game.turn });
+      endTurn(game);
+    }
+    return true;
+  }
+
   // ----------------------------------------
   // 7. COMPUTER
   // ----------------------------------------
@@ -570,7 +599,7 @@
   window.BANKROLL = {
     GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
     CELLS, SIZE, JAIL, OWNABLE, CARDS,
-    newGame, act, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
+    newGame, act, forfeit, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
     rentOf, LINE_RENT, houseCost, sellValue, houseValue, canBuild
   };
 })();

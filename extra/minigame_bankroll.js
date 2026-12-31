@@ -51,15 +51,27 @@
   let now1 = null;                // il fatto in corso: { e, at, dur }
   let overlay = "";               // "" | "help" | "quit" | "mine" (le mie proprietà) | "deed" (scheda)
   let deed = -1;                  // casella della scheda aperta
-  // Il timer delle mie scelte. misses = turni di fila in cui l'ho lasciato scadere:
-  // a ogni turno il tempo è più corto, e torna pieno appena faccio una mossa io
+  // Il timer delle scelte. Chi lo lascia scadere ha meno tempo il turno dopo,
+  // e torna pieno appena fa una mossa
   const TURN_MS = 25000;
   const AUCTION_MS = 90000;
   const SLOWER = [1, 0.72, 0.48];
-  let clock = null;               // { key, dur, left, last, sec }
-  let misses = 0;
-  let missed = false;             // in questo turno è già scaduto
-  let slow = 1;
+  const KICK_AFTER = 3;           // online: dopo tanti turni persi, al successivo si esce
+  const LATE_MS = 2500;           // online: tolleranza per la rete prima di muovere al posto di un altro
+  const AWAY_MS = 15000;          // online: se il suo telefono non c'è non si aspetta di più
+  let clock = null;               // { key, dur, left, last, sec, done }
+  let idleTurns = [];             // per ogni giocatore, turni di fila lasciati scadere
+  let lateOn = [];                // l'ultimo turno in cui l'ha fatto
+  // Online (bankroll_rete.js): un telefono fa andare avanti la partita, gli altri la guardano
+  let net = null;
+  let view = null;                // l'ultima vista arrivata dall'altro telefono
+  let notice = "";                // il tavolo online non risponde
+  let match = 0;                  // numero della partita
+  let log = [];                   // ultimi fatti, numerati, per chi guarda
+  let seq = 0;                    // numero dell'ultimo fatto pubblicato
+  let seen = 0;                   // numero dell'ultimo fatto visto
+  let remote = null;              // il tempo dell'altra persona che deve decidere
+  let sent = null;                // mossa mandata, in attesa di risposta: { step, at }
   let table = null;               // l'asta in corso: { p, i, offers, no, done }
   let botAt = 0;                  // quando il computer farà la sua mossa
   let focusId = "";
@@ -89,17 +101,50 @@
   // Nella Storia il computer può fare solo gli amici già trovati
   const botPool = () => IDS.filter((id) => id !== me && (isOnline() || state.party.includes(id)));
 
+  // Chi fa andare avanti la partita: da soli questo telefono, online uno solo di quelli al tavolo
+  const hosting = () => !net || net.isHost();
+
+  // Le persone sedute: chi non apre il tavolo le legge dalla vista
+  function people() {
+    if (!net) return [me];
+    if (!hosting()) return (view && view.people) || [me];
+    return [me, ...net.humans().filter((id) => id !== me)].slice(0, BANKROLL.MAX_PLAYERS);
+  }
+
+  // Il computer prende prima gli amici che non sono nella stanza
+  function lobbyBots() {
+    if (!hosting()) return (view && view.bots) || [];
+    const here = people();
+    const inRoom = net ? ONLINE.getOthers() : [];
+    const free = botPool().filter((id) => !here.includes(id));
+    const ordered = [...free.filter((id) => !inRoom.includes(id)), ...free.filter((id) => inRoom.includes(id))];
+    return ordered.slice(0, Math.max(0, Math.min(setup.bots, BANKROLL.MAX_PLAYERS - here.length)));
+  }
+
   // ----------------------------------------
   // 2. PARTITA
   // ----------------------------------------
   function startMatch() {
-    const ids = [me, ...botPool().slice(0, setup.bots)];
+    if (!hosting()) return;
+    const here = people();
+    const ids = [...here, ...lobbyBots()];
     if (ids.length < BANKROLL.MIN_PLAYERS) return;
     for (let i = ids.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [ids[i], ids[j]] = [ids[j], ids[i]];
     }
     game = BANKROLL.newGame(ids, setup.goal, setup.rounds);
+    game.players.forEach((player) => { player.cpu = !here.includes(player.id); });
+    match = Date.now();
+    log = [];
+    idleTurns = [];
+    lateOn = [];
+    openScene();
+    take();
+  }
+
+  // Si apre il sipario su una partita appena cominciata
+  function openScene() {
     phase = "play";
     overlay = "";
     queue = [];
@@ -108,14 +153,12 @@
     bits = [];
     floats = [];
     clock = null;
-    misses = 0;
-    missed = false;
-    slow = 1;
+    remote = null;
+    sent = null;
     sync();
     shown.turn = -1;
     introAt = now();
     tune([392, 494, 587, 784, 587, 784], 110, "triangle");
-    take();
   }
 
   // Allinea quello che si vede alla partita vera
@@ -133,25 +176,68 @@
     };
   }
 
-  // Prende i fatti dell'ultima mossa e li mette in coda
+  // Prende i fatti dell'ultima mossa e li mette in coda (e, online, li manda agli altri)
   function take() {
-    game.events.forEach((e) => queue.push({ ...e, round: game.round }));
+    const news = game.events.map((e) => ({ ...e, round: game.round }));
     game.events = [];
+    queue.push(...news);
     botAt = 0;
+    if (!net) return;
+    news.forEach((e) => log.push({ ...e, q: ++seq }));
+    log = log.slice(-60);
+    publish();
   }
 
   function move(type, v, auto) {
     if (!game) return;
-    const mine = game.actor === mySeat();
-    if (!BANKROLL.act(game, type, v)) return;
-    if (mine && !auto) {
-      misses = 0;
-      slow = 1;
+    if (!hosting()) {
+      sendRemote(type, v);
+      return;
     }
+    const p = game.actor;
+    const mine = p === mySeat();
+    if (!BANKROLL.act(game, type, v)) return;
+    if (mine && !auto) idleTurns[p] = 0;
     take();
   }
 
-  // Scorre solo quando tocca a me decidere; l'aiuto e "Lasci la partita?" lo fermano
+  // La mia mossa va al telefono che fa andare avanti la partita
+  function sendRemote(type, v) {
+    if (sent) return;
+    const mine = { step: game.step, at: now() };
+    sent = mine;
+    net.move(`${match}.${game.step}`, type, v || 0).then((ok) => {
+      if (!ok && sent === mine) sent = null;
+    });
+  }
+
+  const turnKey = () => `${game.round}:${game.turn}`;
+
+  // Quanto tempo ha p: meno se nei turni prima l'ha lasciato scadere
+  function timeFor(p) {
+    const missed = (idleTurns[p] || 0) - (game.turn === p && lateOn[p] === turnKey() ? 1 : 0);
+    const base = ["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : TURN_MS;
+    return base * SLOWER[Math.max(0, Math.min(missed, SLOWER.length - 1))];
+  }
+
+  // Tempo scaduto: si tira da soli, non si compra, si resta dentro e nell'asta si passa.
+  // Online chi salta troppi turni di fila alla volta dopo è fuori
+  function expire(p) {
+    if (game.turn === p && lateOn[p] !== turnKey()) {
+      if (net && (idleTurns[p] || 0) >= KICK_AFTER) {
+        if (BANKROLL.forfeit(game, p)) take();
+        return;
+      }
+      idleTurns[p] = (idleTurns[p] || 0) + 1;
+      lateOn[p] = turnKey();
+    }
+    move({ roll: "roll", jail: "stay" }[game.phase] || "pass", undefined, true);
+  }
+
+  // Il tempo passato dall'ultimo giro: limitato, così con la pagina nascosta non scappa
+  const elapsed = (from, t) => (from ? Math.max(0, Math.min(document.hidden && net ? 2000 : 250, t - from)) : 0);
+
+  // Scorre solo quando tocca a me decidere. Contro il computer l'aiuto e "Lasci la partita?" lo fermano
   function tickClock(t) {
     if (!myTurn()) {
       if (clock) clock.last = 0;
@@ -159,34 +245,43 @@
     }
     const key = `${game.step}:${game.phase}`;
     if (!clock || clock.key !== key) {
-      const dur = (["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : TURN_MS) * slow;
-      clock = { key, dur, left: dur, last: t, sec: 4 };
+      const dur = timeFor(mySeat());
+      clock = { key, dur, left: dur, last: t, sec: 4, done: false };
     }
-    // Il passo è limitato: con la pagina nascosta il tempo non scappa
-    if (clock.last && overlay !== "help" && overlay !== "quit") clock.left -= Math.min(250, t - clock.last);
+    if (net || (overlay !== "help" && overlay !== "quit")) clock.left -= elapsed(clock.last, t);
     clock.last = t;
     const sec = Math.ceil(clock.left / 1000);
     if (sec > 0 && sec < clock.sec) {
       clock.sec = sec;
       beep(880, 0.05, "square");
     }
-    if (clock.left > 0) return;
-    if (game.turn === mySeat() && !missed) {
-      missed = true;
-      misses++;
-    }
+    if (clock.left > 0 || clock.done) return;
+    clock.done = true;
     overlay = "";
-    clock = null;
-    // Scaduto: si tira da soli, non si compra, si resta dentro e nell'asta si passa
-    move({ roll: "roll", jail: "stay" }[game.phase] || "pass", undefined, true);
+    // Se la partita la fa andare avanti un altro telefono, è lui che muove per me
+    if (hosting()) expire(mySeat());
+  }
+
+  // Il tempo di un'altra persona: lo conta chi fa andare avanti la partita
+  function tickRemote(t) {
+    const p = game.actor;
+    const key = `${game.step}:${game.phase}`;
+    if (!remote || remote.key !== key) remote = { key, left: timeFor(p) + LATE_MS, last: t };
+    if (!net.alive(game.players[p].id)) remote.left = Math.min(remote.left, AWAY_MS);
+    remote.left -= elapsed(remote.last, t);
+    remote.last = t;
+    if (remote.left > 0) return;
+    remote = null;
+    expire(p);
   }
 
   const introOn = () => now() - introAt < INTRO_MS;
   const idle = () => phase === "play" && !now1 && queue.length === 0 && !introOn();
-  const myTurn = () => idle() && game.phase !== "over" && game.actor === mySeat();
+  const myTurn = () => idle() && game.phase !== "over" && game.actor === mySeat() && !sent;
 
   // Se io sono fuori gli altri vanno più veloci
   function pace() {
+    if (net) return 1;
     const p = mySeat();
     return p >= 0 && game.players[p].out ? 0.45 : 1;
   }
@@ -213,8 +308,14 @@
       tune(id === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
       return;
     }
+    if (sent && (game.step !== sent.step || t - sent.at > 6000)) sent = null;
     if (game.actor === mySeat()) {
       tickClock(t);
+      return;
+    }
+    if (!hosting()) return;
+    if (!game.players[game.actor].cpu) {
+      tickRemote(t);
       return;
     }
     if (!botAt) {
@@ -227,6 +328,185 @@
   }
 
   // ----------------------------------------
+  // 2b. ONLINE
+  // ----------------------------------------
+  function makeView() {
+    const inLobby = phase === "lobby";
+    return {
+      f: inLobby ? "lobby" : "play",
+      host: me,
+      setup,
+      people: people(),
+      bots: inLobby ? lobbyBots() : [],
+      m: match,
+      q: seq,
+      ev: inLobby ? [] : log,
+      // Il mazzo delle carte fortuna non si manda: chi subentra lo rimescola
+      g: inLobby || !game ? null : { ...game, events: [], deck: [] },
+      idle: idleTurns,
+      late: lateOn
+    };
+  }
+
+  function publish() {
+    if (net && net.isHost()) net.publish(makeView());
+  }
+
+  // Il tavolo dell'asta ricostruito dalla partita, per chi arriva a metà
+  function rebuildTable() {
+    const a = game.auction;
+    table = a ? {
+      p: game.turn, i: a.i, offers: { ...a.offers }, done: null,
+      no: Object.fromEntries(a.asked.filter((k) => a.offers[k] === undefined).map((k) => [k, true]))
+    } : null;
+  }
+
+  // Salta il racconto e mostra la partita com'è adesso
+  function catchUp() {
+    queue = [];
+    now1 = null;
+    sync(game.die);
+    rebuildTable();
+  }
+
+  // Comincio a guardare una partita (nuova, o già avviata)
+  function enter(v) {
+    match = v.m;
+    game = { ...v.g, events: [] };
+    seen = v.q;
+    idleTurns = v.idle || [];
+    lateOn = v.late || [];
+    introAt = -9999;
+    if (game.step === 0) {
+      openScene();
+      queue = v.ev.slice();
+      return;
+    }
+    phase = "play";
+    overlay = "";
+    bits = [];
+    floats = [];
+    clock = null;
+    sent = null;
+    catchUp();
+    if (game.phase === "over") {
+      phase = "end";
+      endAt = now();
+    }
+  }
+
+  // Sono chi guarda: arriva la partita come sta sull'altro telefono
+  function receive(v) {
+    view = v;
+    notice = "";
+    if (v.f === "lobby") {
+      setup = { ...v.setup };
+      if (phase === "lobby") return;
+      phase = "lobby";
+      game = null;
+      table = null;
+      queue = [];
+      now1 = null;
+      clock = null;
+      sent = null;
+      overlay = "";
+      return;
+    }
+    if (!v.g) return;
+    if (v.m !== match || !game || phase === "lobby") {
+      enter(v);
+      return;
+    }
+    const news = v.ev.filter((e) => e.q > seen);
+    const lost = news.length > 0 && news[0].q > seen + 1;
+    seen = v.q;
+    game = { ...v.g, events: [] };
+    idleTurns = v.idle || [];
+    lateOn = v.late || [];
+    if (phase === "end") return;
+    // Rimasto indietro (telefono in tasca): niente replay
+    if (lost || queue.length + news.length > 16) catchUp();
+    else queue.push(...news);
+  }
+
+  // Da adesso la partita la faccio andare avanti io
+  function takeOver(old) {
+    remote = null;
+    sent = null;
+    botAt = 0;
+    view = null;
+    notice = "";
+    if (old && old.f === "play" && old.g) {
+      if (old.m !== match || !game || phase === "lobby") enter(old);
+      else game = { ...old.g, events: [] };
+      log = old.ev;
+      seq = old.q;
+      seen = old.q;
+      idleTurns = old.idle || [];
+      lateOn = old.late || [];
+    } else {
+      if (old) setup = { ...old.setup };
+      phase = "lobby";
+      game = null;
+    }
+    publish();
+  }
+
+  // Un'altra persona ha mosso
+  function remoteMove(id, m) {
+    if (!game || phase !== "play" || m.g !== `${match}.${game.step}`) return;
+    const p = game.players.findIndex((x) => x.id === id);
+    if (p < 0 || p !== game.actor || !BANKROLL.act(game, m.a, m.v)) return;
+    idleTurns[p] = 0;
+    remote = null;
+    take();
+  }
+
+  // Si è alzato apposta: è fuori
+  function remoteLeft(id) {
+    if (phase !== "play" || !game) {
+      publish();
+      return;
+    }
+    const p = game.players.findIndex((x) => x.id === id && !x.cpu);
+    if (p >= 0 && BANKROLL.forfeit(game, p)) {
+      remote = null;
+      take();
+    }
+  }
+
+  function joinTable(room) {
+    const table_ = BANKROLL_RETE.join(room, me, {
+      view: (v) => { if (net === table_) receive(v); },
+      host: (old) => { if (net === table_) takeOver(old); },
+      move: (id, m) => { if (net === table_) remoteMove(id, m); },
+      left: (id) => { if (net === table_) remoteLeft(id); },
+      seats: () => { if (net === table_ && phase === "lobby") publish(); },
+      fail: (err) => {
+        if (net !== table_) return;
+        console.warn("[BANKROLL]", err);
+        notice = err.status === 401
+          ? "Il tavolo online non è ancora acceso: nel database mancano le regole di Bankroll."
+          : "Non riesco a sedermi al tavolo. Controlla internet e riprova.";
+        net.leave(null);
+        game = null;
+        phase = "lobby";
+      }
+    });
+    net = table_;
+  }
+
+  // Con la pagina nascosta il disegno si ferma: chi fa andare avanti la partita non deve fermare gli altri
+  setInterval(() => {
+    if (!active || !net || !net.isHost() || !document.hidden || phase !== "play" || !game) return;
+    introAt = -9999;
+    if (now1 || queue.length) catchUp();
+    stepMatch(now());
+  }, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && active && net) net.wake(); });
+  window.addEventListener("pagehide", () => { if (active && net) closeBankroll(); });
+
+  // ----------------------------------------
   // 3. RACCONTO: quanto dura ogni fatto, cosa succede quando comincia e quando finisce
   // ----------------------------------------
   // Una casella di cammino; i viaggi lunghi delle carte vanno più in fretta
@@ -236,7 +516,7 @@
     salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
     rent: () => 2000, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
     auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 1900, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
-    secret: () => 800, again: () => 850, out: () => 500, over: () => 300
+    secret: () => 800, again: () => 850, out: (e) => (e.gone ? 1600 : 500), over: () => 300
   };
   // Questi si possono saltare con un tocco
   const SKIP = ["card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
@@ -248,20 +528,16 @@
 
   function begin(e) {
     if (["turn", "again"].includes(e.t)) table = null;
-    if (e.t === "turn" && e.p === mySeat()) {
-      missed = false;
-      slow = SLOWER[Math.min(misses, SLOWER.length - 1)];
-    }
     if (e.t === "auction") tune([330, 0, 330, 494], 130, "square");
     if (e.t === "put") {
       table = { p: e.p, i: e.i, offers: {}, no: {}, done: null };
       tune([392, 523], 90, "triangle");
     }
-    if (e.t === "offer") {
+    if (e.t === "offer" && table) {
       table.offers[e.p] = e.i;
       tune([523, 659], 70, "triangle");
     }
-    if (e.t === "noOffer") {
+    if (e.t === "noOffer" && table) {
       table.no[e.p] = true;
       beep(220, 0.08, "triangle");
     }
@@ -275,6 +551,11 @@
       shown.cash[e.p] += e.n;
       floatCash(e.p, e.n);
       if (e.t === "bail") shown.jail[e.p] = 0;
+      // Passando dal VIA: monete che suonano e banconote che saltano fuori dalla casella
+      if (e.t === "salary") {
+        tune([988, 1319, 1568], 60, "square");
+        for (let i = 0; i < 7; i++) bits.push({ cash: true, x: 22, y: 266, vx: 8 + Math.random() * 60, vy: -90 - Math.random() * 60, life: 0.8 + Math.random() * 0.3, size: 5, spin: Math.random() * 6 });
+      }
     }
     if (e.t === "buy") {
       shown.cash[e.p] += e.n;
@@ -301,13 +582,18 @@
       delete shown.own[e.i];
       delete shown.houses[e.i];
       floatCash(e.p, e.n);
+      tune([659, 494], 90, "triangle");
     }
     if (e.t === "rent") {
       shown.cash[e.p] -= e.n;
       floatCash(e.p, -e.n);
+      if (e.p !== mySeat()) tune([392, 523, 659], 80, "triangle");
     }
     if (e.t === "card") tune([587, 740, 880], 80, "triangle");
     if (e.t === "jail") tune([196, 165, 131], 140);
+    if (e.t === "fly") tune([660, 440, 660, 440, 660, 440], 150, "square"); // la sirena
+    if (e.t === "stay") beep(150, 0.12, "square");
+    if (e.t === "out") tune([330, 294, 247, 196], 170, "sawtooth");
     if (e.t === "again") tune([784, 988], 80);
     if (e.t === "trade") tune([523, 659, 784, 1047], 110, "triangle");
     if (e.t === "out") {
@@ -333,7 +619,7 @@
     if (e.t === "trade") {
       shown.own[e.i] = e.to;
       shown.own[e.j] = e.p;
-      table.done = e;
+      if (table) table.done = e;
     }
     if (!queue.length) sync(e.t === "roll" ? e.n : 0);
   }
@@ -376,6 +662,7 @@
 
   function getButtons() {
     if (phase === "play" && introOn()) return [];
+    if (waiting()) return [btn("quit", "ESCI", 190, 222, 100, 28, "red", closeBankroll)];
     if (overlay === "help") return [btn("close", "HO CAPITO", 180, 252, 120, 26, "green", () => { overlay = ""; })];
     if (overlay === "quit") {
       return [
@@ -386,8 +673,13 @@
     if (phase === "lobby") return lobbyButtons();
     if (phase === "end") {
       if (now() - endAt < 1800) return [];
+      // Online la partita nuova la apre chi ha aperto il tavolo
+      if (!hosting()) return [btn("quit", "ESCI", 184, 246, 112, 32, "red", closeBankroll)];
       return [
-        btn("again", "ALTRA PARTITA", 96, 246, 164, 32, "green", () => { phase = "lobby"; }),
+        btn("again", "ALTRA PARTITA", 96, 246, 164, 32, "green", () => {
+          phase = "lobby";
+          publish();
+        }),
         btn("quit", "ESCI", 272, 246, 112, 32, "red", closeBankroll)
       ];
     }
@@ -400,16 +692,33 @@
     return [...turnButtons(), ...side];
   }
 
+  // Online, finché non so com'è messo il tavolo
+  const waiting = () => Boolean(notice || (net && !net.isHost() && !view));
+
   function lobbyButtons() {
-    const pool = botPool().length;
-    const label = (r) => (r ? `${r} TURNI` : "SENZA FINE");
-    return [
-      ...BANKROLL.GOALS.map((g, i) => btn(`goal${g}`, money(g), 164 + i * 86, 76, 80, 24, setup.goal === g ? "gold" : "grey", () => { setup.goal = g; })),
-      ...BANKROLL.ROUNDS.map((r, i) => btn(`rounds${r}`, label(r), 164 + i * 86, 108, 80, 24, setup.rounds === r ? "gold" : "grey", () => { setup.rounds = r; }, { size: 9.5 })),
-      ...[1, 2, 3].map((n, i) => btn(`bots${n}`, String(n), 164 + i * 86, 140, 80, 24, setup.bots === n ? "gold" : "grey", n <= pool ? () => { setup.bots = n; } : null)),
-      btn("start", "INIZIA", 140, 238, 200, 34, "green", startMatch),
+    const corner = [
       btn("help", "?", 394, 14, 26, 22, "dark", () => { overlay = "help"; }),
       btn("quit", "ESCI", 424, 14, 48, 22, "red", closeBankroll, { size: 9.5 })
+    ];
+    if (!hosting()) return corner;
+    const here = people().length;
+    const pool = botPool().filter((id) => !people().includes(id)).length;
+    const most = Math.min(pool, BANKROLL.MAX_PLAYERS - here);
+    const label = (r) => (r ? `${r} TURNI` : "SENZA FINE");
+    const set = (key, value) => () => {
+      setup[key] = value;
+      publish();
+    };
+    // Online si può anche giocare senza computer
+    const counts = net ? [0, 1, 2, 3] : [1, 2, 3];
+    const picked = Math.max(0, Math.min(setup.bots, most));
+    const w = net ? 58 : 80;
+    return [
+      ...BANKROLL.GOALS.map((g, i) => btn(`goal${g}`, money(g), 164 + i * 86, 76, 80, 24, setup.goal === g ? "gold" : "grey", set("goal", g))),
+      ...BANKROLL.ROUNDS.map((r, i) => btn(`rounds${r}`, label(r), 164 + i * 86, 108, 80, 24, setup.rounds === r ? "gold" : "grey", set("rounds", r), { size: 9.5 })),
+      ...counts.map((n, i) => btn(`bots${n}`, String(n), 164 + i * (w + 6), 140, w, 24, picked === n ? "gold" : "grey", n <= most ? set("bots", n) : null)),
+      btn("start", "INIZIA", 140, 238, 200, 34, "green", here + lobbyBots().length >= BANKROLL.MIN_PLAYERS ? startMatch : null),
+      ...corner
     ];
   }
 
@@ -700,7 +1009,7 @@
       title(mine ? `Paghi l'affitto a ${who(e.to)}` : e.to === mySeat() ? `${who(e.p)} ti paga l'affitto` : `${who(e.p)} paga l'affitto a ${who(e.to)}`, 214, 11, SOFT);
     },
     poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
-    jail(e) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`); },
+    jail(e, k) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`, 1 - ease(clamp(k / 0.22))); },
     stay(e) { drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce"); },
     card(e, k) {
       const flip = clamp(k / 0.12);
@@ -747,7 +1056,10 @@
       B.drawDie(c, 6, MID, 132, 50);
       title(e.p === mySeat() ? "SEI! TIRI ANCORA" : `SEI! ${who(e.p).toUpperCase()} RITIRA`, 196, 14);
     },
-    out() { drawColosseum(); },
+    out(e) {
+      drawColosseum();
+      if (e.gone) title(`${who(e.p).toUpperCase()} NON GIOCA PIÙ`, 209, 13, "#c22338");
+    },
     over() { drawColosseum(); }
   };
 
@@ -757,6 +1069,10 @@
   const seatX = (k) => MID + (rivals().indexOf(k) - (rivals().length - 1) / 2) * 80;
 
   function drawTable(drop, deal = null, m = 0) {
+    if (!table) {
+      drawColosseum();
+      return;
+    }
     const { p, i, offers, no, done } = table;
     const over = now1 && now1.e.t === "noTrade";
     const head = done || (deal && m === 1) ? "AFFARE FATTO!" : over ? "NESSUNO SCAMBIO"
@@ -827,11 +1143,13 @@
     if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title(`Tutto il colore: affitto x${BANKROLL.sameColor(e.i).length} e può costruire!`, 213, 10, "#b3541e");
   }
 
-  function drawJail(p, head, sub) {
+  // up = quanto devono ancora scendere le sbarre (0 = chiuse)
+  function drawJail(p, head, sub, up = 0) {
     face(p, MID, 118, 26);
-    for (let x = -24; x <= 24; x += 12) B.rect(c, MID + x - 1.6, 86, 3.2, 64, "#6d7a94");
-    B.rect(c, MID - 32, 84, 64, 4, "#6d7a94");
-    B.rect(c, MID - 32, 148, 64, 4, "#6d7a94");
+    const y = -up * 46;
+    for (let x = -24; x <= 24; x += 12) B.rect(c, MID + x - 1.6, 86 + y, 3.2, 64, "#6d7a94");
+    B.rect(c, MID - 32, 84 + y, 64, 4, "#6d7a94");
+    B.rect(c, MID - 32, 148 + y, 64, 4, "#6d7a94");
     title(head, 180, 15, "#c22338");
     title(sub, 201, 10.5, SOFT);
   }
@@ -896,7 +1214,7 @@
       face(p, 417, y + 22.5, 11.5, shown.out[p]);
       if (shown.jail[p] && !shown.out[p]) for (let x = -7; x <= 7; x += 7) B.rect(c, 417 + x - 0.8, y + 11, 1.6, 23, "#cfd8e6");
       if (shown.out[p]) {
-        B.text(c, "BANCAROTTA", 432, y + 25.5, 8, "#ff6b6b", "left", 44);
+        B.text(c, player.gone ? "USCITO" : "BANCAROTTA", 432, y + 25.5, 8, "#ff6b6b", "left", 44);
         return;
       }
       B.text(c, money(shown.cash[p]), 433, y + 21, 9.6, shown.cash[p] < 0 ? "#ff8b8b" : "#ffffff", "left", 42);
@@ -1017,12 +1335,28 @@
     c.shadowBlur = 8;
     B.text(c, "BANKROLL", W / 2, 38, 27, "#ffffff");
     c.restore();
-    [["VINCE CHI HA", 92], ["DURATA", 124], ["AVVERSARI", 156]].forEach(([label, y]) => B.text(c, label, 60, y, 10.5, SOFT, "left"));
-    const ids = [me, ...botPool().slice(0, setup.bots)];
+    if (net) {
+      B.box(c, 8, 14, 92, 22, 7, "#2b2933");
+      B.text(c, `STANZA ${net.code}`, 54, 29, 10, "#ffd166");
+    }
+    if (waiting()) {
+      B.paragraph(c, notice || "Mi siedo al tavolo...", W / 2, 130, 12, INK2, 340);
+      return;
+    }
+    if (hosting()) {
+      [["VINCE CHI HA", 92], ["DURATA", 124], [net ? "COMPUTER" : "AVVERSARI", 156]].forEach(([label, y]) => B.text(c, label, 60, y, 10.5, SOFT, "left"));
+    } else {
+      B.text(c, `Vince chi arriva a ${money(setup.goal)}`, W / 2, 96, 13, INK2);
+      B.text(c, setup.rounds ? `Durata: ${setup.rounds} turni` : "Si gioca senza fine", W / 2, 116, 11, SOFT);
+      B.text(c, `Quando ci siete tutti, ${nameOf(view.host)} fa partire la partita`, W / 2, 146, 10.5, "#c22338");
+    }
+    const ids = [...people(), ...lobbyBots()];
     ids.forEach((id, i) => {
       const x = W / 2 + (i - (ids.length - 1) / 2) * 74;
-      ART.drawPortrait(c, id, x, 189, 14, { ring: id === me ? "#35a853" : "#8fa3b0" });
+      const human = people().includes(id);
+      ART.drawPortrait(c, id, x, 189, 14, { ring: id === me ? "#35a853" : human ? "#3a86d8" : "#8fa3b0" });
       B.text(c, id === me ? "TU" : nameOf(id).toUpperCase(), x, 219, 8.6, INK2);
+      if (net && !human) B.text(c, "PC", x - 24, 193, 8.6, SOFT);
       if (wins[id]) B.text(c, `${wins[id]} V`, x + 27, 193, 8.6, "#e09a14");
     });
   }
@@ -1064,14 +1398,15 @@
     const mine = players[winner].id === me;
     B.text(c, mine ? "HAI VINTO!" : `VINCE ${who(winner).toUpperCase()}!`, W / 2, 162, 24, GOLD, "center", 400);
     const rich = BANKROLL.netWorth(game, winner) >= game.goal;
-    const why = rich ? "Obiettivo raggiunto" : BANKROLL.alive(game).length === 1 ? "Gli altri sono in bancarotta" : "Il più ricco alla fine dei turni";
+    const alone = players.some((x) => x.gone) ? "Gli altri sono fuori" : "Gli altri sono in bancarotta";
+    const why = rich ? "Obiettivo raggiunto" : BANKROLL.alive(game).length === 1 ? alone : "Il più ricco alla fine dei turni";
     B.text(c, `${why}: ${money(BANKROLL.netWorth(game, winner))}`, W / 2, 178, 10.5, "#e8e4ee");
     const rest = players.map((_, p) => p).filter((p) => p !== winner).sort((a, b) => players[a].place - players[b].place);
     rest.forEach((p, i) => {
       const x = W / 2 + (i - (rest.length - 1) / 2) * 118;
       face(p, x - 30, 212, 13, players[p].out);
       B.text(c, `${players[p].place}° ${who(p)}`, x - 11, 210, 9.6, "#ffffff", "left", 66);
-      B.text(c, players[p].out ? "bancarotta" : money(BANKROLL.netWorth(game, p)), x - 11, 222, 9, players[p].out ? "#ff8b8b" : "#8ddb3c", "left", 66);
+      B.text(c, players[p].out ? (players[p].gone ? "uscito" : "bancarotta") : money(BANKROLL.netWorth(game, p)), x - 11, 222, 9, players[p].out ? "#ff8b8b" : "#8ddb3c", "left", 66);
     });
     c.restore();
   }
@@ -1087,7 +1422,7 @@
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi subito 150 $ ed esci al giro dopo."]],
       ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]],
-      ["TEMPO", ["25 secondi a scelta, 90 nell'asta. Se scade, il gioco tira e passa per te."]]
+      ["TEMPO", ["25 secondi a scelta, 90 nell'asta. Se scade, il gioco tira e passa per te.", "Online, dopo 3 turni persi di fila, al successivo sei fuori."]]
     ].reduce((y, [head, lines]) => {
       B.text(c, head, 34, y, 9.4, "#c22338", "left");
       lines.forEach((line, i) => B.text(c, line, 112, y + i * 12, 9.4, INK2, "left", 336));
@@ -1101,7 +1436,8 @@
     c.setTransform(B.SCALE, 0, 0, B.SCALE, 0, 0);
     updateBits(Math.min(0.05, (t - lastT) / 1000 || 0), t);
     lastT = t;
-    if (overlay !== "quit" && overlay !== "help") stepMatch(t);
+    // Online la partita non si ferma per nessuno
+    if (net || (overlay !== "quit" && overlay !== "help")) stepMatch(t);
     else {
       // In pausa: la scena riprende da dov'era
       const gone = Math.min(100, t - pausedAt);
@@ -1171,14 +1507,31 @@
     floats = [];
     wins = {};
     introAt = -9999;
-    setup.bots = Math.min(3, botPool().length);
+    net = null;
+    view = null;
+    notice = "";
+    match = 0;
+    log = [];
+    seq = 0;
+    seen = 0;
+    remote = null;
+    sent = null;
     IDS.forEach(ART.getPortrait);
+    const room = window.ONLINE && window.BANKROLL_RETE && ONLINE.getRoom();
+    setup.bots = room ? 0 : Math.min(3, botPool().length);
+    if (room) joinTable(room);
     canvas.style.display = "block";
     rafId = requestAnimationFrame(loop);
   }
 
   function closeBankroll() {
     if (!active) return;
+    if (net) {
+      // Se la partita la facevo andare avanti io, lascio agli altri la situazione senza di me
+      if (net.isHost() && phase === "play" && game && mySeat() >= 0 && BANKROLL.forfeit(game, mySeat())) take();
+      net.leave(net.isHost() ? makeView() : null);
+      net = null;
+    }
     active = false;
     cancelAnimationFrame(rafId);
     canvas.style.display = "none";
@@ -1200,7 +1553,9 @@
       ]);
       return;
     }
-    g.ask("CANCELLO IV • BANKROLL", "Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. Per ora si gioca contro il computer.", [
+    const room = window.ONLINE && ONLINE.getRoom();
+    const intro = `Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. ${room ? "Chi è nella stanza può sedersi: da 2 a 4 giocatori." : "Da solo si gioca contro il computer."}`;
+    g.ask("CANCELLO IV • BANKROLL", intro, [
       { text: "Gioca", action: openBankroll },
       {
         text: "Come si gioca?",

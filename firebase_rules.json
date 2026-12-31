@@ -84,6 +84,67 @@
               "$altro": { ".validate": false }
             }
           }
+        },
+        "bankroll": {
+          ".read": "$codice.matches(/^[0-9]{4}$/)",
+          "tavolo": {
+            ".write": "$codice.matches(/^[0-9]{4}$/) && (!newData.exists() || !data.exists() || newData.child('e').val() > data.child('e').val() || (newData.child('e').val() === data.child('e').val() && newData.child('s').val() === data.child('s').val() && newData.child('n').val() > data.child('n').val()))",
+            ".validate": "newData.hasChildren(['s', 'e', 'n', 'd', 't'])",
+            "s": {
+              ".validate": "newData.isString() && newData.val().length <= 20"
+            },
+            "e": {
+              ".validate": "newData.isNumber()"
+            },
+            "n": {
+              ".validate": "newData.isNumber()"
+            },
+            "d": {
+              ".validate": "newData.isString() && newData.val().length <= 20000"
+            },
+            "t": {
+              ".validate": "newData.val() === now"
+            },
+            "$altro": {
+              ".validate": false
+            }
+          },
+          "posti": {
+            "$chi": {
+              ".write": "$codice.matches(/^[0-9]{4}$/) && $chi.matches(/^(nick|pippo|crose|albi|face|ema|cri)$/)",
+              ".validate": "newData.hasChildren(['s', 't'])",
+              "s": {
+                ".validate": "newData.isString() && newData.val().length <= 20"
+              },
+              "t": {
+                ".validate": "newData.val() === now"
+              },
+              "$altro": {
+                ".validate": false
+              }
+            }
+          },
+          "mosse": {
+            "$chi": {
+              ".write": "$codice.matches(/^[0-9]{4}$/) && $chi.matches(/^(nick|pippo|crose|albi|face|ema|cri)$/)",
+              ".validate": "newData.hasChildren(['s', 'g', 'a', 'v'])",
+              "s": {
+                ".validate": "newData.isString() && newData.val().length <= 20"
+              },
+              "g": {
+                ".validate": "newData.isString() && newData.val().length <= 40"
+              },
+              "a": {
+                ".validate": "newData.isString() && newData.val().matches(/^(roll|bail|stay|buy|pass|put|offer|accept|build|sell|unbuild)$/)"
+              },
+              "v": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 40"
+              },
+              "$altro": {
+                ".validate": false
+              }
+            }
+          }
         }
       }
     }

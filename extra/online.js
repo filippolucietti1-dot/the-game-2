@@ -24,7 +24,8 @@
   // Valore di "v" per chi è seduto a un tavolo del Colosseo (0 = cammina, 1 = corre)
   const TABLES = {
     2: { game: "poker", place: "da poker", icon: "🃏" },
-    3: { game: "bisca", place: "della Bisca", icon: "🍷" }
+    3: { game: "bisca", place: "della Bisca", icon: "🍷" },
+    4: { game: "bankroll", place: "di Bankroll", icon: "🎲" }
   };
   const MAX_CATCHUP_TILES = 8; // se resta più indietro di così, lo riposiziona
 
@@ -992,11 +993,11 @@
     getCharacter: () => (active ? character : "nick"),
     getActors,
     drawNames,
-    // Per i giochi della stanza (poker e bisca)
+    // Per i giochi della stanza (poker, bisca e bankroll)
     getRoom: () => (active && room ? { code: room, session: sessionId, url: `${DB_URL}/stanze/${room}` } : null),
     getOthers: () => Object.keys(others),
     request,
-    // true = poker, "bisca" = bisca, false = mi sono alzato
+    // true = poker, "bisca" o "bankroll", false = mi sono alzato
     setAtTable: (on) => {
       const game = on === true ? "poker" : on;
       atTable = Number(Object.keys(TABLES).find((v) => TABLES[v].game === game)) || 0;
