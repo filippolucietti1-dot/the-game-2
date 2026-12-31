@@ -448,7 +448,7 @@
 
   // Scheda di una proprietà come su Plato: prezzo, affitto, vendita e le tre costruzioni.
   // Quelle già costruite sono piene, le altre sbiadite. Restituisce l'altezza occupata
-  const DEED = { x: 106, y: 38, w: 184, h: 200 };
+  const DEED = { x: 106, y: 31, w: 184, h: 212 };
   function drawDeed(c, i, game) {
     const cell = CELLS[i];
     const { x, y, w, h } = DEED;

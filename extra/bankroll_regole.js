@@ -118,14 +118,16 @@
   }
 
   const cellValue = (game, i) => CELLS[i].price + (housesOn(game, i) ? housesOn(game, i) * houseCost(i) : 0);
+  // Vendita: la proprietà con tutte le sue case, oppure una casa sola. L'80% è di Plato per le
+  // proprietà; per le case non è scritto (*), quindi vale lo stesso
   const sellValue = (game, i) => roundTo(cellValue(game, i) * SELL_RATE, 5);
+  const houseValue = (i) => roundTo(houseCost(i) * SELL_RATE, 5);
   const netWorth = (game, p) => game.players[p].cash + cellsOf(game, p).reduce((sum, i) => sum + cellValue(game, i), 0);
 
-  // Si costruisce in modo uniforme: prima una casa su ogni città del colore, poi la seconda
+  // Serve tutto il colore; le case si mettono dove si vuole, anche tre di fila sulla stessa città
   function canBuild(game, p, i) {
     if (!hasColor(game, p, i) || housesOn(game, i) >= MAX_HOUSES) return false;
-    if (game.players[p].cash < houseCost(i)) return false;
-    return sameColor(i).every((k) => housesOn(game, k) >= housesOn(game, i));
+    return game.players[p].cash >= houseCost(i);
   }
 
   // Le città di un colore dove c'è almeno una casa non si scambiano
@@ -369,7 +371,7 @@
 
   // ----------------------------------------
   // 6. MOSSE: act cambia la partita e dice se la mossa era valida
-  // v: casella (build, sell, put, offer), giocatore (accept)
+  // v: casella (build, unbuild, sell, put, offer), giocatore (accept)
   // ----------------------------------------
   function act(game, type, v, dice = () => randomInt(6) + 1) {
     const p = game.actor;
@@ -397,13 +399,18 @@
     }
     if (type === "sell") {
       if (!managing || !mine(v)) return refuse();
-      // Vendere una città fa cadere le case di tutto il colore: si vendono insieme
-      if (CELLS[v].kind === "city" && sameColor(v).some((k) => k !== v && housesOn(game, k))) return refuse();
       const n = sellValue(game, v);
       release(game, v);
       player.cash += n;
       tell(game, "sell", { p, i: v, n });
       if (netWorth(game, p) <= 0) endTurn(game);
+      return done();
+    }
+    if (type === "unbuild") {
+      if (!managing || !mine(v) || !housesOn(game, v)) return refuse();
+      game.houses[v]--;
+      player.cash += houseValue(v);
+      tell(game, "unbuild", { p, i: v, n: houseValue(v) });
       return done();
     }
 
@@ -516,9 +523,12 @@
           .filter((i) => CELLS[i].kind === "line" || !sameColor(i).some((k) => k !== i && housesOn(game, k)))
           .sort((a, b) => worth(game, p, a) / CELLS[a].price - worth(game, p, b) / CELLS[b].price || CELLS[a].price - CELLS[b].price);
         if (spare.length) return { type: "sell", v: spare[0] };
+        const built = cellsOf(game, p).filter((i) => housesOn(game, i)).sort((a, b) => housesOn(game, a) - housesOn(game, b))[0];
+        if (built !== undefined) return { type: "unbuild", v: built };
       }
+      // Finisce una città prima di passare all'altra: è la terza casa che rende davvero
       const site = OWNABLE.filter((i) => canBuild(game, p, i) && player.cash - houseCost(i) >= 180)
-        .sort((a, b) => housesOn(game, a) - housesOn(game, b) || CELLS[b].price - CELLS[a].price)[0];
+        .sort((a, b) => housesOn(game, b) - housesOn(game, a) || CELLS[b].price - CELLS[a].price)[0];
       if (site !== undefined) return { type: "build", v: site };
     }
     if (game.phase === "roll") return { type: "roll" };
@@ -564,6 +574,6 @@
     GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
     CELLS, SIZE, JAIL, OWNABLE, CARDS,
     newGame, act, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
-    rentOf, LINE_RENT, houseCost, sellValue, canBuild
+    rentOf, LINE_RENT, houseCost, sellValue, houseValue, canBuild
   };
 })();

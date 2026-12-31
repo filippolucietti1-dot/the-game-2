@@ -179,7 +179,7 @@
   const stepMs = (e) => (e.n > 6 ? 85 : 190);
   const DURATION = {
     turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
-    salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, sell: () => 850,
+    salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
     rent: () => 1500, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
     put: () => 1500, offer: () => 1100, trade: () => 2300, noTrade: () => 1000, noAuction: () => 1100,
     secret: () => 800, again: () => 850, out: () => 1900, over: () => 300
@@ -217,6 +217,12 @@
       shown.houses[e.i] = (shown.houses[e.i] || 0) + 1;
       floatCash(e.p, e.n);
       tune([220, 330, 440], 90);
+    }
+    if (e.t === "unbuild") {
+      shown.cash[e.p] += e.n;
+      shown.houses[e.i]--;
+      floatCash(e.p, e.n);
+      tune([440, 330, 220], 90);
     }
     if (e.t === "sell") {
       shown.cash[e.p] += e.n;
@@ -368,7 +374,7 @@
       return [
         btn("pass", "PASSO", 116, 204, 78, 26, "grey", () => move("pass"), { size: 11 }),
         btn("buy", "COMPRA", 202, 204, 78, 26, "blue", () => move("buy"), { size: 11 }),
-        ...mine(143, 246, 110)
+        ...mine(143, 249, 110)
       ];
     }
     if (game.phase === "auction") {
@@ -419,17 +425,17 @@
     const p = mySeat();
     const close = (x, w) => btn("close", "CHIUDI", x, 204, w, 26, "grey", () => { overlay = deedFrom; }, { size: 10 });
     if (!canManage() || BANKROLL.ownerOf(game, deed) !== p) return [close(159, 78)];
-    const isCity = CELLS[deed].kind === "city";
-    const locked = isCity && BANKROLL.sameColor(deed).some((k) => k !== deed && BANKROLL.housesOn(game, k));
-    const sell = (x, w) => btn("sell", "VENDI", x, 204, w, 26, "red", locked ? null : () => {
+    const sell = (label, x, y, w, h, size) => btn("sell", label, x, y, w, h, "red", () => {
       move("sell", deed);
       overlay = "";
-    }, { size: 10 });
-    if (!isCity) return [sell(116, 78), close(202, 78)];
-    return [
-      sell(113, 54), close(171, 54),
-      btn("build", "CASA", 229, 204, 54, 26, "blue", BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 10 })
-    ];
+    }, { size });
+    const all = money(BANKROLL.sellValue(game, deed));
+    if (CELLS[deed].kind !== "city") return [sell(`VENDI  +${all}`, 113, 204, 100, 26, 9.5), close(219, 64)];
+    const houses = BANKROLL.housesOn(game, deed);
+    const build = btn("build", houses < BANKROLL.MAX_HOUSES ? `CASA  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
+      BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 9 });
+    const undo = btn("unbuild", `TOGLI CASA  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, { size: 8 });
+    return [undo, build, sell(`${houses ? "VENDI TUTTO" : "VENDI"}  +${all}`, 113, 215, 83, 23, 8), { ...close(200, 83), y: 215, h: 23, size: 9 }];
   }
 
   function press(id) {
@@ -588,6 +594,7 @@
     bail(e) { drawBig(e.p, "PAGA: ESCE AL PROSSIMO GIRO", money(e.n), "#c22338"); },
     buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
     build(e) { drawDeal(e, "NUOVA CASA!"); },
+    unbuild(e) { drawDeal(e, "CASA VENDUTA"); },
     sell(e) { drawDeal(e, `VENDE ${who(e.p).toUpperCase()}`); },
     rent(e) {
       const mine = e.p === mySeat();
@@ -673,7 +680,7 @@
   function drawDeal(e, head) {
     const cell = CELLS[e.i];
     title(head, 92, 14);
-    B.drawTile(c, e.i, MID - 52, 108, 104, 50, e.t === "build" ? shown.houses[e.i] : 0);
+    B.drawTile(c, e.i, MID - 52, 108, 104, 50, ["build", "unbuild"].includes(e.t) ? shown.houses[e.i] : 0);
     title(`${e.n > 0 ? "+" : ""}${money(e.n)}`, 192, 18, e.n > 0 ? "#2a9d4a" : "#c22338");
     if (e.t === "buy" && cell.kind === "city" && BANKROLL.sameColor(e.i).every((k) => shown.own[k] === e.p)) title(`Tutto il colore: affitto x${BANKROLL.sameColor(e.i).length} e può costruire!`, 213, 10, "#b3541e");
   }
@@ -829,7 +836,7 @@
   function drawPlay(t) {
     B.drawBoard(c, shown.own, shown.houses);
     const e = now1 && now1.e;
-    const spot = overlay === "deed" ? deed : e && ["buy", "rent", "build", "sell", "poor"].includes(e.t) ? e.i : idle() && game.phase === "buy" ? game.players[game.turn].pos : -1;
+    const spot = overlay === "deed" ? deed : e && ["buy", "rent", "build", "unbuild", "sell", "poor"].includes(e.t) ? e.i : idle() && game.phase === "buy" ? game.players[game.turn].pos : -1;
     if (spot >= 0) B.drawGlow(c, spot, t);
     c.save();
     ART.roundRect(c, PANEL.x, PANEL.y, PANEL.w, PANEL.h, 6);
