@@ -68,7 +68,7 @@
 
   function newFx() {
     return {
-      dealAt: -9999, said: {}, laid: [], sweep: null, trickAt: 0, resultAt: 0, handX: {}, turnMine: -9999, dark: 0, motto: "", mottoAt: -9999,
+      dealAt: -9999, said: {}, laid: [], sweep: null, trickAt: 0, resultAt: 0, handX: {}, turnMine: -9999, aceAt: -9999, dark: 0, motto: "", mottoAt: -9999,
       banner: "", bannerAt: -9999, tickAt: 0, introAt: -9999, endAt: 0, bits: [], cues: {}, lastT: 0
     };
   }
@@ -313,7 +313,7 @@
     const phase = game.phase;
     if (phase === "over" || phase === "done") later(pace(4600), step);
     else if (phase === "flip") later(pace(1500), step);
-    else if (phase === "trick") later(pace(game.cards === 1 ? 4700 : 1700), step);
+    else if (phase === "trick") later(pace((game.cards === 1 ? 4700 : 1700) + (game.trick.some((q) => q.card === BISCA.ACE) ? 600 : 0)), step);
     else if (phase === "play" && game.played.length === 0) later(pace(1300), step); // si leggono le dichiarazioni
     else later(pace(300), step);
   }
@@ -796,6 +796,7 @@
       fx.sweep = null;
       fx.handX = {};
       fx.turnMine = -9999;
+      fx.aceAt = -9999;
       fx.resultAt = 0;
       fx.sparked = false;
       if (wait) startIntro();
@@ -832,8 +833,13 @@
           }
         }
       }
+      // L'asso di denari si fa sentire quando tocca il tavolo, o quando nella mano da 1 si sceglie quanto vale
+      const ace = g1.trick.findIndex((q) => q.card === BISCA.ACE);
+      if (ace >= 0 && g1.phase !== "ace" && (ace >= g0.trick.length || g0.phase === "ace")) {
+        playAce(g1.trick[ace].high, ace >= g0.trick.length ? fx.laid[ace] + 300 : Math.max(now() + 150, fx.turnMine + TURN_CARD_MS + 250));
+      }
       if (g1.phase === "trick" && g0.phase !== "trick") {
-        const wait = Math.max(g0.phase === "flip" ? g1.trick.length * 130 + 500 : 420, fx.turnMine + TURN_CARD_MS + 350 - now());
+        const wait = Math.max(fx.aceAt + 800 - now(), g0.phase === "flip" ? g1.trick.length * 130 + 500 : 420, fx.turnMine + TURN_CARD_MS + 350 - now());
         fx.trickAt = now() + wait;
         const won = g1.trick[g1.best].id === me;
         setTimeout(() => tune(won ? [587, 784] : [330, 392], 80, "triangle"), wait);
@@ -860,6 +866,23 @@
         if (!introOn()) setTimeout(() => tune([660, 880], 90, "triangle"), shown ? Math.max(0, turnSeen.at - now()) : 0);
       }
     }
+  }
+
+  // Asso di denari: alto è un colpo sul tavolo con lampo d'oro e monete, basso si affloscia
+  function playAce(high, at) {
+    fx.aceAt = at;
+    const wait = at - now();
+    if (high) {
+      setTimeout(() => { if (active) beep(62, 0.28, "triangle", 0.2); }, wait);
+      setTimeout(() => { if (active) beep(95, 0.12, "square", 0.05); }, wait);
+      setTimeout(() => tune([784, 988, 1175, 1568], 60, "triangle"), wait + 60);
+    } else [294, 277, 262, 196].forEach((f, i) => setTimeout(() => { if (active) beep(f, i === 3 ? 0.3 : 0.12, "triangle", 0.08); }, wait + 80 + i * 140));
+    setTimeout(() => {
+      const i = active && view && view.game ? view.game.trick.findIndex((q) => q.card === BISCA.ACE) : -1;
+      if (i < 0) return;
+      const x = rowX(i) + ROW.w / 2;
+      if (high) for (let k = 0; k < 14; k++) fx.bits.push(coinBit(x, ROW.y + 24, (Math.random() - 0.5) * 260, -70 - Math.random() * 120));
+    }, wait);
   }
 
   // Secondi dal risultato: quando si spezzano i cuori e quanto ci mettono a cadere
@@ -1393,6 +1416,22 @@
       if (!landed[i]) return;
       if (best < 0 || BISCA.power(q.card, q.high) > BISCA.power(game.trick[best].card, game.trick[best].high)) best = i;
     });
+    // Secondi da quando l'asso di denari ha detto quanto vale
+    const aceAt = game.trick.findIndex((q) => q.card === BISCA.ACE);
+    const aceS = aceAt >= 0 && game.phase !== "ace" ? (t - fx.aceAt) / 1000 : -1;
+    const slam = aceS >= 0 && game.trick[aceAt].high ? aceS : -1;
+    if (slam >= 0 && slam < 1.6) {
+      const x = rowX(aceAt) + ROW.w / 2;
+      const y = ROW.y + ROW.h / 2;
+      ART.drawRays(c, x, y, 70 + 50 * clamp(slam / 0.25), slam * 1.2, clamp((1.6 - slam) / 0.7));
+      if (slam < 0.5) {
+        c.strokeStyle = `rgba(255, 224, 138, ${1 - slam / 0.5})`;
+        c.lineWidth = 5 * (1 - slam / 0.5) + 0.5;
+        c.beginPath();
+        c.ellipse(x, y + 8, 24 + slam * 260, 16 + slam * 130, 0, 0, Math.PI * 2);
+        c.stroke();
+      }
+    }
     game.trick.forEach((q, i) => {
       const k = clamp((t - (fx.laid[i] || -9999)) / 300);
       const from = slotOf(q.id);
@@ -1402,9 +1441,15 @@
       const turn = last(q) ? clamp((t - fx.turnMine) / TURN_CARD_MS) : 1;
       // Nell'attesa la mia carta si solleva piano
       const rise = last(q) && turn < 1 ? clamp((t - fx.turnMine + SUSPENSE_MS) / SUSPENSE_MS) : 0;
+      const isAce = i === aceAt && game.phase !== "ace";
+      const limp = isAce && !q.high ? clamp(aceS / 0.55) : 0;
+      // L'asso alto arriva dall'alto e picchia, le altre carte sul tavolo saltano
+      const big = isAce && q.high && aceS < 0 ? clamp(1 + aceS / 0.25) : slam >= 0 && isAce ? clamp(1 - slam / 0.12) : 0;
+      const jump = slam >= 0 && slam < 0.35 && !isAce ? Math.sin((slam / 0.35) * Math.PI) * 7 : 0;
       const fx0 = from !== MY_SLOT ? from.x : game.cards > 1 ? 240 : SECRET.x + SECRET.w / 2;
-      CARDS.drawCard(c, q.card, fx0 - ROW.w / 2 + (x - fx0 + ROW.w / 2) * ease(k), from.y - 30 + (ROW.y - from.y + 30) * ease(k) - (lead ? 3 : 0), ROW.w, ROW.h, {
-        glow: waiting ? "#4cc9f0" : lead ? GOLD : rise > 0 ? "#fdfcf8" : "", halo: rise * 0.8, flip: turn, scale: 1 + rise * 0.18,
+      CARDS.drawCard(c, q.card, fx0 - ROW.w / 2 + (x - fx0 + ROW.w / 2) * ease(k), from.y - 30 + (ROW.y - from.y + 30) * ease(k) - (lead ? 3 : 0) - jump, ROW.w, ROW.h, {
+        glow: waiting ? "#4cc9f0" : limp ? "" : lead ? GOLD : rise > 0 ? "#fdfcf8" : "", limp,
+        halo: slam >= 0 && isAce ? clamp(1.6 - slam) : rise * 0.8, flip: turn, scale: 1 + rise * 0.18 + big * 0.5,
         dim: game.phase === "trick" && t > fx.trickAt && !lead ? 0.65 : 0
       });
       if (k < 1) return;
@@ -1771,6 +1816,8 @@
     // Quando si spezza un cuore il tavolo trema un attimo
     const hit = view && view.f === "play" && view.game.result && Object.values(view.game.result.lost).some((n) => n > 0) ? (t - fx.resultAt) / 1000 - BREAK_AT : -1;
     c.save();
+    const slam = view && view.f === "play" && view.game.trick.some((q) => q.card === BISCA.ACE && q.high) && view.game.phase !== "ace" ? (t - fx.aceAt) / 1000 : -1;
+    if (slam > 0 && slam < 0.25) c.translate(0, Math.sin(slam * 75) * 2.5 * (1 - slam / 0.25));
     if (hit > 0 && hit < 0.3) c.translate(Math.sin(hit * 75) * 2 * (1 - hit / 0.3), 0);
     CARDS.drawRoom(c, t / 1000, fx.dark);
     if (!view) drawNotice();
@@ -1778,6 +1825,20 @@
     else if (view.f === "end") drawEnd(t);
     else drawTable(t);
     c.restore();
+    if (slam > 0 && slam < 0.4) {
+      // Lampo d'oro, morbido: si vede ma non acceca
+      const k = 1 - slam / 0.4;
+      const x = rowX(view.game.trick.findIndex((q) => q.card === BISCA.ACE)) + ROW.w / 2;
+      const g = c.createRadialGradient(x, ROW.y + 27, 8, x, ROW.y + 27, 300);
+      g.addColorStop(0, `rgba(255, 236, 170, ${0.7 * k})`);
+      g.addColorStop(0.4, `rgba(255, 200, 90, ${0.3 * k})`);
+      g.addColorStop(1, "rgba(255, 180, 60, 0)");
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.fillStyle = g;
+      c.fillRect(0, 0, W, H);
+      c.restore();
+    }
 
     drawBits();
     if (view && view.f === "play" && t - fx.bannerAt < BANNER_MS) {

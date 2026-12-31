@@ -95,10 +95,13 @@
       });
       c.globalAlpha = alpha;
     }
-    c.fillStyle = "rgba(0, 0, 0, 0.3)";
-    roundRect(c, -w / 2 + 1, -h / 2 + 2, w, h, w * 0.08);
-    c.fill();
-    c.drawImage(cache.get(key), -w / 2, -h / 2, w, h);
+    if (!opts.limp) {
+      c.fillStyle = "rgba(0, 0, 0, 0.3)";
+      roundRect(c, -w / 2 + 1, -h / 2 + 2, w, h, w * 0.08);
+      c.fill();
+    }
+    if (opts.limp) drawLimp(c, cache.get(key), w, h, opts.limp);
+    else c.drawImage(cache.get(key), -w / 2, -h / 2, w, h);
     if (opts.glow) {
       c.strokeStyle = opts.glow;
       c.lineWidth = 2.2;
@@ -106,6 +109,29 @@
       c.stroke();
     }
     c.restore();
+  }
+
+  // Carta che si affloscia: a strisce, la parte alta si piega di lato e cala. k da 0 a 1, con un piccolo rimbalzo
+  function drawLimp(c, img, w, h, k) {
+    const bend = k < 0.6 ? (k / 0.6) * 1.18 : 1.18 - 0.18 * ((k - 0.6) / 0.4);
+    const n = 54;
+    const rows = img.height / n;
+    const step = h / n;
+    let x = 0;
+    let y = h / 2;
+    for (let i = n - 1; i >= 0; i--) {
+      const up = 1 - (i + 0.5) / n; // 0 in basso, 1 in cima
+      const a = up * up * 1.2 * bend;
+      c.save();
+      c.translate(x, y);
+      c.rotate(a);
+      // Ogni striscia copre anche un pezzo di quella sotto, così non restano fessure
+      const tall = Math.min(2.4, n - i);
+      c.drawImage(img, 0, rows * i, img.width, rows * tall, -w / 2, -step, w, step * tall);
+      c.restore();
+      x += Math.sin(a) * step;
+      y -= Math.cos(a) * step;
+    }
   }
 
   // La carta di un amico nel finale: vincitore vestito da re di denari, gli altri con il posto
