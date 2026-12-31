@@ -166,7 +166,7 @@
       // | "accept" (scelgo l'offerta) | "over"
       phase: "roll",
       actor: 0,              // chi deve decidere adesso (nelle offerte dell'Asta non è chi ha il turno)
-      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, landed: false, out: false, place: 0 })),
+      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, out: false, place: 0 })),
       own: {},
       houses: {},
       deck: newDeck(),
@@ -258,9 +258,9 @@
     game.die = 0;
     tell(game, "turn", { p: next });
     const inside = game.players[next];
-    game.phase = inside.jail ? "jail" : "roll";
-    // Ultimo turno fermo: non c'è più niente da pagare
-    if (inside.jail === 1) stayInside(game, next);
+    game.phase = "roll";
+    // In prigione si paga solo appena arrivati: poi i turni si saltano da soli
+    if (inside.jail) stayInside(game, next);
   }
 
   function stayInside(game, p) {
@@ -316,7 +316,6 @@
     }
     if (cell.kind === "jail") {
       player.jail = JAIL_TURNS;
-      player.landed = true;
       tell(game, "jail", { p });
       game.phase = "jail";
       return;
@@ -415,19 +414,15 @@
     }
 
     if (game.phase === "jail") {
-      const landed = player.landed;
       if (type === "bail") {
         if (player.cash < BAIL) return refuse();
         player.jail = 0;
-        player.landed = false;
         pay(game, p, -BAIL, "bail");
         endTurn(game, true);
         return done();
       }
       if (type !== "stay") return refuse();
-      player.landed = false;
-      if (landed) endTurn(game);
-      else stayInside(game, p);
+      endTurn(game);
       return done();
     }
     if (game.phase === "roll") {

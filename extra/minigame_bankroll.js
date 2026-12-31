@@ -944,7 +944,7 @@
       ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto sale e puoi costruire fino a 3 case."]],
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
-      ["PRIGIONE", ["Tre turni fermo, oppure paghi 150 $ ed esci al giro dopo."]],
+      ["PRIGIONE", ["Tre turni fermo, oppure paghi subito 150 $ ed esci al giro dopo."]],
       ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]]
     ].reduce((y, [head, lines]) => {
       B.text(c, head, 34, y, 9.4, "#c22338", "left");
