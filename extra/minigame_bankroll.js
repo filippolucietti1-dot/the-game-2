@@ -51,6 +51,7 @@
   let now1 = null;                // il fatto in corso: { e, at, dur }
   let overlay = "";               // "" | "help" | "quit" | "mine" (le mie proprietà) | "deed" (scheda)
   let deed = -1;                  // casella della scheda aperta
+  let table = null;               // l'asta in corso: { p, i, offers, no, done }
   let botAt = 0;                  // quando il computer farà la sua mossa
   let focusId = "";
   let bits = [];                  // banconote e coriandoli
@@ -94,6 +95,7 @@
     overlay = "";
     queue = [];
     now1 = null;
+    table = null;
     bits = [];
     floats = [];
     sync();
@@ -164,7 +166,7 @@
     }
     if (game.actor === mySeat()) return;
     if (!botAt) {
-      botAt = t + (game.phase === "roll" ? 120 : 700) * pace();
+      botAt = t + ({ roll: 120, offer: 900, accept: 1700 }[game.phase] || 700) * pace();
       return;
     }
     if (t < botAt) return;
@@ -180,12 +182,12 @@
   const DURATION = {
     turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
     salary: () => 650, cash: () => 700, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
-    rent: () => 1500, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
-    put: () => 1500, offer: () => 1100, trade: () => 2300, noTrade: () => 1000, noAuction: () => 1100,
-    secret: () => 800, again: () => 850, out: () => 1900, over: () => 300
+    rent: () => 2000, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3200,
+    auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 1900, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
+    secret: () => 800, again: () => 850, out: () => 500, over: () => 300
   };
   // Questi si possono saltare con un tocco
-  const SKIP = ["card", "rent", "trade", "put", "offer", "out", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
+  const SKIP = ["card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
 
   function floatCash(p, n) {
     floats.push({ p, n, at: now() });
@@ -193,13 +195,27 @@
   }
 
   function begin(e) {
+    if (["turn", "again"].includes(e.t)) table = null;
+    if (e.t === "auction") tune([330, 0, 330, 494], 130, "square");
+    if (e.t === "put") {
+      table = { p: e.p, i: e.i, offers: {}, no: {}, done: null };
+      tune([392, 523], 90, "triangle");
+    }
+    if (e.t === "offer") {
+      table.offers[e.p] = e.i;
+      tune([523, 659], 70, "triangle");
+    }
+    if (e.t === "noOffer") {
+      table.no[e.p] = true;
+      beep(220, 0.08, "triangle");
+    }
     if (e.t === "turn") {
       shown.turn = e.p;
       shown.round = e.round;
       if (e.p === mySeat()) tune([523, 784], 100, "triangle");
     }
     if (e.t === "roll") shown.die = e.n;
-    if (e.t === "salary" || e.t === "cash" || e.t === "bail") {
+    if (["salary", "cash", "bail", "bonus"].includes(e.t)) {
       shown.cash[e.p] += e.n;
       floatCash(e.p, e.n);
       if (e.t === "bail") shown.jail[e.p] = 0;
@@ -233,13 +249,19 @@
     if (e.t === "rent") {
       shown.cash[e.p] -= e.n;
       floatCash(e.p, -e.n);
-      for (let k = 0; k < Math.min(12, 3 + Math.floor(e.n / 40)); k++) bits.push(rentBill(e, k));
     }
     if (e.t === "card") tune([587, 740, 880], 80, "triangle");
     if (e.t === "jail") tune([196, 165, 131], 140);
     if (e.t === "again") tune([784, 988], 80);
     if (e.t === "trade") tune([523, 659, 784, 1047], 110, "triangle");
-    if (e.t === "out") tune([330, 294, 247, 196, 147], 150, "sawtooth");
+    if (e.t === "out") {
+      shown.out[e.p] = true;
+      Object.keys(shown.own).forEach((i) => {
+        if (shown.own[i] !== e.p) return;
+        delete shown.own[i];
+        delete shown.houses[i];
+      });
+    }
     if (e.t === "secret") tune([440, 415], 120, "triangle");
   }
 
@@ -255,14 +277,7 @@
     if (e.t === "trade") {
       shown.own[e.i] = e.to;
       shown.own[e.j] = e.p;
-    }
-    if (e.t === "out") {
-      shown.out[e.p] = true;
-      Object.keys(shown.own).forEach((i) => {
-        if (shown.own[i] !== e.p) return;
-        delete shown.own[i];
-        delete shown.houses[i];
-      });
+      table.done = e;
     }
     if (!queue.length) sync(e.t === "roll" ? e.n : 0);
   }
@@ -274,11 +289,6 @@
 
   const plateY = (p) => 34 + p * 49;
 
-  function rentBill(e, k) {
-    const [x, y] = B.trackAt(e.i);
-    return { bill: true, x0: x, y0: y - 12, x1: 417, y1: plateY(e.to) + 23, at: now() + 250 + k * 55, dur: 620, spin: k * 1.7 };
-  }
-
   function burst(x, y, count, color) {
     for (let i = 0; i < count; i++) {
       const a = Math.random() * Math.PI * 2;
@@ -289,7 +299,6 @@
 
   function updateBits(dt, t) {
     bits = bits.filter((b) => {
-      if (b.bill) return t < b.at + b.dur;
       b.life -= dt;
       b.vy += (b.rain ? 18 : 170) * dt;
       b.x += b.vx * dt;
@@ -378,27 +387,30 @@
       ];
     }
     if (game.phase === "auction") {
-      return [...tiles(BANKROLL.tradable(game, p), "put", (i) => move("put", i)), btn("pass", "LASCIA PERDERE", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })];
+      return [...tiles(BANKROLL.tradable(game, p), "put", (i) => move("put", i)), passBtn()];
     }
     if (game.phase === "offer") {
-      return [...tiles(BANKROLL.tradable(game, p), "offer", (i) => move("offer", i)), btn("pass", "NON OFFRO NIENTE", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })];
+      return [...tiles(BANKROLL.tradable(game, p), "offer", (i) => move("offer", i), 122, 100), passBtn()];
     }
     if (game.phase === "accept") {
       const list = Object.keys(game.auction.offers).map(Number);
       return [
-        ...list.map((k, i) => btn(`accept${k}`, "SCAMBIO", MID - (list.length * 80 - 8) / 2 + i * 80, 168, 72, 24, "green", () => move("accept", k), { size: 9.5 })),
-        btn("pass", "RIFIUTO TUTTO", 138, 200, 120, 21, "grey", () => move("pass"), { size: 9 })
+        ...list.map((k) => btn(`accept${k}`, "SCAMBIO", seatX(k) - 34, 194, 68, 24, "green", () => move("accept", k), { size: 9.5 })),
+        passBtn()
       ];
     }
     return [];
   }
 
+  // Come su Plato: nell'asta si passa col pulsante rosso in alto a destra
+  const passBtn = () => btn("pass", "PASSO", 262, 68, 56, 20, "red", () => move("pass"), { size: 9.5 });
+
   // Elenco di proprietà da toccare: al massimo 24, quindi le righe si stringono se sono tante
-  function tiles(list, id, pick) {
+  function tiles(list, id, pick, from = 100, room = 94) {
     const rows = Math.ceil(list.length / 5);
     const h = rows > 4 ? 17 : 22;
     const gap = rows > 4 ? 3 : 4.5;
-    const top = 100 + Math.max(0, (94 - rows * (h + gap)) / 2);
+    const top = from + Math.max(0, (room - rows * (h + gap)) / 2);
     return list.map((i, k) => {
       const row = Math.floor(k / 5);
       const inRow = Math.min(5, list.length - row * 5);
@@ -596,13 +608,23 @@
     build(e) { drawDeal(e, shown.houses[e.i] === 3 ? "NUOVO ALBERGO!" : "NUOVA CASA!"); },
     unbuild(e) { drawDeal(e, shown.houses[e.i] === 2 ? "ALBERGO VENDUTO" : "CASA VENDUTA"); },
     sell(e) { drawDeal(e, `VENDE ${who(e.p).toUpperCase()}`); },
-    rent(e) {
+    rent(e, k) {
       const mine = e.p === mySeat();
-      face(e.p, 126, 118, 22);
-      face(e.to, 270, 118, 22);
-      B.poly(c, [[176, 113], [206, 113], [206, 106], [221, 118], [206, 130], [206, 123], [176, 123]], "#8fa3b0");
-      title(money(e.n), 174, 24, "#c22338");
-      title(`${mine ? "Paghi" : `${who(e.p)} paga`} l'affitto di ${CELLS[e.i].name}`, 199, 10.5, SOFT);
+      const go = clamp((k - 0.14) / 0.56);
+      B.drawTile(c, e.i, MID - 46, 72, 92, 38, shown.houses[e.i] || 0);
+      const shake = go > 0 && go < 1 ? Math.sin(k * 90) * 1.2 : 0;
+      face(e.p, 118 + shake, 150, 23);
+      face(e.to, 278, 150, 23 + (go > 0.3 && go < 1 ? Math.abs(Math.sin(k * 40)) * 1.5 : 0));
+      // Le banconote passano di mano: più è caro, più sono
+      const count = Math.min(12, 3 + Math.floor(e.n / 60));
+      for (let i = 0; i < count; i++) {
+        const m = clamp((go * (count + 5) - i) / 5);
+        if (m > 0 && m < 1) B.drawBill(c, 134 + 128 * ease(m), 150 - Math.sin(m * Math.PI) * (20 + (i % 3) * 7), 8, i + m * 8);
+      }
+      const paid = Math.round(e.n * go / 5) * 5;
+      B.text(c, go < 1 ? `-${money(paid)}` : `-${money(e.n)}`, 118, 192, 12.5, "#c22338");
+      B.text(c, go < 1 ? `+${money(paid)}` : `+${money(e.n)}`, 278, 192, 12.5, "#2a9d4a");
+      title(mine ? `Paghi l'affitto a ${who(e.to)}` : e.to === mySeat() ? `${who(e.p)} ti paga l'affitto` : `${who(e.p)} paga l'affitto a ${who(e.to)}`, 214, 11, SOFT);
     },
     poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
     jail(e) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`); },
@@ -623,27 +645,25 @@
       B.text(c, sub, 0, 50, 14, n ? (n > 0 ? "#2a9d4a" : "#c22338") : "#3a86d8");
       c.restore();
     },
-    put(e) {
-      title(`${who(e.p).toUpperCase()} METTE ALL'ASTA`, 96, 13);
-      B.drawTile(c, e.i, MID - 48, 118, 96, 44, 0);
-      title("Cosa offrono gli altri?", 194, 11, SOFT);
+    auction(e, k) {
+      const hit = Math.abs(Math.sin(clamp(k / 0.55) * Math.PI * 2));
+      c.save();
+      c.translate(MID, 142);
+      c.rotate(-0.5 * hit);
+      B.drawIcon(c, "auction", 0, -52, 2.1);
+      c.restore();
+      title("ASTA!", 174, 20);
+      title(`${money(BANKROLL.TRADE_BONUS)} a testa a chi si scambia una proprietà`, 199, 10.5, SOFT);
     },
-    offer(e) {
-      face(e.p, MID, 108, 20);
-      title(`${who(e.p)} offre`, 152, 12, SOFT);
-      B.drawTile(c, e.i, MID - 40, 164, 80, 34, 0);
+    put(e, k) { drawTable(1 - ease(clamp(k / 0.35))); },
+    offer() { drawTable(0); },
+    noOffer() { drawTable(0); },
+    bonus() { drawTable(0); },
+    trade(e, k) { drawTable(0, e, ease(clamp((k - 0.15) / 0.5))); },
+    noTrade() {
+      if (table) drawTable(0);
+      else drawIconScene("auction", "ASTA", "Nessuno scambio");
     },
-    trade(e, k) {
-      const m = ease(clamp((k - 0.2) / 0.45));
-      title("AFFARE FATTO!", 88, 15, "#2a9d4a");
-      face(e.p, 124, 126, 20);
-      face(e.to, 272, 126, 20);
-      const arc = Math.sin(m * Math.PI) * 14;
-      B.drawTile(c, e.i, 92 + 148 * m, 160 - arc, 64, 28, 0);
-      B.drawTile(c, e.j, 240 - 148 * m, 160 + arc, 64, 28, 0);
-      title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 213, 11, SOFT);
-    },
-    noTrade() { drawIconScene("auction", "ASTA", "Nessuno scambio"); },
     noAuction() { drawIconScene("auction", "ASTA", "Non c'è niente da scambiare"); },
     secret() {
       B.box(c, MID - 34, 90, 68, 68, 10, "#241f33", 2.4, GOLD);
@@ -654,22 +674,71 @@
       B.drawDie(c, 6, MID, 132, 50);
       title(e.p === mySeat() ? "SEI! TIRI ANCORA" : `SEI! ${who(e.p).toUpperCase()} RITIRA`, 196, 14);
     },
-    out(e, k) {
-      face(e.p, MID, 124, 30, k > 0.35);
-      if (k > 0.35) {
-        c.save();
-        c.translate(MID, 124);
-        c.rotate(-0.16);
-        const s = 1 + (1 - clamp((k - 0.35) / 0.1)) * 0.8;
-        c.scale(s, s);
-        B.box(c, -62, -14, 124, 28, 4, "#ffffff", 2.4, "#c22338");
-        B.text(c, "BANCAROTTA", 0, 6, 16, "#c22338");
-        c.restore();
-      }
-      title(`${who(e.p)} è fuori: le sue proprietà tornano libere`, 196, 10.5, SOFT);
-    },
+    out() { drawColosseum(); },
     over() { drawColosseum(); }
   };
+
+  // Il tavolo dell'asta: in alto la proprietà in gioco, sotto un posto per ogni avversario.
+  // drop = quanto manca all'arrivo della proprietà; deal, m = scambio in corso
+  const rivals = () => BANKROLL.alive(game).filter((k) => k !== table.p);
+  const seatX = (k) => MID + (rivals().indexOf(k) - (rivals().length - 1) / 2) * 80;
+
+  function drawTable(drop, deal = null, m = 0) {
+    const { p, i, offers, no, done } = table;
+    const over = now1 && now1.e.t === "noTrade";
+    const head = done || (deal && m === 1) ? "AFFARE FATTO!" : over ? "NESSUNO SCAMBIO"
+      : idle() && game.phase === "accept" ? (p === mySeat() ? "QUALE PRENDI?" : `${who(p).toUpperCase()} SCEGLIE...`)
+        : p === mySeat() ? "METTI ALL'ASTA" : `${who(p).toUpperCase()} METTE ALL'ASTA`;
+    B.text(c, head, 82, 82, 11.5, head === "AFFARE FATTO!" ? "#2a9d4a" : INK2, "left", 172);
+    face(p, MID - 52, 111, 15);
+    drawSlot(MID - 30, 94, 84, 34);
+    B.rect(c, 90, 138, 216, 1.2, "rgba(20, 40, 60, 0.14)");
+    const deciding = idle() && game.phase === "offer" ? game.actor : -1;
+    const winner = done ? done.to : deal ? deal.to : -1;
+    // Il computer fa finta di pensarci: la luce passa da un'offerta all'altra
+    const list = Object.keys(offers).map(Number);
+    const eye = idle() && game.phase === "accept" && p !== mySeat() ? list[Math.floor(now() / 260) % list.length] : -1;
+    rivals().forEach((k) => {
+      const x = seatX(k);
+      const off = no[k] || (winner >= 0 && k !== winner);
+      face(k, x, 156, 12.5, off);
+      if (eye === k) B.box(c, x - 36, 169, 72, 28, 6, "#ffd166");
+      drawSlot(x - 33, 172, 66, 22);
+      if (deciding === k) title3(".".repeat(1 + Math.floor(now() / 260) % 3), x, 187);
+      if (no[k]) B.text(c, "PASSA", x, 186.5, 9, SOFT);
+      if (offers[k] !== undefined && !(k === winner)) {
+        c.save();
+        if (off) c.globalAlpha *= 0.4;
+        B.drawTile(c, offers[k], x - 33, 172, 66, 22, 0);
+        c.restore();
+      }
+    });
+    const up = [MID - 30, 94, 84, 34];
+    if (winner < 0) {
+      B.drawTile(c, i, up[0], up[1] - drop * 40, up[2], up[3], 0);
+      return;
+    }
+    // Le due proprietà si scambiano di posto
+    const q = done ? 1 : m;
+    const down = [seatX(winner) - 33, 172, 66, 22];
+    const mid = (a, b) => a.map((v, n) => v + (b[n] - v) * q);
+    const bow = Math.sin(q * Math.PI) * 26;
+    const [ax, ay, aw, ah] = mid(up, down);
+    const [bx, by, bw, bh] = mid(down, up);
+    B.drawTile(c, i, ax + bow, ay, aw, ah, 0);
+    B.drawTile(c, offers[winner], bx - bow, by, bw, bh, 0);
+    if (q === 1) title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 213, 11.5, "#2a9d4a");
+  }
+
+  const title3 = (str, x, y) => B.text(c, str, x, y, 16, SOFT);
+
+  function drawSlot(x, y, w, h) {
+    B.box(c, x, y, w, h, 4, "rgba(255, 255, 255, 0.55)");
+    c.save();
+    c.setLineDash([4, 3]);
+    B.box(c, x, y, w, h, 4, null, 1, "#8fa3b0");
+    c.restore();
+  }
 
   function drawBig(p, head, big, color, size = 24) {
     face(p, MID, 106, 24);
@@ -705,9 +774,13 @@
     const p = game.actor;
     const mine = p === mySeat();
     const player = game.players[p];
+    if (!mine && table) {
+      drawTable(0);
+      return;
+    }
     if (!mine) {
       drawColosseum();
-      title(game.phase === "offer" ? `${who(p)} pensa a un'offerta...` : `${who(p)} ci pensa...`, 209, 11.5, SOFT);
+      title(game.phase === "auction" ? `${who(p)} sceglie cosa mettere all'asta...` : `${who(p)} ci pensa...`, 209, 11.5, SOFT);
       return;
     }
     if (game.phase === "roll") {
@@ -721,22 +794,16 @@
     }
     if (game.phase === "buy") drawColosseum();
     if (game.phase === "auction") {
-      title("ASTA: COSA METTI IN GIOCO?", 78, 12.5);
-      title("Gli altri ti offriranno una loro proprietà in cambio", 91, 8.8, SOFT);
+      B.text(c, "COSA METTI ALL'ASTA?", 82, 82, 12, INK2, "left", 172);
+      B.text(c, "Gli altri ti offrono una loro proprietà", 82, 95, 8.8, SOFT, "left", 172);
     }
     if (game.phase === "offer") {
-      title(`${who(game.turn).toUpperCase()} CEDE ${CELLS[game.auction.i].name}`, 78, 12.5);
-      title(`Cosa offri in cambio? Se accetta, ${money(BANKROLL.TRADE_BONUS)} a testa`, 91, 8.8, SOFT);
+      face(game.turn, 92, 84, 12);
+      B.drawTile(c, game.auction.i, 110, 72, 78, 25, 0);
+      B.text(c, "all'asta", 194, 88, 9.5, SOFT, "left", 62);
+      title("Cosa offri in cambio?", 115, 12);
     }
-    if (game.phase === "accept") {
-      title(`PER ${CELLS[game.auction.i].name} TI OFFRONO`, 80, 13);
-      const list = Object.keys(game.auction.offers).map(Number);
-      list.forEach((k, i) => {
-        const x = MID - (list.length * 80 - 8) / 2 + i * 80;
-        face(k, x + 36, 106, 14);
-        B.drawTile(c, game.auction.offers[k], x + 4, 130, 64, 28, 0);
-      });
-    }
+    if (game.phase === "accept") drawTable(0);
   }
 
   function drawJailFace(p) {
@@ -756,7 +823,7 @@
       face(p, 417, y + 22.5, 11.5, shown.out[p]);
       if (shown.jail[p] && !shown.out[p]) for (let x = -7; x <= 7; x += 7) B.rect(c, 417 + x - 0.8, y + 11, 1.6, 23, "#cfd8e6");
       if (shown.out[p]) {
-        B.text(c, "FUORI", 433, y + 26, 9.6, "#a8a4ae", "left");
+        B.text(c, "BANCAROTTA", 432, y + 25.5, 8, "#ff6b6b", "left", 44);
         return;
       }
       B.text(c, money(shown.cash[p]), 433, y + 21, 9.6, shown.cash[p] < 0 ? "#ff8b8b" : "#ffffff", "left", 42);
@@ -812,13 +879,6 @@
 
   function drawBits(t) {
     bits.forEach((b) => {
-      if (b.bill) {
-        const k = clamp((t - b.at) / b.dur);
-        if (k <= 0) return;
-        const m = ease(k);
-        B.drawBill(c, b.x0 + (b.x1 - b.x0) * m, b.y0 + (b.y1 - b.y0) * m - Math.sin(m * Math.PI) * 34, 7, b.spin + k * 9);
-        return;
-      }
       if (b.cash) {
         B.drawBill(c, b.x, b.y, b.size, b.spin, Math.min(1, b.life * 2));
         return;

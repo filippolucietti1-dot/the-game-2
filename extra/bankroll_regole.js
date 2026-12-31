@@ -323,6 +323,7 @@
     if (cell.kind === "auction") {
       const others = alive(game).some((k) => k !== p && tradable(game, k).length);
       if (others && tradable(game, p).length) {
+        tell(game, "auction", { p });
         game.phase = "auction";
         return;
       }
@@ -461,7 +462,8 @@
         if (!mine(v) || !canTrade(game, v)) return refuse();
         game.auction.offers[p] = v;
         tell(game, "offer", { p, i: v });
-      } else if (type !== "pass") return refuse();
+      } else if (type === "pass") tell(game, "noOffer", { p });
+      else return refuse();
       game.auction.asked.push(p);
       nextOffer(game);
       return done();
@@ -473,8 +475,8 @@
         game.own[i] = v;
         game.own[offers[v]] = p;
         tell(game, "trade", { p, to: v, i, j: offers[v] });
-        pay(game, p, TRADE_BONUS);
-        pay(game, v, TRADE_BONUS);
+        pay(game, p, TRADE_BONUS, "bonus");
+        pay(game, v, TRADE_BONUS, "bonus");
       } else if (type === "pass") tell(game, "noTrade", { p });
       else return refuse();
       endTurn(game);
