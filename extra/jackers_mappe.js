@@ -13,7 +13,9 @@
   const TALL = 3;
   const PROPS = {
     panca: LOW, altare: LOW, cassa: LOW, tavolo: LOW, scrivania: LOW, divano: LOW, vaso: LOW, banco: LOW, macerie: LOW, auto: LOW,
-    colonna: TALL, armadio: TALL, confessionale: TALL, scaffale: TALL, barile: LOW, caldaia: TALL, distributore: TALL, pianta: LOW
+    colonna: TALL, armadio: TALL, confessionale: TALL, scaffale: TALL, barile: LOW, caldaia: TALL, distributore: TALL, pianta: LOW,
+    statua: TALL, candele: LOW, fiori: LOW, acquasantiera: LOW, campana: TALL,
+    alambicco: LOW, bidone: LOW, bilancia: LOW, sacchi: LOW, bombola: LOW, pressa: TALL, centrifuga: TALL, essiccatoio: TALL
   };
 
   // ----------------------------------------
@@ -48,7 +50,18 @@
           ["scrivania", 3, 11], ["scrivania", 4, 11], ["armadio", 1, 9], ["divano", 7, 14], ["divano", 8, 14],
           ["confessionale", 26, 1], ["confessionale", 28, 1], ["confessionale", 5, 1], ["panca", 28, 5], ["panca", 29, 5],
           ["cassa", 33, 9], ["cassa", 32, 9], ["barile", 26, 14], ["colonna", 29, 12],
-          ["macerie", 8, 18], ["macerie", 27, 21], ["colonna", 13, 21], ["colonna", 22, 21], ["cassa", 2, 22], ["cassa", 33, 22]
+          ["macerie", 8, 18], ["macerie", 27, 21], ["colonna", 13, 21], ["colonna", 22, 21], ["cassa", 2, 22], ["cassa", 33, 22],
+          // statue, candele e fiori
+          ["statua", 12, 7], ["statua", 23, 7], ["statua", 12, 14], ["statua", 23, 14], ["statua", 12, 1], ["statua", 23, 1], ["statua", 1, 1],
+          ["statua", 30, 1], ["statua", 15, 17], ["statua", 20, 17], ["statua", 9, 22], ["statua", 26, 22],
+          ["acquasantiera", 14, 15], ["acquasantiera", 21, 15], ["candele", 15, 1], ["candele", 20, 1], ["candele", 34, 7], ["candele", 10, 1],
+          ["fiori", 22, 1], ["fiori", 10, 7], ["fiori", 10, 15], ["fiori", 25, 5], ["fiori", 16, 17], ["fiori", 19, 17], ["campana", 31, 12]
+        ],
+        // appesi ai muri: non bloccano nessuno
+        decor: [
+          ["quadro", 13, 4, 0], ["quadro", 15, 4, 1], ["quadro", 20, 4, 2], ["quadro", 22, 4, 3], ["rosone", 14, 0], ["quadro", 13, 0, 4], ["quadro", 22, 0, 0], ["rosone", 21, 0],
+          ["quadro", 3, 0, 1], ["quadro", 8, 0, 3], ["quadro", 3, 8, 4], ["quadro", 8, 8, 2], ["quadro", 31, 0, 0], ["quadro", 33, 0, 1], ["quadro", 27, 8, 3], ["quadro", 33, 8, 2],
+          ["quadro", 9, 16, 1], ["rosone", 13, 16], ["rosone", 22, 16], ["quadro", 26, 16, 4]
         ]
       },
       {
@@ -68,8 +81,19 @@
           ["scaffale", 14, 15], ["scaffale", 14, 16], ["scaffale", 21, 15], ["scaffale", 21, 16], ["cassa", 17, 18], ["cassa", 18, 18],
           ["barile", 12, 21], ["barile", 23, 21],
           ["caldaia", 28, 1], ["caldaia", 29, 1], ["barile", 34, 6], ["barile", 26, 6],
-          ["pianta", 5, 14], ["pianta", 6, 14], ["pianta", 5, 18], ["pianta", 6, 18],
-          ["banco", 29, 14], ["banco", 30, 14], ["banco", 27, 18], ["banco", 32, 18]
+          // attrezzatura lungo i muri (le postazioni vere sono tutte in "loot")
+          ["essiccatoio", 10, 11], ["essiccatoio", 10, 12], ["bidone", 10, 9], ["sacchi", 10, 22], ["bilancia", 1, 17], ["bombola", 1, 20],
+          ["alambicco", 25, 10], ["alambicco", 25, 11], ["alambicco", 34, 12], ["alambicco", 34, 13], ["pressa", 25, 14], ["centrifuga", 25, 20],
+          ["sacchi", 28, 22], ["sacchi", 29, 22], ["bilancia", 34, 18], ["bidone", 25, 22], ["bidone", 34, 11], ["bombola", 34, 9],
+          ["alambicco", 12, 7], ["alambicco", 23, 6], ["bidone", 23, 10], ["bidone", 12, 10], ["bombola", 23, 1],
+          ["sacchi", 15, 22], ["sacchi", 16, 22], ["bilancia", 20, 12], ["pressa", 12, 13], ["centrifuga", 23, 16],
+          ["bombola", 34, 1], ["bidone", 33, 1], ["alambicco", 25, 5], ["statua", 1, 1], ["statua", 10, 1], ["candele", 10, 7]
+        ],
+        decor: [
+          ["ventola", 7, 8], ["pannello", 9, 8], ["monitor", 31, 8], ["monitor", 32, 8], ["lavagna", 34, 8],
+          ["tubi", 13, 0], ["tubi", 14, 0], ["pannello", 16, 0], ["pericolo", 18, 0], ["ventola", 20, 0], ["tubi", 22, 0], ["tubi", 23, 0],
+          ["lavagna", 13, 11], ["pannello", 15, 11], ["pericolo", 20, 11], ["monitor", 22, 11],
+          ["tubi", 26, 0], ["tubi", 27, 0], ["ventola", 31, 0], ["pannello", 32, 0], ["quadro", 5, 0, 0], ["quadro", 8, 0, 4]
         ]
       }
     ],
@@ -78,8 +102,8 @@
       { id: "scala", label: "SCALA", a: [0, 32, 3], b: [-1, 32, 3] }
     ],
     loot: [
-      { type: "erba", floorIndex: -1, at: [[3, 12], [8, 12], [3, 16], [8, 16], [3, 20], [8, 20]] },
-      { type: "cocaina", floorIndex: -1, at: [[27, 12], [32, 12], [30, 16], [30, 20]] }
+      { type: "erba", floorIndex: -1, at: [[3, 12], [8, 12], [3, 16], [8, 16], [3, 20], [8, 20], [5, 14], [6, 14], [5, 18], [6, 18]] },
+      { type: "cocaina", floorIndex: -1, at: [[27, 12], [32, 12], [29, 14], [30, 14], [30, 16], [27, 18], [32, 18], [30, 20]] }
     ],
     tiramisu: [
       [0, 14, 2], [0, 3, 14], [0, 33, 14], [0, 4, 20], [0, 31, 20], [0, 18, 9], [0, 5, 3], [0, 33, 6], [0, 18, 18], [0, 9, 10],
@@ -104,7 +128,9 @@
       ],
       grates: [[-1, 1, 22], [-1, 34, 22], [-1, 12, 1], [-1, 18, 22]],
       // da dove rientrano i Cristiani al piano di sopra
-      church: [[0, 1, 18], [0, 34, 18], [0, 1, 14], [0, 34, 14], [0, 12, 5], [0, 23, 5]],
+      church: [
+        [0, 1, 18], [0, 34, 18], [0, 1, 14], [0, 34, 14], [0, 12, 5], [0, 23, 5], [0, 14, 22], [0, 21, 22], [0, 6, 22], [0, 30, 22], [0, 2, 7], [0, 27, 7]
+      ],
       patrol: [
         [[0, 14, 6], [0, 21, 6], [0, 21, 14], [0, 14, 14]],
         [[-1, 14, 2], [-1, 21, 2], [-1, 18, 14], [-1, 13, 18]],
@@ -218,7 +244,7 @@
       });
       fl.doors.forEach(([x, y]) => { cells[at(x, y)] = 0; });
       fl.props.forEach(([kind, x, y]) => { cells[at(x, y)] = PROPS[kind]; });
-      map.floors[fl.floorIndex] = { index: fl.floorIndex, name: fl.name, rooms: fl.rooms, doors: fl.doors, props: fl.props, cells, room };
+      map.floors[fl.floorIndex] = { index: fl.floorIndex, name: fl.name, rooms: fl.rooms, doors: fl.doors, props: fl.props, decor: fl.decor || [], cells, room };
     });
     // Le postazioni sono arredi bassi: ci si ferma accanto
     map.stations = [];

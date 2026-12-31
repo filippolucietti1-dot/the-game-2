@@ -23,6 +23,8 @@
     { id: "pompa", name: "FUCILE A POMPA", dmg: 12, wait: 0.9, spread: 14, pellets: 7, range: 4, ammo: 6, max: 12, onKill: 3, onCake: 4 }
   ];
   const CROSS = { dmg: 50, wait: 1.1, windup: 0.25, reach: 1.5, start: 1.25 };
+  // Il Cristiano giocatore: tocco = colpo veloce; tenendo premuto si carica (più lungo, fa più male, piccolo balzo)
+  const CHARGE = { tap: 0.18, windup: 0.18, wait: 0.95, full: 0.9, dmg: 25, reach: 0.8, lunge: 7, slow: 0.8 };
   const CAKE = { hp: 35, back: 14 };
   const LOOT = { erba: { time: 1.5, money: 10 }, cocaina: { time: 3, money: 30 }, confessione: { time: 2, money: 0 } };
   const TITHE = 0.2;            // la parte che si tiene il Don al confessionale
@@ -34,16 +36,17 @@
   };
   const BOUNTY = 1.5;           // stendere chi porta la corona vale così
   // Secondi a terra: chi viene convertito torna prima di tutti
-  const BACK = { convert: 1.5, friend: 4, cross: 4, crossCpu: 8, tutti: 3 };
+  const BACK = { convert: 1.5, friend: 4, early: 4, cross: 2.5, crossCpu: 8, tutti: 3 };
   const TIME = 240;
   const HATCH = 60;             // secondi da resistere in chiesa prima che si apra il laboratorio
   const BELLS = 100;            // secondi dall'inizio: la chiesa si riempie
   const LAST = 40;              // l'ultimo sopravvissuto deve resistere ancora questo tempo
   const LAB = -1;
   const FOE = {
-    church: { hp: 40, speed: 3.2, count: 10, late: 15 },
-    lab: { hp: 60, speed: 3.7, count: 9, late: 15 },
-    turned: { hp: 100, speed: 4.6, cpu: 4.1 }
+    // siege = nel primo minuto, da subito a poco prima che apra il laboratorio
+    church: { hp: 40, speed: 3.2, siege: [20, 28], count: 12 },
+    lab: { hp: 60, speed: 3.7, count: 7, late: 10 },
+    turned: { hp: 100, speed: 5, cpu: 4.1 }
   };
   // err = quanto sbagliano la mira (radianti), react = dopo quanto sparano, horde = quanti Cristiani
   const LEVELS = [
@@ -52,7 +55,7 @@
     { name: "DIFFICILE", err: 0.08, react: 0.3, horde: 1.2, fire: 0.95 }
   ];
   // Contro i Cristiani gli amici sparano uguale a tutti i livelli: il livello cambia i rivali e l'orda
-  const VS_FOE = { err: 0.15, react: 0.5, fire: 0.72 };
+  const VS_FOE = { err: 0.13, react: 0.44, fire: 0.8 };
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -171,7 +174,7 @@
       id: `a${serial++}`, who: null, cpu: true, team: "vivo", x: 0, y: 0, f: 0, aim: Math.PI / 2,
       hp: HP, maxHp: HP, speed: SPEED, weapon: 0, ammo: WEAPONS.map((w) => w.ammo), cool: 0,
       dashT: 0, dashWait: 0, dashX: 0, dashY: 0, dead: false, back: 0, safe: 0, swing: 0,
-      money: 0, bank: 0, earned: 0, kills: 0, points: 0, holy: 0, holyWait: 0, stun: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
+      money: 0, bank: 0, earned: 0, kills: 0, points: 0, holy: 0, holyWait: 0, stun: 0, charge: 0, power: 0, hitT: 0, deaths: 0, converts: 0, onStair: false, moving: false, walk: 0,
       hurt: 0, take: null, flash: 0, brain: { think: Math.random() * 0.3, seen: 0, turn: Math.random() * TAU, side: 1 },
       ...over
     };
@@ -296,6 +299,8 @@
     a.swing = 0;
     a.deaths++;
     a.stun = 0;
+    a.charge = 0;
+    a.power = 0;
     by.kills++;
     by.points += match.crown === a.id ? BOUNTY : 1;
     if (by.team === "vivo") {
@@ -325,8 +330,9 @@
       // La croce converte; se è stato un amico si perde il bottino e si riparte dalla chiesa
       if (a.money > 0) match.packs.push({ f: a.f, x: a.x, y: a.y, money: a.money });
       a.money = 0;
-      a.turning = how === "croce";
-      a.back = a.turning ? BACK.convert : BACK.friend;
+      // Finché il laboratorio è chiuso nessuno si converte: ci si rialza in chiesa
+      a.turning = how === "croce" && match.open;
+      a.back = a.turning ? BACK.convert : how === "croce" ? BACK.early : BACK.friend;
       if (a.turning) by.converts++;
     } else if (a.who) a.back = a.cpu ? BACK.crossCpu : BACK.cross;
     else a.gone = true;
@@ -444,13 +450,16 @@
 
   // La croce si alza (windup) e poi scende: chi si è spostato in tempo si salva
   function strike(match, a) {
-    emit(match, "swing", a);
-    const reach = a.boss ? BOSS.reach : CROSS.reach;
+    emit(match, "swing", a, { power: a.power });
+    a.hitT = 0.22;
+    const reach = a.boss ? BOSS.reach : CROSS.reach + CHARGE.reach * a.power;
+    const dmg = CROSS.dmg + (a.boss ? 0 : Math.round(CHARGE.dmg * a.power));
+    a.power = 0;
     match.actors.forEach((b) => {
       if (!isEnemy(match, a, b) || b.f !== a.f || dist(a, b) > reach) return;
       if (dist(a, b) > 0.5 && Math.abs(wrap(Math.atan2(b.y - a.y, b.x - a.x) - a.aim)) > 1.1) return;
       if (b.dashT > 0 || !canSee(match.map, a.f, a.x, a.y, b.x, b.y)) return;
-      hurt(match, b, CROSS.dmg, a, "croce");
+      hurt(match, b, dmg, a, "croce");
     });
   }
 
@@ -487,6 +496,8 @@
         if (!canSee(match.map, v.f, v.x1, v.y1, b.x, b.y)) return;
         b.stun = b.boss ? HOLY.boss : HOLY.stun;
         b.swing = 0;
+        b.charge = 0;
+        b.power = 0;
         b.dashT = 0;
         b.moving = false;
         n++;
@@ -519,6 +530,7 @@
     a.flash = Math.max(0, a.flash - dt);
     const armed = a.team === "vivo";
     a.holyWait = Math.max(0, a.holyWait - dt);
+    a.hitT = Math.max(0, a.hitT - dt);
     if (armed && ctl.holy && a.holyWait <= 0) {
       if (a.holy > 0) throwHoly(match, a, ctl);
       else emit(match, "empty", a);
@@ -544,7 +556,7 @@
       emit(match, "dash", a);
     }
     if (ctl.aim !== null && ctl.aim !== undefined) a.aim = ctl.aim;
-    else if (len > 0.1 && !ctl.fire && a.swing <= 0) a.aim = Math.atan2(my, mx);
+    else if (len > 0.1 && !ctl.fire && a.swing <= 0 && !a.charge) a.aim = Math.atan2(my, mx);
 
     const x0 = a.x;
     const y0 = a.y;
@@ -559,8 +571,11 @@
         a.dashY = Math.sin(ang);
       }
       slide(map, a, a.dashX * DASH.speed * d, a.dashY * DASH.speed * d);
+    } else if (a.swing > 0 && a.power > 0) {
+      // il colpo caricato parte con un balzo
+      slide(map, a, Math.cos(a.aim) * CHARGE.lunge * a.power * dt, Math.sin(a.aim) * CHARGE.lunge * a.power * dt);
     } else if (len > 0.05) {
-      const speed = a.speed * (a.swing > 0 ? 0.45 : 1);
+      const speed = a.speed * (a.swing > 0 ? 0.45 : a.charge > CHARGE.tap ? CHARGE.slow : 1);
       slide(map, a, mx * speed * dt, my * speed * dt);
       nudge(map, a, mx, my, speed * dt);
     }
@@ -571,7 +586,7 @@
     // Scale: si usano entrandoci, e per tornare indietro bisogna prima scendere
     const stair = stairAt(map, a.f, a.x, a.y);
     if (!stair) a.onStair = false;
-    else if (!a.onStair && match.open && Math.hypot(a.x - Math.floor(a.x) - 0.5, a.y - Math.floor(a.y) - 0.5) < 0.4) {
+    else if (!a.onStair && !a.boss && match.open && Math.hypot(a.x - Math.floor(a.x) - 0.5, a.y - Math.floor(a.y) - 0.5) < 0.4) {
       emit(match, "stairs", a);
       a.f = stair.to[0];
       a.x = stair.to[1] + 0.5;
@@ -592,6 +607,23 @@
         a.swing = 0;
         strike(match, a);
       }
+    } else if (a.who && !a.cpu) {
+      // Tenuto premuto carica, rilasciato colpisce
+      if (ctl.fire && a.cool <= 0) {
+        if (!a.charge) emit(match, "raise", a);
+        a.charge += dt;
+        a.autoAim = Boolean(ctl.auto);
+      } else if (a.charge > 0) {
+        if (a.autoAim) {
+          const ang = autoAim(match, a);
+          if (ang !== null) a.aim = ang;
+        }
+        a.power = clamp((a.charge - CHARGE.tap) / (CHARGE.full - CHARGE.tap), 0, 1);
+        a.swing = Math.max(0.05, CHARGE.windup - a.charge);
+        if (a.power > 0) a.swing = 0.12;
+        a.cool = CHARGE.wait;
+        a.charge = 0;
+      }
     } else if (ctl.fire && a.cool <= 0) {
       a.swing = a.boss ? BOSS.windup : CROSS.windup;
       a.cool = a.boss ? BOSS.wait : CROSS.wait;
@@ -604,7 +636,8 @@
   function collect(match, a, dt) {
     if (match.mode !== "cristiano") return;
     const by = (s) => s.f === a.f && Math.hypot(s.x - a.x, s.y - a.y) < 1.2;
-    const st = match.map.stations.find(by) || (a.money > 0 && match.map.booths.find(by));
+    const close = match.map.stations.filter(by).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y));
+    const st = (a.take && close.includes(a.take.st) ? a.take.st : close[0]) || (a.money > 0 && match.map.booths.find(by));
     if (!st || a.moving) {
       a.take = null;
       return;
@@ -976,13 +1009,13 @@
   function reinforce(match, dt) {
     match.spawnT -= dt;
     if (match.spawnT > 0) return;
-    match.spawnT = 1.6;
+    match.spawnT = match.open ? 1.6 : 0.7;
     const S = match.map.def.spawn;
     const k = clamp((match.t - HATCH) / (TIME - HATCH), 0, 1);
     const horde = match.level.horde;
     const people = match.actors.filter((a) => a.team === "vivo" && !a.dead);
     [
-      { floor: 0, kind: FOE.church, want: match.t < BELLS ? FOE.church.count : FOE.church.late, spots: S.church, gap: 6 },
+      { floor: 0, kind: FOE.church, want: match.open ? FOE.church.count : FOE.church.siege[0] + (FOE.church.siege[1] - FOE.church.siege[0]) * (match.t / HATCH), spots: S.church, gap: 5 },
       { floor: LAB, kind: FOE.lab, want: FOE.lab.count + (FOE.lab.late - FOE.lab.count) * k, spots: S.grates.concat([[-1, 4, 4], [-1, 31, 4]]), gap: 4 }
     ].forEach((zone) => {
       if (!people.some((a) => a.f === zone.floor)) return;
@@ -1055,7 +1088,7 @@
         ctl = a.team === "vivo" ? thinkSurvivor(match, a, dt) : thinkFoe(match, a, dt);
       } else if (ctl.fire && (ctl.aim === null || ctl.aim === undefined)) {
         const aim = autoAim(match, a);
-        ctl = { ...ctl, aim: aim === null && Math.hypot(ctl.mx, ctl.my) > 0.1 ? Math.atan2(ctl.my, ctl.mx) : aim };
+        ctl = { ...ctl, auto: true, aim: aim === null && Math.hypot(ctl.mx, ctl.my) > 0.1 ? Math.atan2(ctl.my, ctl.mx) : aim };
       }
       act(match, a, ctl, dt);
     });
@@ -1100,6 +1133,8 @@
       if (!match.open && match.t >= HATCH) {
         match.open = true;
         match.events.push({ type: "open" });
+        // chi era circondato ha un attimo per correre alle scale
+        match.actors.forEach((a) => { if (a.team === "vivo" && !a.dead) a.safe = Math.max(a.safe, 3); });
       }
       if (!match.bells && match.t >= BELLS) {
         match.bells = true;
@@ -1125,7 +1160,7 @@
   }
 
   root.JACKERS = {
-    WEAPONS, LEVELS, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
+    WEAPONS, LEVELS, CHARGE, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
     createMatch, step, ranking, inRace, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
   };
 })(typeof window !== "undefined" ? window : globalThis);

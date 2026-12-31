@@ -28,10 +28,10 @@
       title: "SCAPPA DAL CRISTIANO!", color: RED, best: "THE_GAME_2_jackers_soldi",
       sub: "Resisti in chiesa, scendi nel laboratorio, fai più soldi degli altri",
       help: [
-        ["1.", "Resisti in chiesa un minuto: poi si apre il laboratorio."],
+        ["1.", "Resisti in chiesa un minuto: qui la croce stende, non converte."],
         ["2.", "Sotto stai FERMO alle postazioni: erba 10 €, cocaina 30 €."],
         ["3.", "Ti stende un amico? Perdi i soldi in tasca e riparti da sopra."],
-        ["4.", "Due colpi di croce e diventi un Cristiano, per sempre."],
+        ["4.", "Da lì in poi due croci e sei un Cristiano: tieni A e carichi."],
         ["5.", "CONFESSIONALE in chiesa: soldi al sicuro, 20% al Don."],
         ["6.", "A metà partita arriva il Vescovo: se cade lascia 300 €."],
         ["7.", "Ultimi 30 s, RETATA: in tasca vale solo ciò che porti in chiesa."]
@@ -51,6 +51,31 @@
       ]
     }
   };
+
+  // Consigli: nel menu, in pausa e mentre si è a terra
+  const TIPS = {
+    cristiano: [
+      "Nel primo minuto non stare fermo: gira attorno ai banchi e alle colonne.",
+      "Lo scatto passa sotto le croci: usalo quando la alzano.",
+      "Il pompa stende tutto il gruppo, ma solo da vicino.",
+      "L'Acqua santa rende di più quando ne hai tre addosso.",
+      "Raccogliere fa rumore: dopo ogni busta guardati alle spalle.",
+      "La cocaina rende il triplo dell'erba, ma ti tiene fermo il doppio.",
+      "Sali al confessionale prima di avere troppo in tasca.",
+      "Quando suona la sirena parti subito: le scale si affollano.",
+      "Il Vescovo picchia largo: sparagli da lontano.",
+      "Da Cristiano tieni premuto e rilascia quando ti passano davanti."
+    ],
+    tutti: [
+      "Chi porta la corona vale 1,5: segui le uccisioni in alto a destra.",
+      "Il pompa vince sulle scale, il mitra nei corridoi.",
+      "Appena torni in gioco sei protetto per un attimo: spostati.",
+      "Un Tiramisù cura e ricarica: tienine a mente la posizione.",
+      "Cambia piano quando sei a corto di vita.",
+      "Dietro gli arredi bassi ti colpiscono, dietro quelli alti no."
+    ]
+  };
+  const tip = () => TIPS[mode][Math.floor(clock / 6) % TIPS[mode].length];
 
   const canvas = document.createElement("canvas");
   canvas.id = "jackersCanvas";
@@ -270,7 +295,7 @@
       if (e.button === 2) {
         mouse = { ...p, down: Boolean(mouse && mouse.down) };
         wantHoly = "mira";
-      } else mouse = { ...p, down: true };
+      } else mouse = { ...p, down: true, hit: true };
     }
   });
   window.addEventListener("pointermove", (e) => {
@@ -278,7 +303,7 @@
     if (stick && e.pointerId === stick.id) {
       stick.dx = e.clientX - stick.x0;
       stick.dy = e.clientY - stick.y0;
-    } else if (e.pointerType === "mouse") mouse = { ...toScreen(e), down: Boolean(mouse && mouse.down) };
+    } else if (e.pointerType === "mouse") mouse = { ...toScreen(e), down: Boolean(mouse && mouse.down), hit: Boolean(mouse && mouse.hit) };
   });
   ["pointerup", "pointercancel"].forEach((type) => window.addEventListener(type, (e) => {
     if (stick && e.pointerId === stick.id) {
@@ -332,7 +357,8 @@
     if (mouse && !coarse() && !(pad && pad.aim !== null)) {
       const p = place(me.x, me.y);
       ctl.aim = Math.atan2(mouse.y - (p.y - 11), mouse.x - p.x);
-      ctl.fire = mouse.down;
+      ctl.fire = mouse.down || Boolean(mouse.hit); // anche un click più corto di un fotogramma
+      mouse.hit = false;
       ctl.far = Math.hypot(mouse.y - p.y, mouse.x - p.x) / T;
     }
     if (pad && pad.aim !== null) ctl.aim = pad.aim;
@@ -621,8 +647,11 @@
       say(who === me ? "SEI L'ULTIMO! RESISTI!" : `RESTA SOLO ${label(who).toUpperCase()}`, GOLD, 2.6);
     } else if (e.type === "respawn" && mine) {
       snapCam();
-      if (mode === "cristiano" && me.team === "vivo") say("DI NUOVO IN CHIESA!", GOLD, 1.8);
-    } else if (e.type === "convert" && mine) say("ORA SEI UN CRISTIANO: PRENDILI!", RED, 2.6);
+      if (mode === "cristiano" && me.team === "vivo") say(match.open ? "DI NUOVO IN CHIESA!" : "IN PIEDI! RESISTI!", GOLD, 1.8);
+    } else if (e.type === "convert" && mine) {
+      const key = coarse() ? "A" : "click";
+      announce("ORA SEI UN CRISTIANO!", [`Tocca ${key}: colpo veloce. Tieni premuto: lo carichi,`, "arriva più lontano e fa più male. Prendili!"], RED, 3.6);
+    }
     else if (e.type === "arrive" && mine) {
       snapCam();
       if (mode === "tutti" || e.f === J.LAB) say(match.map.floors[e.f].name.toUpperCase(), GOLD, 1.2);
@@ -792,6 +821,9 @@
     match.holy.forEach((q) => { if (q.f === f && spotted(q)) { const p = place(q.x, q.y); A.drawHoly(c, p.x, p.y, clock); } });
     match.zones.forEach((z) => { if (z.f === f) { const p = place(z.x, z.y); A.drawZone(c, p.x, p.y, z.r * T, 1 - z.t / z.time, clock); } });
 
+    // Fiammelle e bolle: poca roba, solo nelle stanze accese
+    const alive = map.floors[f].props.filter(([kind, x, y]) => (kind === "candele" || kind === "alambicco") && spotted({ f, x: x + 0.5, y: y + 0.5 }));
+
     // Riga per riga: muro, poi chi ci sta davanti
     const lit = [];
     const dim = [];
@@ -806,6 +838,23 @@
     for (let r = r0; r <= r1; r++) {
       // nella tela dei muri tutto è spostato in giù di WALL
       blit(walls, cam.x, r * T, 0, r * T - WALL - cam.y, W, T + WALL);
+      alive.forEach(([kind, x, y]) => {
+        if (y !== r) return;
+        const px = x * T - cam.x;
+        const py = y * T - cam.y;
+        if (px < -40 || px > W + 40) return;
+        if (kind === "candele") {
+          A.glow(c, px + 14, py - 4, 22, "#ff9e00", 0.3 + Math.sin(clock * 5 + x) * 0.05);
+          [[5, 9], [10, 12], [15, 10], [20, 13]].forEach(([dx, h], i) => box(c, px + dx + 0.5, py + 6 - h - Math.sin(clock * 9 + i * 2 + x) * 0.8, 2, 4, "#ffd166"));
+        } else {
+          for (let i = 0; i < 3; i++) {
+            const k = (clock * 0.7 + i / 3 + x * 0.3) % 1;
+            c.globalAlpha = 1 - k;
+            box(c, px + 6 + (i % 2) * 14, py - 9 - k * 12, 2.5, 2.5, i % 2 ? "#ff9fb2" : "#a7f3d8");
+          }
+          c.globalAlpha = 1;
+        }
+      });
       lit.forEach((a) => {
         if (Math.floor(a.y) !== r) return;
         const p = place(a.x, a.y);
@@ -1062,7 +1111,9 @@
     if (me.team === "cristiano") {
       panel(180, 256, 120, 28, RED);
       A.woodCross(c, 200, 274, 0.3, 0.8);
-      text("CROCE", 250, 275, 12, CREAM);
+      text("CROCE", 250, 273, 12, CREAM);
+      const k = clamp(me.charge / J.CHARGE.full, 0, 1);
+      if (k > 0) box(c, 184, 278, 112 * k, 3, k >= 1 ? "#ff5d2e" : GOLD);
     }
 
     // Dove andare
@@ -1100,10 +1151,11 @@
     if (me.dead) {
       box(c, 0, 0, W, VH, "rgba(40,0,12,0.42)");
       const secs = Math.ceil(Math.max(0, me.back));
-      const how = mode === "tutti" ? "Torni" : me.turning ? "Torni da Cristiano" : me.team === "vivo" ? "Riparti dalla chiesa" : "Torni";
+      const how = mode === "tutti" ? "Torni" : me.turning ? "Torni da Cristiano" : me.team === "vivo" ? (match.open ? "Riparti dalla chiesa" : "Ti rialzi in chiesa") : "Torni";
       const title = me.turning ? "TI HANNO PRESO" : killer ? `TI HA STESO ${killer}` : "SEI A TERRA";
       text(title, 240, 126, title.length > 18 ? 20 : 26, RED);
       text(`${how} tra ${secs}`, 240, 150, 13, CREAM);
+      text(`Consiglio: ${tip()}`, 240, 276, 9, GOLD);
     }
     if (flashRed > 0) {
       c.fillStyle = `rgba(239,71,111,${(flashRed * 0.7).toFixed(3)})`;
@@ -1261,6 +1313,7 @@
     text(m.sub, 240, 78, 9.5, CREAM);
     text("AMICI DEL COMPUTER", 240, 100, 10, "#b9b9d6");
     text(String(rivals), 260, 130, 20, "#ffffff");
+    text(`Consiglio: ${tip()}`, 240, 285, 8.5, "#b9b9d6");
     if (best[mode]) text(mode === "tutti" ? `Record: ${String(best[mode]).replace(".", ",")} punti` : `Record: ${best[mode]} €`, 240, 194, 9, GOLD);
   }
 
@@ -1325,9 +1378,11 @@
   let hint = "";
   function updateHints() {
     const now = phase === "play" && !overlay ? "play" : "menu";
-    if (hint === now) return;
-    hint = now;
+    const croce = me && me.team === "cristiano" ? "1" : "";
+    if (hint === now + croce) return;
+    hint = now + croce;
     canvas.dataset.mode = now;
+    canvas.dataset.croce = croce;
     canvas.style.cursor = now === "play" ? "none" : "default";
     if (menuBtn) menuBtn.textContent = now === "play" ? "ARMA" : menuText;
   }
@@ -1392,6 +1447,7 @@
       panel(80, 84, 320, 124, GOLD);
       text("IN PAUSA", 240, 116, 20, GOLD);
       text("Se esci la partita finisce qui", 240, 140, 11, CREAM);
+      text(`Consiglio: ${tip()}`, 240, 226, 9, GOLD);
     }
     if (phase !== "play" || overlay) {
       if (!getButtons().some((b) => b.id === focusId)) focusId = "";

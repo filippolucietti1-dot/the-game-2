@@ -4,7 +4,7 @@
 // Le due porte blindate portano ai due minigiochi di Time Jackers.
 // ==========================================
 (function () {
-  if (typeof MAPS === "undefined" || !window.EXTRA || !MAPS.chiesa_valla || typeof drawTile !== "function") return;
+  if (typeof MAPS === "undefined" || !window.EXTRA || !MAPS.chiesa_valla || !MAPS.bunker_don || typeof drawTile !== "function") return;
 
   // ----------------------------------------
   // 1. MAPPA, PASSAGGI E PORTE
@@ -16,24 +16,7 @@
     { col: 12, mode: "tutti", lines: ["TUTTI CONTRO", "TUTTI"], color: "#4cc9f0" }
   ];
 
-  MAPS[ID] = {
-    id: ID,
-    name: "Bunker del Don",
-    // Qui conta solo dove si cammina (=): il disegno è tutto nella sezione 2
-    layout: [
-      "XXXXXXXXXXXXXXX",
-      "XXXXXXXXXXXXXXX",
-      "X=============X",
-      "XXXX=======XXXX",
-      "XX=XX======XXXX",
-      "X==========XXXX",
-      "X=============X",
-      "X======Z======X",
-      "XXXXXXXXXXXXXXX"
-    ],
-    portals: [{ x: 7, y: 7, toMap: "chiesa_valla", toX: HATCH.x, toY: 2, toDir: "down" }],
-    entities: []
-  };
+  // La mappa sta in data.js: il salvataggio si legge prima degli extra e, se la mappa non c'è, si perde
   INTERIOR_MAPS.add(ID);
   EXTRA.upsertPortal("chiesa_valla", { ...HATCH, toMap: ID, toX: 7, toY: 6, toDir: "up" });
 

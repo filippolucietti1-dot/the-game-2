@@ -229,6 +229,180 @@
       box(c, x + 9, y + 7, 10, 8, "#ff7b2e");
       box(c, x + 11, y + 10, 6, 5, "#ffd166");
     },
+    statua(c, x, y) {
+      // santo di marmo sul piedistallo, con l'aureola
+      block(c, x + 4, y + 14, 20, 10, 8, "#b8b2c6", "#7e7891");
+      box(c, x + 7, y - 14, 14, 21, INK);
+      box(c, x + 8, y - 9, 12, 15, "#dcd8e6");
+      box(c, x + 8, y - 9, 3, 15, "#f6f4fb");
+      box(c, x + 16, y - 9, 4, 15, "#aaa4ba");
+      box(c, x + 12, y - 5, 1, 11, "#aaa4ba");
+      box(c, x + 9, y - 19, 10, 11, INK);
+      box(c, x + 10, y - 18, 8, 9, "#efecf6");
+      box(c, x + 15, y - 18, 3, 9, "#c4bed2");
+      box(c, x + 11, y - 14, 2, 1, "#6b6580");
+      box(c, x + 15, y - 14, 2, 1, "#6b6580");
+      box(c, x + 11, y - 3, 6, 3, "#f6f4fb");
+      c.strokeStyle = GOLD;
+      c.lineWidth = 1.6;
+      c.beginPath();
+      c.ellipse(x + 14, y - 20, 6.5, 2.4, 0, 0, TAU);
+      c.stroke();
+    },
+    candele(c, x, y) {
+      block(c, x + 2, y + 13, 24, 9, 8, "#5c5148", "#3b332d");
+      [[5, 9], [10, 12], [15, 10], [20, 13]].forEach(([dx, h]) => {
+        box(c, x + dx - 1, y + 9 - h, 5, h + 1, INK);
+        box(c, x + dx, y + 10 - h, 3, h - 1, "#fdf3d3");
+      });
+    },
+    fiori(c, x, y) {
+      block(c, x + 8, y + 13, 12, 9, 8, "#c9a227", "#8b6d12");
+      [["#ff70a6", 6, 0], ["#fdf3d3", 12, -4], ["#ef476f", 18, 0], ["#ffd166", 9, -7], ["#c77dff", 16, -7]].forEach(([col, dx, dy]) => {
+        box(c, x + dx - 1, y + dy - 1, 7, 7, INK);
+        box(c, x + dx, y + dy, 5, 5, col);
+        box(c, x + dx + 2, y + dy + 2, 1, 1, "#ffffff");
+      });
+      box(c, x + 12, y + 3, 2, 3, "#2d9c6b");
+    },
+    acquasantiera(c, x, y) {
+      block(c, x + 10, y + 16, 8, 7, 12, "#9a93ab", "#6b6580");
+      c.fillStyle = INK;
+      c.beginPath();
+      c.ellipse(x + 14, y + 4, 12, 6.5, 0, 0, TAU);
+      c.fill();
+      c.fillStyle = "#c4bed2";
+      c.beginPath();
+      c.ellipse(x + 14, y + 3.5, 11, 5.5, 0, 0, TAU);
+      c.fill();
+      c.fillStyle = "#4cc9f0";
+      c.beginPath();
+      c.ellipse(x + 14, y + 3.5, 8, 3.5, 0, 0, TAU);
+      c.fill();
+      box(c, x + 9, y + 2, 5, 1, "#e0fbfc");
+    },
+    campana(c, x, y) {
+      box(c, x + 1, y - 20, 4, 43, INK);
+      box(c, x + 23, y - 20, 4, 43, INK);
+      box(c, x + 2, y - 19, 2, 41, "#8a6242");
+      box(c, x + 24, y - 19, 2, 41, "#8a6242");
+      block(c, x, y - 14, T, 4, 4, "#a17a4c", "#6b4a2c");
+      c.fillStyle = "#c79a1c";
+      c.strokeStyle = INK;
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(x + 11, y - 10);
+      c.quadraticCurveTo(x + 7, y + 2, x + 4.5, y + 9);
+      c.lineTo(x + 23.5, y + 9);
+      c.quadraticCurveTo(x + 21, y + 2, x + 17, y - 10);
+      c.closePath();
+      c.fill();
+      c.stroke();
+      box(c, x + 10, y - 6, 2, 12, "#f3d468");
+      box(c, x + 6, y + 6, 16, 2, "#8b6d12");
+      box(c, x + 12, y + 10, 4, 4, INK);
+    },
+    alambicco(c, x, y) {
+      block(c, x + 1, y + 9, 26, 14, 10, "#3c4654", "#252c37");
+      [["#06d6a0", 7], ["#ef476f", 21]].forEach(([col, dx]) => {
+        c.fillStyle = INK;
+        c.beginPath();
+        c.arc(x + dx, y + 1, 6.4, 0, TAU);
+        c.fill();
+        c.fillStyle = "rgba(200,235,245,0.75)";
+        c.beginPath();
+        c.arc(x + dx, y + 1, 5.2, 0, TAU);
+        c.fill();
+        c.fillStyle = col;
+        c.beginPath();
+        c.arc(x + dx, y + 1, 5.2, 0.1, Math.PI - 0.1);
+        c.fill();
+        box(c, x + dx - 2, y - 10, 4, 6, "#c8ebf5");
+      });
+      c.strokeStyle = "#c8ebf5";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(x + 7, y - 10);
+      c.quadraticCurveTo(x + 14, y - 17, x + 21, y - 10);
+      c.stroke();
+      box(c, x + 12, y + 1, 4, 3, "#ff9e00");
+    },
+    bidone(c, x, y) {
+      box(c, x + 5, y - 3, 18, 27, INK);
+      box(c, x + 6, y + 3, 16, 20, "#2f6f9f");
+      box(c, x + 6, y + 3, 4, 20, "#5b9bc9");
+      box(c, x + 6, y + 9, 16, 1, "#1b4767");
+      box(c, x + 6, y + 18, 16, 1, "#1b4767");
+      c.fillStyle = "#7fb7dd";
+      c.beginPath();
+      c.ellipse(x + 14, y + 2, 8, 4, 0, 0, TAU);
+      c.fill();
+      c.fillStyle = GOLD;
+      c.beginPath();
+      c.moveTo(x + 14, y + 9);
+      c.lineTo(x + 19, y + 17);
+      c.lineTo(x + 9, y + 17);
+      c.fill();
+      box(c, x + 13.3, y + 12, 1.6, 3, INK);
+    },
+    bilancia(c, x, y) {
+      block(c, x + 1, y + 8, 26, 15, 9, "#5a6472", "#39414d");
+      box(c, x + 4, y - 4, 13, 9, INK);
+      box(c, x + 5, y - 3, 11, 3, "#dfe6ee");
+      box(c, x + 5, y + 1, 11, 3, "#1f2530");
+      box(c, x + 7, y + 2, 6, 1, "#06d6a0");
+      box(c, x + 19, y - 1, 6, 5, "#ffffff");
+      box(c, x + 19, y + 1, 6, 1, "#c5d2de");
+    },
+    sacchi(c, x, y) {
+      [[2, 14, "#c8b48a"], [14, 15, "#b8a277"], [8, 5, "#d9c79f"]].forEach(([dx, dy, col]) => {
+        box(c, x + dx - 1, y + dy - 1, 14, 11, INK);
+        box(c, x + dx, y + dy, 12, 9, col);
+        box(c, x + dx, y + dy, 12, 2, "rgba(255,255,255,0.3)");
+        box(c, x + dx + 4, y + dy + 3, 4, 3, "#2d9c6b");
+      });
+    },
+    bombola(c, x, y) {
+      [[4, "#c1364f"], [15, "#d9dee6"]].forEach(([dx, col]) => {
+        box(c, x + dx - 1, y - 9, 11, 33, INK);
+        box(c, x + dx, y - 4, 9, 27, col);
+        box(c, x + dx + 1, y - 4, 2, 27, "rgba(255,255,255,0.4)");
+        box(c, x + dx + 3, y - 8, 3, 4, "#aab4c3");
+      });
+    },
+    pressa(c, x, y) {
+      block(c, x + 1, y + 13, 26, 11, 27, "#5c6675", "#39414d");
+      box(c, x + 5, y - 1, 18, 18, INK);
+      box(c, x + 6, y, 16, 5, "#c3ccd9");
+      box(c, x + 12, y + 5, 4, 4, "#8a95a5");
+      box(c, x + 8, y + 11, 12, 5, "#ffffff");
+      box(c, x + 21, y - 10, 3, 3, "#ef476f");
+    },
+    centrifuga(c, x, y) {
+      block(c, x + 1, y + 13, 26, 11, 25, "#dfe6ee", "#a3b1c0");
+      c.fillStyle = INK;
+      c.beginPath();
+      c.arc(x + 14, y + 10, 8, 0, TAU);
+      c.fill();
+      c.fillStyle = "#4cc9f0";
+      c.beginPath();
+      c.arc(x + 14, y + 10, 6, 0, TAU);
+      c.fill();
+      box(c, x + 10, y + 6, 4, 3, "#e0fbfc");
+      box(c, x + 5, y - 8, 7, 3, "#06d6a0");
+      box(c, x + 19, y - 8, 3, 3, "#ef476f");
+    },
+    essiccatoio(c, x, y) {
+      box(c, x + 1, y - 18, 3, 42, INK);
+      box(c, x + 24, y - 18, 3, 42, INK);
+      box(c, x, y - 18, T, 4, "#8a6242");
+      box(c, x, y + 1, T, 3, "#8a6242");
+      [4, 11, 18].forEach((dx) => [-14, 4].forEach((dy) => {
+        box(c, x + dx, y + dy, 6, 13, INK);
+        box(c, x + dx + 1, y + dy, 4, 11, "#3f8f57");
+        box(c, x + dx + 2, y + dy + 1, 1, 9, "#7fcf8f");
+      }));
+    },
     distributore(c, x, y) {
       block(c, x + 2, y + 13, 24, 11, 27, "#c1364f", "#8e2338");
       box(c, x + 5, y - 1, 12, 17, "#bfe9f5");
@@ -236,6 +410,163 @@
       box(c, x + 19, y + 4, 4, 6, INK);
     }
   };
+
+  // Quadri, rosoni e strumenti appesi: (x, y) = casella di muro, il pezzo sta sulla facciata
+  const PICTURES = [
+    (c) => { // santo con aureola
+      box(c, 0, 0, 18, 18, "#3b2a5c");
+      c.fillStyle = GOLD;
+      c.beginPath();
+      c.arc(9, 7, 5.5, 0, TAU);
+      c.fill();
+      box(c, 7, 5, 4, 5, "#f1c7a3");
+      box(c, 5, 10, 8, 8, "#4c7fb8");
+      box(c, 8, 11, 2, 7, "#fdf3d3");
+    },
+    (c) => { // il campanile di Vallà al tramonto
+      box(c, 0, 0, 18, 18, "#f08a5d");
+      box(c, 0, 0, 18, 6, "#b83b5e");
+      box(c, 2, 4, 4, 3, "#ffe08a");
+      box(c, 0, 13, 18, 5, "#2d6a4f");
+      box(c, 10, 5, 4, 9, "#efe3cf");
+      box(c, 11, 2, 2, 3, "#8b3a2b");
+      box(c, 11, 7, 2, 2, "#5b3a29");
+    },
+    (c) => { // il Don col Tiramisù
+      box(c, 0, 0, 18, 18, "#274c3f");
+      box(c, 6, 3, 6, 6, "#f1c7a3");
+      box(c, 6, 2, 6, 2, "#ced4da");
+      box(c, 4, 9, 10, 9, "#17181f");
+      box(c, 8, 9, 2, 2, "#ffffff");
+      box(c, 5, 13, 8, 2, "#6b3f22");
+      box(c, 5, 15, 8, 2, "#fdf0d5");
+    },
+    (c) => { // ultima cena a spritz
+      box(c, 0, 0, 18, 18, "#5b4636");
+      for (let i = 0; i < 5; i++) {
+        box(c, 1 + i * 3.4, 5, 2.6, 3, "#f1c7a3");
+        box(c, 1 + i * 3.4, 8, 2.6, 3, ["#ef476f", "#4cc9f0", GOLD, "#06d6a0", "#c77dff"][i]);
+        box(c, 1.6 + i * 3.4, 10, 1.4, 2, "#ff7b2e");
+      }
+      box(c, 0, 12, 18, 6, "#fdf3d3");
+      box(c, 0, 12, 18, 1, "#ffffff");
+    },
+    (c) => { // la croce tra i raggi
+      box(c, 0, 0, 18, 18, "#1d3557");
+      c.fillStyle = "rgba(255,209,102,0.45)";
+      for (let i = 0; i < 8; i++) {
+        c.beginPath();
+        c.moveTo(9, 8);
+        c.arc(9, 8, 13, (i * TAU) / 8, (i * TAU) / 8 + 0.35);
+        c.fill();
+      }
+      box(c, 8, 2, 2, 14, "#fdf3d3");
+      box(c, 4, 6, 10, 2, "#fdf3d3");
+    }
+  ];
+
+  function paintDecor(c, kind, cx, cy, variant) {
+    const x = cx * T;
+    const y = cy * T + T - H; // inizio della facciata
+    if (kind === "quadro") {
+      c.save();
+      box(c, x + 2, y - 8, 24, 24, INK);
+      box(c, x + 3, y - 7, 22, 22, "#d9a521");
+      box(c, x + 3, y - 7, 22, 1, "#ffe9a8");
+      box(c, x + 4, y - 6, 20, 20, "#8b6d12");
+      c.beginPath();
+      c.rect(x + 5, y - 5, 18, 18);
+      c.clip();
+      c.translate(x + 5, y - 5);
+      PICTURES[variant % PICTURES.length](c);
+      c.restore();
+    } else if (kind === "rosone") {
+      c.fillStyle = INK;
+      c.beginPath();
+      c.arc(x + 14, y + 4, 12, 0, TAU);
+      c.fill();
+      for (let i = 0; i < 8; i++) {
+        c.fillStyle = ["#ef476f", GOLD, "#4cc9f0", "#c77dff"][i % 4];
+        c.beginPath();
+        c.moveTo(x + 14, y + 4);
+        c.arc(x + 14, y + 4, 10.5, (i * TAU) / 8 + 0.06, ((i + 1) * TAU) / 8 - 0.06);
+        c.fill();
+      }
+      c.fillStyle = INK;
+      c.beginPath();
+      c.arc(x + 14, y + 4, 3.6, 0, TAU);
+      c.fill();
+      c.fillStyle = "#fdf3d3";
+      c.beginPath();
+      c.arc(x + 14, y + 4, 2.4, 0, TAU);
+      c.fill();
+    } else if (kind === "tubi") {
+      [[1, "#c06c3e"], [7, "#7f8b9b"], [12, "#4f8f6b"]].forEach(([dy, col]) => {
+        box(c, x, y + dy - 1, T, 5, INK);
+        box(c, x, y + dy, T, 3, col);
+        box(c, x, y + dy, T, 1, "rgba(255,255,255,0.35)");
+      });
+      box(c, x + 12, y - 1, 4, 17, "#39414d");
+    } else if (kind === "ventola") {
+      box(c, x + 4, y - 5, 20, 20, INK);
+      box(c, x + 5, y - 4, 18, 18, "#6d7885");
+      c.fillStyle = "#1a2028";
+      c.beginPath();
+      c.arc(x + 14, y + 5, 7.5, 0, TAU);
+      c.fill();
+      c.fillStyle = "#aab4c3";
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        c.moveTo(x + 14, y + 5);
+        c.arc(x + 14, y + 5, 6.5, (i * TAU) / 4, (i * TAU) / 4 + 0.75);
+        c.fill();
+      }
+    } else if (kind === "pannello") {
+      box(c, x + 3, y - 4, 22, 19, INK);
+      box(c, x + 4, y - 3, 20, 17, "#4b5563");
+      ["#06d6a0", GOLD, "#ef476f", "#06d6a0", "#4cc9f0", GOLD].forEach((col, i) => box(c, x + 6 + (i % 3) * 6, y - 1 + Math.floor(i / 3) * 5, 3, 3, col));
+      box(c, x + 6, y + 9, 16, 2, "#1f2530");
+    } else if (kind === "monitor") {
+      box(c, x + 2, y - 5, 24, 18, INK);
+      box(c, x + 3, y - 4, 22, 16, "#0b2b33");
+      c.strokeStyle = "#06d6a0";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      [[4, 6], [8, 6], [10, 0], [13, 9], [16, 3], [19, 6], [24, 6]].forEach(([a, b], i) => (i ? c.lineTo(x + a, y + b) : c.moveTo(x + a, y + b)));
+      c.stroke();
+      box(c, x + 5, y - 2, 6, 1, "#4cc9f0");
+    } else if (kind === "lavagna") {
+      box(c, x + 1, y - 6, 26, 20, "#8a6242");
+      box(c, x + 3, y - 4, 22, 16, "#1f4a3d");
+      c.strokeStyle = "rgba(255,255,255,0.8)";
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let i = 0; i <= 6; i++) {
+        const g = (i * TAU) / 6;
+        c.lineTo(x + 10 + Math.cos(g) * 4, y + 3 + Math.sin(g) * 4);
+      }
+      c.moveTo(x + 14, y + 3);
+      c.lineTo(x + 20, y);
+      c.moveTo(x + 16, y + 8);
+      c.lineTo(x + 23, y + 8);
+      c.stroke();
+    } else if (kind === "pericolo") {
+      c.fillStyle = INK;
+      c.beginPath();
+      c.moveTo(x + 14, y - 8);
+      c.lineTo(x + 26, y + 14);
+      c.lineTo(x + 2, y + 14);
+      c.fill();
+      c.fillStyle = GOLD;
+      c.beginPath();
+      c.moveTo(x + 14, y - 4);
+      c.lineTo(x + 23, y + 12);
+      c.lineTo(x + 5, y + 12);
+      c.fill();
+      box(c, x + 13, y + 1, 2, 6, INK);
+      box(c, x + 13, y + 8, 2, 2, INK);
+    }
+  }
 
   function plant(c, x, y, k) {
     c.fillStyle = "#1f7a45";
@@ -394,13 +725,14 @@
       }
     }
     // Insegne sulle facciate
+    const hung = new Set(fl.decor.map(([, x, y]) => `${x},${y}`));
     fl.rooms.forEach((room) => {
       const [rx, ry, rw] = room.rect;
       if (room.id === "erba" || room.id === "cocaina") neonSign(w, room.name, (rx + rw * 0.25) * T, ry * T - 8, LOOKS[room.id].neon);
       // vetrate accese in chiesa e oblò altrove
       const look = LOOKS[room.id];
       for (let x = rx + 1; x < rx + rw - 1; x += 3) {
-        if (fl.cells[(ry - 1) * map.w + x] !== 1 || room.id === "erba" || room.id === "cocaina" || room.id === "sagrato") continue;
+        if (fl.cells[(ry - 1) * map.w + x] !== 1 || hung.has(`${x},${ry - 1}`) || room.id === "erba" || room.id === "cocaina" || room.id === "sagrato") continue;
         box(w, x * T + 7, ry * T - 14, 14, 10, INK);
         box(w, x * T + 8, ry * T - 13, 12, 8, look.neon);
         box(w, x * T + 13, ry * T - 13, 1, 8, INK);
@@ -411,6 +743,7 @@
       // Facciata: insegna al neon sopra il portone
       neonSign(w, "† CHIESA DI VALLÀ †", 18 * T, 17 * T - 24, "#ef476f");
     }
+    fl.decor.forEach(([kind, x, y, variant]) => { if (isWall(x, y) && !isWall(x, y + 1)) paintDecor(w, kind, x, y, variant || 0); });
     // Arredi, dal fondo verso chi guarda
     const things = fl.props.map(([kind, x, y]) => ({ y, paint: () => PAINT[kind](w, x * T, y * T) }));
     map.stations.filter((s) => s.f === f).forEach((s) => things.push({ y: Math.floor(s.y), paint: () => paintStation(w, s.type, Math.floor(s.x) * T, Math.floor(s.y) * T) }));
@@ -510,12 +843,18 @@
     const top = y - 27 - bob;
     const side = dir === "left" ? -1 : dir === "right" ? 1 : 0;
     // croce: davanti di norma, alta mentre carica, giù di colpo quando colpisce
-    const struck = a.cool > JACKERS.CROSS.wait - JACKERS.CROSS.windup - 0.22 && a.swing <= 0 && a.cool < JACKERS.CROSS.wait - JACKERS.CROSS.windup;
+    const struck = a.hitT > 0 && a.swing <= 0;
+    const raised = a.swing > 0 || a.charge > 0;
     const reach = struck ? 15 : 7;
     const hx = x + Math.cos(a.aim) * reach;
     const hy = y - 9 + Math.sin(a.aim) * reach * 0.6;
     const cross = () => {
-      if (a.swing > 0) woodCross(c, x + side * 5 + 5, top - 7, 0.5, 1.15);
+      if (raised) {
+        const k = Math.min(1, (a.charge || 0) / JACKERS.CHARGE.full);
+        const jolt = k >= 1 ? Math.sin(clock * 40) * 0.8 : 0;
+        if (k > 0.2) glow(c, x + side * 5 + 5, top - 10, 12 + k * 16, k >= 1 ? "#ff5d2e" : GOLD, 0.35 + k * 0.45);
+        woodCross(c, x + side * 5 + 5 + jolt, top - 7 - k * 3, 0.5 + side * k * 0.35, 1.15 + k * 0.3);
+      }
       else woodCross(c, hx, hy, struck ? a.aim + Math.PI / 2 : side * 0.12, 1);
     };
     c.fillStyle = "rgba(0,0,0,0.32)";
@@ -565,7 +904,7 @@
       c.ellipse(x - 3 + side * 3, top + 6, 1.7, 2.5, 0, 0, TAU);
       c.ellipse(x + 3 + side * 3, top + 6, 1.7, 2.5, 0, 0, TAU);
       c.fill();
-      if (a.swing > 0 || struck) {
+      if (raised || struck) {
         c.fillStyle = "#ef476f";
         c.fillRect(x - 3.5 + side * 3, top + 5.5, 1.5, 1.5);
         c.fillRect(x + 2.5 + side * 3, top + 5.5, 1.5, 1.5);
@@ -578,13 +917,12 @@
   // 5. OGGETTI A TERRA E COLPI
   // ----------------------------------------
   function drawCake(c, x, y, t) {
-    const up = Math.sin(t * 3 + x) * 2;
     c.fillStyle = "rgba(0,0,0,0.3)";
     c.beginPath();
     c.ellipse(x, y + 7, 10, 3, 0, 0, TAU);
     c.fill();
-    glow(c, x, y, 20, GOLD, 0.3 + Math.sin(t * 3) * 0.08);
-    const py = y - 6 + up;
+    glow(c, x, y, 20, GOLD, 0.3 + Math.sin(t * 2) * 0.06);
+    const py = y - 6;
     box(c, x - 11, py - 3, 22, 14, INK);
     box(c, x - 10, py - 2, 20, 4, "#6b3f22");
     for (let i = 0; i < 5; i++) box(c, x - 9 + i * 4, py - 2 + (i % 2), 2, 1, "#8f5a35");
@@ -595,8 +933,8 @@
   }
 
   function drawPack(c, x, y, t) {
-    const up = Math.abs(Math.sin(t * 2.5)) * 2;
-    glow(c, x, y, 18, "#06d6a0", 0.35);
+    const up = 0;
+    glow(c, x, y, 18, "#06d6a0", 0.35 + Math.sin(t * 2) * 0.06);
     box(c, x - 10, y - 5 - up, 20, 12, INK);
     box(c, x - 9, y - 4 - up, 18, 10, "#2d9c6b");
     box(c, x - 9, y - 4 - up, 18, 2, "#74e0ae");
@@ -646,7 +984,7 @@
     // pastorale: si alza prima del colpo
     c.save();
     c.translate(x + s * 23, y - 14 - bob);
-    c.rotate(a.swing > 0 ? -s * 0.7 : a.cool > 1.55 ? s * 0.9 : s * 0.06);
+    c.rotate(a.swing > 0 ? -s * 0.7 : a.hitT > 0 ? s * 0.9 : s * 0.06);
     [[INK, 7], ["#d9a521", 4], ["#ffe9a8", 1.2]].forEach(([col, w]) => {
       c.strokeStyle = col;
       c.lineWidth = w;
@@ -681,8 +1019,8 @@
     c.beginPath();
     c.ellipse(x, y + 7, 8, 3, 0, 0, TAU);
     c.fill();
-    glow(c, x, y - 3, 18, "#4cc9f0", 0.35 + Math.sin(t * 3 + x) * 0.1);
-    drawVial(c, x, y - 4 + Math.sin(t * 3 + x) * 2);
+    glow(c, x, y - 3, 18, "#4cc9f0", 0.35 + Math.sin(t * 2) * 0.06);
+    drawVial(c, x, y - 4);
   }
 
   // Bagnato: gocce che girano attorno

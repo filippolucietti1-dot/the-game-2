@@ -1251,5 +1251,28 @@ const MAPS = {
       { x: 12, y: 16, toMap: "piazzale_arena", toX: 11, toY: 9, toDir: "down" }
     ],
     entities: []
+  },
+
+  // ----------------------------------------
+  // MAPPA 17: BUNKER DEL DON (sotto la Chiesa, 15 x 9 - grafica e porte in extra/bunker_don.js)
+  // ----------------------------------------
+  bunker_don: {
+    id: "bunker_don",
+    name: "Bunker del Don",
+    layout: [
+      "XXXXXXXXXXXXXXX", // 00  Qui conta solo dove si cammina (=)
+      "XXXXXXXXXXXXXXX", // 01  Porte blindate: colonne 7-9 e 11-13
+      "X=============X", // 02
+      "XXXX=======XXXX", // 03  Divano a sinistra, dispensa a destra
+      "XX=XX======XXXX", // 04  Il Don (2,4)
+      "X==========XXXX", // 05
+      "X=============X", // 06
+      "X======Z======X", // 07  Scaletta per la Chiesa
+      "XXXXXXXXXXXXXXX"  // 08
+    ],
+    portals: [
+      { x: 7, y: 7, toMap: "chiesa_valla", toX: 10, toY: 2, toDir: "down" }
+    ],
+    entities: []
   }
 };

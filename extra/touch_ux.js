@@ -59,7 +59,7 @@ function isBossDodgeActive() {
       const fighting = document.getElementById("jackersCanvas").dataset.mode === "play";
       return {
         active: ["up", "down", "left", "right", "a", "b"].concat(fighting ? ["menu"] : []),
-        aLabel: fighting ? "SPARA" : "OK",
+        aLabel: !fighting ? "OK" : document.getElementById("jackersCanvas").dataset.croce ? "CROCE" : "SPARA",
         bLabel: fighting ? "SCATTO" : "INDIETRO",
         focus: fighting ? [] : ["a"]
       };
