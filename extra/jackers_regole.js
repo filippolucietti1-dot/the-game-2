@@ -66,6 +66,10 @@
   ];
   // Contro i Cristiani gli amici sparano uguale a tutti i livelli: il livello cambia i rivali e l'orda
   const VS_FOE = { err: 0.13, react: 0.44, fire: 0.8 };
+  // Ripari della fabbrica: over = da quanto vicino ci si spara sopra; back = secondi prima che li rimettano a posto
+  const COVER = { over: 1.6, back: 30, near: 1.05 };
+  // Fusti rossi: si accendono, poi scoppiano (fuse = secondi per scappare)
+  const BLAST = { fuse: 0.7, r: 2.1, dmg: 65, cover: 120 };
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -97,6 +101,21 @@
     }
     return true;
   }
+
+  // Il colpo passa? Un riparo lo ferma, a meno che chi spara non ci stia attaccato
+  function clearShot(map, f, x0, y0, x1, y1) {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.2);
+    for (let i = 1; i < n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      const y = y0 + ((y1 - y0) * i) / n;
+      const c = cellAt(map, f, x, y);
+      if (c === 1 || c === 3 || (c === 4 && Math.hypot(Math.floor(x) + 0.5 - x0, Math.floor(y) + 0.5 - y0) > COVER.over)) return false;
+    }
+    return true;
+  }
+
+  // Attaccato a un riparo?
+  const inCover = (map, a) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => cellAt(map, a.f, a.x + dx * COVER.near * 0.75, a.y + dy * COVER.near * 0.75) === 4);
 
   const blockedAt = (map, f, x, y) =>
     cellAt(map, f, x - RADIUS, y - RADIUS) || cellAt(map, f, x + RADIUS, y - RADIUS) ||
@@ -196,7 +215,7 @@
     const match = {
       mode, map, level: LEVELS[level], t: 0, end: TIME, left: TIME, over: false, winner: null, reason: "",
       actors: [], bullets: [], packs: [], cakes: [], events: [], cakeQueue: [], spawnT: 0, bells: false, open: mode !== "cristiano", last: false,
-      holy: [], vials: [], zones: [], lanes: [], crosses: [], bell: null, goldAt: 0, raid: false, boss: null, crown: null
+      holy: [], vials: [], zones: [], lanes: [], crosses: [], bell: null, goldAt: 0, fuses: [], raid: false, boss: null, crown: null
     };
     if (mode === "cristiano") {
       players.forEach((p, i) => {
@@ -281,7 +300,8 @@
   // Mira da sola per chi gioca coi tasti: quasi giusta, non perfetta
   function autoAim(match, a) {
     const range = a.team === "cristiano" ? 3 : WEAPONS[a.weapon].range + 1.5;
-    const t = nearestEnemy(match, a, range);
+    // prima chi si può colpire davvero, poi chi sta dietro un riparo
+    const t = (match.mode === "tutti" && nearestEnemy(match, a, range, (b) => clearShot(match.map, a.f, a.x, a.y, b.x, b.y))) || nearestEnemy(match, a, range);
     if (!t) return null;
     return Math.atan2(t.y - a.y, t.x - a.x) + Math.sin(match.t * 5.3) * 0.05;
   }
@@ -315,8 +335,8 @@
     a.pray = false;
     a.charge = 0;
     a.power = 0;
-    by.kills++;
-    by.points += match.crown === a.id ? BOUNTY : 1;
+    if (by !== a) by.kills++;
+    if (by !== a) by.points += match.crown === a.id ? BOUNTY : 1;
     if (match.mode === "cristiano" && by.team === "vivo" && a.team === "cristiano") {
       const n = a.boss ? POINTS.boss : a.gold ? POINTS.gold : a.who ? POINTS.turned : POINTS.foe;
       by.souls += n;
@@ -461,7 +481,7 @@
       const off = w.pellets > 1 ? ((i / (w.pellets - 1)) * 2 - 1) * rad + (Math.random() - 0.5) * 0.06 : (Math.random() * 2 - 1) * rad;
       const ang = a.aim + off;
       match.bullets.push({
-        by: a, f: a.f, x: a.x + Math.cos(ang) * 0.35, y: a.y + Math.sin(ang) * 0.35,
+        by: a, f: a.f, ox: a.x, oy: a.y, x: a.x + Math.cos(ang) * 0.35, y: a.y + Math.sin(ang) * 0.35,
         vx: Math.cos(ang) * BULLET_SPEED, vy: Math.sin(ang) * BULLET_SPEED, left: w.range * (0.94 + Math.random() * 0.12), dmg: w.dmg, w: a.weapon
       });
     }
@@ -771,6 +791,70 @@
     match.events.push({ type: "pray", f: q.f, x: q.x, y: q.y, by: by.id });
   }
 
+  const setCell = (map, q, v) => { map.floors[q.f].cells[q.cy * map.w + q.cx] = v; };
+
+  function hitCover(match, b) {
+    const cx = Math.floor(b.x);
+    const cy = Math.floor(b.y);
+    const q = match.map.covers.find((k) => k.f === b.f && k.cx === cx && k.cy === cy && k.down <= 0);
+    match.events.push({ type: "thud", f: b.f, x: b.x, y: b.y, kind: q ? q.kind : "ferro" });
+    if (q) wearCover(match, q, b.dmg, b.by);
+  }
+
+  function wearCover(match, q, dmg, by) {
+    if (q.down > 0 || q.lit) return;
+    q.hp -= dmg;
+    q.shake = 0.15;
+    if (q.hp > 0) return;
+    if (q.kind === "fusto") {
+      q.lit = true;
+      match.fuses.push({ f: q.f, x: q.x, y: q.y, t: BLAST.fuse, time: BLAST.fuse, r: BLAST.r, by, q });
+      match.events.push({ type: "fuse", f: q.f, x: q.x, y: q.y });
+      return;
+    }
+    dropCover(match, q);
+  }
+
+  function dropCover(match, q) {
+    q.down = COVER.back;
+    q.lit = false;
+    setCell(match.map, q, 0);
+    match.events.push({ type: "crack", f: q.f, x: q.x, y: q.y, kind: q.kind });
+  }
+
+  function moveCovers(match, dt) {
+    const done = [];
+    match.fuses = match.fuses.filter((z) => {
+      z.t -= dt;
+      if (z.t <= 0) done.push(z);
+      return z.t > 0;
+    });
+    done.forEach((z) => {
+      dropCover(match, z.q);
+      match.events.push({ type: "blast", f: z.f, x: z.x, y: z.y });
+      match.actors.forEach((a) => {
+        // lo scoppio passa sopra i ripari, non attraverso i muri
+        if (a.dead || a.f !== z.f || Math.hypot(a.x - z.x, a.y - z.y) > z.r || !canSee(match.map, z.f, z.x, z.y, a.x, a.y)) return;
+        hurt(match, a, BLAST.dmg, z.by, "botto");
+      });
+      match.map.covers.forEach((q) => {
+        if (q !== z.q && q.f === z.f && Math.hypot(q.x - z.x, q.y - z.y) < z.r) wearCover(match, q, BLAST.cover, z.by);
+      });
+    });
+    match.map.covers.forEach((q) => {
+      q.shake = Math.max(0, q.shake - dt);
+      if (q.down <= 0) return;
+      q.down -= dt;
+      if (q.down > 0) return;
+      if (match.actors.some((a) => !a.dead && a.f === q.f && Math.hypot(a.x - q.x, a.y - q.y) < 1.1)) {
+        q.down = 0.5; // c'è qualcuno sopra: più tardi
+        return;
+      }
+      q.hp = q.max;
+      setCell(match.map, q, 4);
+    });
+  }
+
   function moveBullets(match, dt) {
     const keep = [];
     match.bullets.forEach((b) => {
@@ -785,6 +869,11 @@
           match.events.push({ type: "spark", f: b.f, x: b.x, y: b.y });
           const q = match.bell;
           if (q && b.f === q.f && Math.floor(b.x) === Math.floor(q.x) && Math.floor(b.y) === Math.floor(q.y)) ringBell(match, b.by);
+          alive = false;
+          break;
+        }
+        if (c === 4 && Math.hypot(Math.floor(b.x) + 0.5 - b.ox, Math.floor(b.y) + 0.5 - b.oy) > COVER.over) {
+          hitCover(match, b);
           alive = false;
           break;
         }
@@ -831,6 +920,12 @@
     const p = path[i];
     if (!p || p.f !== a.f) {
       b.path = null;
+      // Appena salito e deve tornare indietro: prima si scende dalla scala, poi ci si rientra
+      const off = p && a.onStair && freeBeside(map, a.f, Math.floor(a.x) + 0.5, Math.floor(a.y) + 0.5)[0];
+      if (off) {
+        const k = dist(off, a) || 1;
+        return { mx: (off.x - a.x) / k, my: (off.y - a.y) / k };
+      }
       return { mx: 0, my: 0 };
     }
     // Incastrato? Si rifà la strada
@@ -897,7 +992,7 @@
       b.seen += dt;
       b.turn += dt * 2.3;
       ctl.aim = ang + Math.sin(b.turn) * L.err + Math.sin(b.turn * 2.7) * L.err * 0.5;
-      ctl.weapon = d < 3.2 && a.ammo[2] > 0 ? 2 : d < 5 && a.ammo[1] > 0 ? 1 : 0;
+      ctl.weapon = d < (map.def.cover ? 2.6 : 3.2) && a.ammo[2] > 0 ? 2 : d < 5 && a.ammo[1] > 0 ? 1 : 0;
       ctl.fire = b.seen > L.react && d < WEAPONS[ctl.weapon].range + 0.4 && Math.sin(b.turn * 1.9) < L.fire * 2 - 1 + 0.1;
       const danger = foe.team !== "cristiano" || foe.gold ? 0 : foe.boss ? 4.2 : foe.stun > 0.6 ? 1 : 3.4;
       if (d < danger) {
@@ -918,9 +1013,17 @@
         const push = d > 4.5 ? 0.7 : d < 2.5 ? -0.6 : 0;
         move = { mx: Math.cos(ang) * push - Math.sin(ang) * 0.8 * b.side, my: Math.sin(ang) * push + Math.cos(ang) * 0.8 * b.side };
       }
+      if (map.def.cover) move = useCover(match, a, foe, ctl, move, dt);
     }
     // Fuori dal cerchio dell'anatema
     if (match.zones.some((z) => z.f === a.f && Math.hypot(z.x - a.x, z.y - a.y) < z.r + 0.2)) move = escape(match, a);
+    // Via dai fusti accesi
+    const fuse = match.fuses.find((z) => z.f === a.f && dist(z, a) < z.r + 0.3);
+    if (fuse) {
+      const d = dist(fuse, a) || 1;
+      move = { mx: (a.x - fuse.x) / d, my: (a.y - fuse.y) / d };
+      if (Math.random() < dt * 4) ctl.dash = true;
+    }
     // Fuori dalla corsia della croce lanciata: di lato, dalla parte più vicina
     const lane = match.lanes.concat(match.crosses).find((l) => {
       const along = (a.x - l.x) * Math.cos(l.ang) + (a.y - l.y) * Math.sin(l.ang);
@@ -935,6 +1038,52 @@
     // Non finire sulle scale mentre si combatte
     if (foe && !a.onStair && stairAt(map, a.f, a.x + ctl.mx * 0.7, a.y + ctl.my * 0.7) && !(goal && goal.f !== a.f)) ctl.mx = ctl.my = 0;
     return ctl;
+  }
+
+  // Fabbrica: un po' dietro un riparo, un po' allo scoperto; se l'altro è coperto lo si aggira
+  function useCover(match, a, foe, ctl, move, dt) {
+    const b = a.brain;
+    const map = match.map;
+    b.hideT = (b.hideT || 0) - dt;
+    if (b.hideT <= 0) {
+      b.hiding = !b.hiding && Math.random() < 0.75;
+      b.hideT = b.hiding ? 2.5 + Math.random() * 2.5 : 2 + Math.random() * 2;
+      b.spot = null;
+      b.spotT = 0;
+    }
+    const clear = clearShot(map, a.f, a.x, a.y, foe.x, foe.y);
+    // contro un riparo si spara solo a tratti, per romperlo
+    if (!clear) ctl.fire = ctl.fire && Math.sin(b.turn * 0.9) > 0.2;
+    if (a.hp <= 30 && b.goal && b.goal.urgent) return move;
+    if (b.hiding) {
+      b.spotT -= dt;
+      if (b.spotT <= 0) {
+        b.spotT = 0.6;
+        b.spot = coverSpot(match, a, foe);
+      }
+      if (b.spot) return dist(a, b.spot) < 0.2 ? { mx: 0, my: 0 } : walkTo(match, a, b.spot, dt);
+    }
+    // chi è fuori tiro si va a cercare, ma non sempre di corsa in faccia
+    return clear || (b.side < 0 && b.seen < 3) ? move : walkTo(match, a, foe, dt);
+  }
+
+  // La casella più vicina da cui un riparo copre dal nemico
+  function coverSpot(match, a, foe) {
+    const map = match.map;
+    let best = null;
+    let bestS = 5.5;
+    for (let y = Math.floor(a.y) - 4; y <= a.y + 4; y++) {
+      for (let x = Math.floor(a.x) - 4; x <= a.x + 4; x++) {
+        const p = { f: a.f, x: x + 0.5, y: y + 0.5 };
+        if (cellAt(map, a.f, p.x, p.y) || stairAt(map, a.f, p.x, p.y) || !inCover(map, p)) continue;
+        const d = dist(p, foe);
+        const s = dist(p, a) + (d < 2.5 ? 3 : 0);
+        if (s >= bestS || d > 8 || clearShot(map, a.f, foe.x, foe.y, p.x, p.y) || !clearShot(map, a.f, p.x, p.y, foe.x, foe.y)) continue;
+        best = p;
+        bestS = s;
+      }
+    }
+    return best;
   }
 
   function chooseGoal(match, a) {
@@ -1297,6 +1446,7 @@
       slide(match.map, a, px * cut, py * cut);
     });
     moveBullets(match, dt);
+    if (match.map.def.cover) moveCovers(match, dt);
     moveVials(match, dt);
     moveZones(match, dt);
     match.actors = match.actors.filter((a) => !a.gone);
@@ -1345,7 +1495,7 @@
   }
 
   root.JACKERS = {
-    WEAPONS, LEVELS, POINTS, GOLDEN, BELL, callGold, callBoss, CHARGE, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
+    WEAPONS, LEVELS, COVER, BLAST, clearShot, inCover, wearCover, POINTS, GOLDEN, BELL, callGold, callBoss, CHARGE, HOLY, BOSS, RAID, BACK, BOUNTY, purse, TIME, HATCH, CROSS, DASH, LOOT, LAB, HP,
     createMatch, step, ranking, inRace, isEnemy, visible, canSee, findPath, cellAt, roomAt, stairAt, freeBeside
   };
 })(typeof window !== "undefined" ? window : globalThis);

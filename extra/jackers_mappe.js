@@ -1,8 +1,9 @@
 // ==========================================
-// EXTRA/JACKERS_MAPPE.JS - Time Jackers: la chiesa col laboratorio e il palazzo abbandonato
+// EXTRA/JACKERS_MAPPE.JS - Time Jackers: la chiesa col laboratorio e la fabbrica abbandonata
 // Ogni stanza è un rettangolo [x, y, larghezza, altezza] in caselle; tutto il resto è muro.
 // Porte, scale, postazioni e punti di comparsa sono caselle. "props" = arredi solidi:
 // quelli bassi fermano chi cammina ma non i proiettili, quelli alti fermano tutto.
+// Nella fabbrica gli arredi bassi sono RIPARI: fermano i colpi, ma chi ci sta attaccato ci spara sopra.
 // Qui non c'è grafica: si può provare anche senza schermo.
 // ==========================================
 (function (root) {
@@ -11,11 +12,23 @@
   // ----------------------------------------
   const LOW = 2;
   const TALL = 3;
+  const COVER = 4;
   const PROPS = {
     panca: LOW, altare: LOW, cassa: LOW, tavolo: LOW, scrivania: LOW, divano: LOW, vaso: LOW, banco: LOW, macerie: LOW, auto: LOW,
     colonna: TALL, armadio: TALL, confessionale: TALL, scaffale: TALL, barile: LOW, caldaia: TALL, distributore: TALL, pianta: LOW,
     statua: TALL, candele: LOW, fiori: LOW, acquasantiera: LOW, campana: TALL,
-    alambicco: LOW, bidone: LOW, bilancia: LOW, sacchi: LOW, bombola: LOW, pressa: TALL, centrifuga: TALL, essiccatoio: TALL
+    alambicco: LOW, bidone: LOW, bilancia: LOW, sacchi: LOW, bombola: LOW, pressa: TALL, centrifuga: TALL, essiccatoio: TALL,
+    sabbia: LOW, barriera: LOW, pallet: LOW, copertoni: LOW, lamiera: LOW, fusto: LOW, bobina: LOW, nastro: LOW,
+    macchinario: TALL, quadro: TALL, cisterna: TALL, sfiato: TALL
+  };
+
+  // Ripari che si rompono: quanti danni reggono (gli altri sono eterni)
+  const BREAK = { sabbia: 190, cassa: 90, pallet: 70, lamiera: 130, fusto: 22 };
+  // Lettere usate nelle piante disegnate ("plan")
+  const LEGEND = {
+    s: "sabbia", b: "barriera", c: "cassa", p: "pallet", g: "copertoni", l: "lamiera", f: "fusto", o: "bobina", n: "nastro",
+    A: "auto", T: "tavolo", W: "scrivania", m: "macerie", M: "macchinario", Q: "quadro", K: "cisterna", V: "sfiato",
+    C: "colonna", S: "scaffale", D: "distributore"
   };
 
   // ----------------------------------------
@@ -143,61 +156,142 @@
   };
 
   // ----------------------------------------
-  // 3. IL PALAZZO ABBANDONATO (tre piani)
+  // 3. LA FABBRICA ABBANDONATA (tre piani), attrezzata per combattere
   // ----------------------------------------
   const palazzo = {
-    id: "palazzo", size: [30, 20],
+    id: "palazzo", size: [30, 20], cover: true,
     floors: [
       {
         floorIndex: 0, name: "Piano terra",
         rooms: [
-          { id: "portineria", name: "PORTINERIA", rect: [1, 1, 8, 9] },
-          { id: "garage", name: "GARAGE", rect: [10, 1, 11, 9] },
-          { id: "cantina", name: "CANTINA", rect: [22, 1, 7, 9] },
-          { id: "atrio", name: "ATRIO", rect: [1, 11, 28, 8] }
+          { id: "portineria", name: "GUARDIOLA", rect: [1, 1, 8, 9] },
+          { id: "garage", name: "CARICO MERCI", rect: [10, 1, 11, 9] },
+          { id: "cantina", name: "DEPOSITO", rect: [22, 1, 7, 9] },
+          { id: "atrio", name: "CAPANNONE", rect: [1, 11, 28, 8] }
         ],
         doors: [[4, 10], [5, 10], [15, 10], [16, 10], [25, 10], [9, 5], [21, 5]],
-        props: [
-          ["scrivania", 5, 3], ["scrivania", 6, 3], ["armadio", 1, 8], ["distributore", 8, 1],
-          ["auto", 12, 3], ["auto", 13, 3], ["auto", 17, 6], ["auto", 18, 6], ["barile", 20, 1], ["barile", 10, 8],
-          ["scaffale", 24, 3], ["scaffale", 25, 3], ["scaffale", 26, 6], ["scaffale", 27, 6],
-          ["colonna", 7, 13], ["colonna", 7, 16], ["colonna", 14, 13], ["colonna", 14, 16], ["colonna", 21, 13], ["colonna", 21, 16],
-          ["divano", 10, 14], ["divano", 11, 14], ["macerie", 17, 17], ["macerie", 3, 17], ["cassa", 24, 12]
-        ]
+        // # muro, . pavimento, lettere = vedi LEGEND
+        plan: [
+          "##############################",
+          "#cc.....D#gg......oMf#......K#",
+          "#........#.........M.#......K#",
+          "#....WW..#Q.AA...s...#..SS...#",
+          "#........#........f..#.......#",
+          "#......................l...f.#",
+          "#....sss.#...........#..ss...#",
+          "#........#....ss.AA..#.......#",
+          "#Q.....cg#p.bb......M#.....cc#",
+          "#........#...........#.......#",
+          "####..#########..########.####",
+          "#................l..........c#",
+          "#...s.....ss........f..p.....#",
+          "#...s..C......C......C..s....#",
+          "#.....................b.s....#",
+          "#........f..c...g.....b......#",
+          "#.g....C......C...ss.C.......#",
+          "#.........ss.................#",
+          "#c.m.........p..o......m.....#",
+          "##############################"
+        ],
+        decor: [
+          ["rastrelliera", 6, 0], ["pericolo", 2, 0], ["pannello", 12, 0], ["tubi", 14, 0], ["tubi", 15, 0], ["tubi", 16, 0], ["ventola", 19, 0],
+          ["graffito", 24, 0, 0], ["ventola", 26, 0], ["graffito", 2, 10, 1], ["bersaglio", 7, 10], ["rete", 11, 10], ["rete", 12, 10], ["graffito", 18, 10, 2],
+          ["pericolo", 20, 10], ["tubi", 22, 10], ["tubi", 23, 10], ["bersaglio", 27, 10]
+        ],
+        marks: [
+          ["strisce", 4, 11], ["strisce", 5, 11], ["strisce", 15, 11], ["strisce", 16, 11], ["strisce", 25, 11], ["olio", 13, 5], ["olio", 19, 5], ["olio", 19, 14],
+          ["bossoli", 11, 13], ["bossoli", 5, 12], ["bossoli", 18, 17], ["bossoli", 24, 7], ["crepa", 9, 12], ["crepa", 15, 17], ["crepa", 26, 14], ["lettera", 12, 16, 0],
+          ["vetri", 2, 15], ["vetri", 27, 11], ["freccia", 22, 12], ["bossoli", 6, 5]
+        ],
+        lamps: [[4.5, 5], [15.5, 5], [25.5, 5], [6, 14.5], [15, 14.5], [24, 15]]
       },
       {
-        floorIndex: 1, name: "Uffici",
+        floorIndex: 1, name: "Reparto",
         rooms: [
-          { id: "ufficio", name: "UFFICIO", rect: [1, 1, 9, 6] },
-          { id: "riunioni", name: "SALA RIUNIONI", rect: [11, 1, 8, 6] },
+          { id: "ufficio", name: "CONTROLLO", rect: [1, 1, 9, 6] },
+          { id: "riunioni", name: "SALA MAPPE", rect: [11, 1, 8, 6] },
           { id: "mensa", name: "MENSA", rect: [20, 1, 9, 6] },
           { id: "piano", name: "CORRIDOIO", rect: [1, 8, 28, 4] },
-          { id: "openspace", name: "OPEN SPACE", rect: [1, 13, 13, 6] },
-          { id: "archivio", name: "ARCHIVIO", rect: [15, 13, 14, 6] }
+          { id: "openspace", name: "OFFICINA", rect: [1, 13, 13, 6] },
+          { id: "archivio", name: "MAGAZZINO", rect: [15, 13, 14, 6] }
         ],
         doors: [[5, 7], [14, 7], [15, 7], [24, 7], [6, 12], [21, 12], [22, 12], [14, 16], [10, 3], [19, 3]],
-        props: [
-          ["scrivania", 6, 2], ["scrivania", 7, 2], ["armadio", 9, 6],
-          ["tavolo", 14, 3], ["tavolo", 15, 3], ["tavolo", 14, 4], ["tavolo", 15, 4],
-          ["tavolo", 22, 4], ["tavolo", 23, 4], ["distributore", 28, 6], ["distributore", 28, 5],
-          ["cassa", 9, 9], ["macerie", 18, 10], ["cassa", 26, 10], ["distributore", 1, 8],
-          ["scrivania", 7, 14], ["scrivania", 8, 14], ["scrivania", 7, 17], ["scrivania", 8, 17], ["scrivania", 11, 14], ["scrivania", 11, 17],
-          ["scaffale", 17, 15], ["scaffale", 18, 15], ["scaffale", 19, 15], ["scaffale", 17, 17], ["scaffale", 18, 17], ["scaffale", 23, 15], ["scaffale", 23, 16]
-        ]
+        // # muro, . pavimento, lettere = vedi LEGEND
+        plan: [
+          "##############################",
+          "#c.......Q#......QQ#.........#",
+          "#.....WW..#........#.........#",
+          "#.............TT.............#",
+          "#.........#........#..TT.....#",
+          "#.....ss..#.....ss.#c....ss.D#",
+          "#........Q#f.......#c.......D#",
+          "#####.########..########.#####",
+          "#c.........b.......l........c#",
+          "#......s...b.......l.....s...#",
+          "#......s........s...o....s...#",
+          "#g.......f......s...........m#",
+          "######.##############..#######",
+          "#.c..........Q#.cs..p....b..f#",
+          "#......MM.....#..........b...#",
+          "#.........s...#..SSS.........#",
+          "#.........s.f................#",
+          "#.....nnn....p#..SS....ss....#",
+          "#o............#..............#",
+          "##############################"
+        ],
+        decor: [
+          ["monitor", 4, 0], ["monitor", 5, 0], ["lavagna", 7, 0], ["pannello", 12, 0], ["mappa", 14, 0], ["mappa", 15, 0], ["bersaglio", 21, 0], ["graffito", 23, 0, 1], ["ventola", 26, 0],
+          ["pericolo", 3, 7], ["graffito", 9, 7, 2], ["rastrelliera", 17, 7], ["tubi", 21, 7], ["tubi", 22, 7], ["bersaglio", 27, 7],
+          ["rastrelliera", 3, 12], ["pannello", 8, 12], ["tubi", 11, 12], ["graffito", 18, 12, 0], ["rete", 24, 12], ["rete", 25, 12], ["pericolo", 28, 12]
+        ],
+        marks: [
+          ["strisce", 5, 8], ["strisce", 14, 8], ["strisce", 15, 8], ["strisce", 24, 8], ["strisce", 6, 11], ["strisce", 21, 11], ["strisce", 22, 11], ["olio", 9, 16], ["olio", 5, 15],
+          ["bossoli", 8, 10], ["bossoli", 15, 10], ["bossoli", 17, 4], ["bossoli", 24, 16], ["crepa", 12, 10], ["crepa", 26, 9], ["crepa", 4, 5],
+          ["lettera", 18, 9, 1], ["vetri", 13, 2], ["vetri", 23, 2], ["freccia", 3, 9], ["bossoli", 11, 15]
+        ],
+        lamps: [[5, 4], [15, 4], [24.5, 4], [6, 10], [17.5, 10], [26, 10], [7, 16], [21, 16]]
       },
       {
-        floorIndex: 2, name: "Attico",
+        floorIndex: 2, name: "Tetto",
         rooms: [
-          { id: "terrazza", name: "TERRAZZA", rect: [1, 1, 14, 18] },
-          { id: "loft", name: "LOFT", rect: [16, 1, 13, 9] },
-          { id: "serra", name: "SERRA", rect: [16, 11, 13, 8] }
+          { id: "terrazza", name: "TETTO", rect: [1, 1, 14, 18] },
+          { id: "loft", name: "BASE", rect: [16, 1, 13, 9] },
+          { id: "serra", name: "CISTERNE", rect: [16, 11, 13, 8] }
         ],
         doors: [[15, 4], [15, 5], [15, 15], [22, 10], [23, 10]],
-        props: [
-          ["cassa", 5, 4], ["cassa", 6, 4], ["colonna", 10, 6], ["macerie", 4, 10], ["cassa", 9, 11], ["cassa", 9, 12], ["colonna", 6, 14], ["barile", 12, 17], ["barile", 13, 1],
-          ["divano", 20, 4], ["divano", 21, 4], ["tavolo", 20, 6], ["armadio", 17, 1], ["scaffale", 24, 7],
-          ["pianta", 18, 13], ["pianta", 19, 13], ["pianta", 20, 13], ["pianta", 18, 16], ["pianta", 19, 16], ["pianta", 20, 16], ["pianta", 25, 13], ["pianta", 26, 13], ["pianta", 25, 16], ["pianta", 26, 16]
-        ]
+        // # muro, . pavimento, lettere = vedi LEGEND
+        plan: [
+          "##############################",
+          "#............f.#.QQ.........f#",
+          "#.......pp.....#.............#",
+          "#..............#...s.........#",
+          "#..bb..............s..TT.....#",
+          "#...........................p#",
+          "#l...ss..ss.o..#........ss...#",
+          "#..............#.............#",
+          "#..............#....cc..S....#",
+          "#f.............#.m...........#",
+          "#....ss..ss....#######..######",
+          "#..............#f............#",
+          "#cl.........V..#.........b...#",
+          "#.....V.b......#..KK..ss.....#",
+          "#.......b......#.............#",
+          "#............................#",
+          "#..............#....ss...KK.o#",
+          "#......gg....c.#.............#",
+          "#....m......cc.#............f#",
+          "##############################"
+        ],
+        decor: [
+          ["tubi", 4, 0], ["tubi", 5, 0], ["graffito", 7, 0, 2], ["pericolo", 11, 0], ["rastrelliera", 20, 0], ["mappa", 22, 0], ["mappa", 23, 0], ["ventola", 27, 0],
+          ["tubi", 17, 10], ["tubi", 18, 10], ["pannello", 20, 10], ["pericolo", 25, 10], ["graffito", 27, 10, 0]
+        ],
+        marks: [
+          ["piazzola", 7, 8], ["strisce", 14, 4], ["strisce", 14, 5], ["strisce", 14, 15], ["strisce", 22, 11], ["strisce", 23, 11], ["crepa", 11, 13], ["crepa", 3, 7],
+          ["bossoli", 5, 7], ["bossoli", 10, 9], ["bossoli", 20, 3], ["bossoli", 21, 15], ["olio", 19, 14], ["olio", 24, 17], ["vetri", 12, 5], ["vetri", 18, 5], ["lettera", 9, 15, 2],
+          ["freccia", 21, 12], ["crepa", 27, 14]
+        ],
+        lamps: [[4, 14], [12, 7], [20, 6], [26, 6], [20, 15], [26, 14]]
       }
     ],
     stairs: [
@@ -243,9 +337,20 @@
         }
       });
       fl.doors.forEach(([x, y]) => { cells[at(x, y)] = 0; });
-      fl.props.forEach(([kind, x, y]) => { cells[at(x, y)] = PROPS[kind]; });
-      map.floors[fl.floorIndex] = { index: fl.floorIndex, name: fl.name, rooms: fl.rooms, doors: fl.doors, props: fl.props, decor: fl.decor || [], cells, room };
+      const props = fl.props || [];
+      if (fl.plan) fl.plan.forEach((row, y) => [...row].forEach((k, x) => { if (LEGEND[k]) props.push([LEGEND[k], x, y]); }));
+      fl.props = props;
+      fl.plan = null; // la pianta si legge una volta sola
+      props.forEach(([kind, x, y]) => { cells[at(x, y)] = def.cover && PROPS[kind] === LOW ? COVER : PROPS[kind]; });
+      map.floors[fl.floorIndex] = { index: fl.floorIndex, name: fl.name, rooms: fl.rooms, doors: fl.doors, props: fl.props, decor: fl.decor || [], marks: fl.marks || [], lamps: fl.lamps || [], cells, room };
     });
+    // Ripari che si possono rompere
+    map.covers = [];
+    if (def.cover) {
+      map.order.forEach((f) => map.floors[f].props.forEach(([kind, x, y]) => {
+        if (BREAK[kind]) map.covers.push({ kind, f, cx: x, cy: y, x: x + 0.5, y: y + 0.5, hp: BREAK[kind], max: BREAK[kind], down: 0, shake: 0 });
+      }));
+    }
     // Le postazioni sono arredi bassi: ci si ferma accanto
     map.stations = [];
     def.loot.forEach((l) => l.at.forEach(([x, y]) => {
@@ -260,5 +365,5 @@
     return map;
   }
 
-  root.JACKERS_MAPPE = { chiesa, palazzo, build, PROPS, LOW, TALL };
+  root.JACKERS_MAPPE = { chiesa, palazzo, build, PROPS, BREAK, LOW, TALL, COVER };
 })(typeof window !== "undefined" ? window : globalThis);

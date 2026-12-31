@@ -39,15 +39,15 @@
     },
     tutti: {
       title: "TUTTI CONTRO TUTTI", color: CYAN, best: "THE_GAME_2_jackers_uccisioni",
-      sub: "Quattro minuti in un palazzo di tre piani: vince chi ne stende di più",
+      sub: "Una fabbrica abbandonata, tre piani, quattro minuti: vince chi ne stende di più",
       help: [
         ["1.", "Tutti sparano a tutti. Chi cade torna dopo 3 secondi."],
-        ["2.", "Passa sulle scale per cambiare piano."],
-        ["3.", "Mitra e pompa finiscono i colpi: li ridanno"],
-        ["", "le uccisioni e i Tiramisù, che curano anche."],
-        ["4.", "Lo scatto ti salva: si ricarica in 3 secondi."],
-        ["5.", "Chi è in testa porta la corona: stenderlo vale 1,5 punti."],
-        ["6.", "A pari punti vince chi è morto di meno."]
+        ["2.", "RIPARI: fermano i colpi. Se ci stai attaccato spari sopra."],
+        ["3.", "Sacchi, casse e lamiere si rompono; i FUSTI ROSSI scoppiano."],
+        ["4.", "Mitra e pompa si ricaricano con uccisioni e Tiramisù."],
+        ["5.", "Passa sulle scale per cambiare piano. Lo scatto ti salva."],
+        ["6.", "Chi è in testa porta la corona: stenderlo vale 1,5 punti."],
+        ["7.", "A pari punti vince chi è morto di meno."]
       ]
     }
   };
@@ -74,7 +74,10 @@
       "Appena torni in gioco sei protetto per un attimo: spostati.",
       "Un Tiramisù cura e ricarica: tienine a mente la posizione.",
       "Cambia piano quando sei a corto di vita.",
-      "Dietro gli arredi bassi ti colpiscono, dietro quelli alti no."
+      "Lo scudo azzurro sopra la testa vuol dire che sei al riparo.",
+      "Chi sta dietro un riparo si aggira di lato, oppure gli si rompe il riparo.",
+      "Un nemico vicino a un fusto rosso? Spara al fusto.",
+      "I ripari distrutti tornano dopo mezzo minuto."
     ]
   };
   const tip = () => TIPS[mode][Math.floor(clock / 6) % TIPS[mode].length];
@@ -200,6 +203,16 @@
       beep(60, 0.25, "square", 0.06 * k);
     },
     hurl: (k) => boom(0.3, 900, 0.16 * k, "highpass"),
+    thud(k, e) {
+      if (e.kind === "lamiera" || e.kind === "ferro" || e.kind === "fusto") beep(1400 + Math.random() * 500, 0.04, "triangle", 0.03 * k);
+      else boom(0.07, 700, 0.08 * k);
+    },
+    crack: (k) => boom(0.28, 1100, 0.18 * k),
+    fuse: (k) => EXTRA.playJingle([880, 880, 880, 988], 0.13, "square", 0.04 * k),
+    blast(k) {
+      boom(0.7, 500, 0.32 * k);
+      beep(48, 0.4, "square", 0.08 * k);
+    },
     dong(k, e) {
       [196, 392, 588].forEach((hz, i) => beep(hz, 1.1 - i * 0.3, "sine", [0.16, 0.07, 0.04][i] * Math.max(k, 0.35)));
     },
@@ -605,9 +618,9 @@
       }
       if (mine) {
         shake = 0.4;
-        killer = by && by.who ? label(by).toUpperCase() : "";
+        killer = by && by !== me && by.who ? label(by).toUpperCase() : "";
       }
-      else if (e.by === me.id && dead && dead.who) say(e.bounty ? `TAGLIA RISCOSSA: ${label(dead).toUpperCase()}! +1,5` : `${label(dead).toUpperCase()} È FUORI!`, GOLD, 1.4);
+      else if (e.by === me.id && dead && dead.who && !mine) say(e.bounty ? `TAGLIA RISCOSSA: ${label(dead).toUpperCase()}! +1,5` : `${label(dead).toUpperCase()} È FUORI!`, GOLD, 1.4);
     } else if (e.type === "money" || e.type === "pack") {
       if (d < 10) texts.push({ f: e.f, x: e.x, y: e.y - 1.1, text: `+${e.money} €`, color: GREEN, t: 0, big: mine });
       if (mine && e.type === "pack") say("PACCO PRESO!", GREEN, 1.2);
@@ -642,6 +655,18 @@
       if (d < 13) burst(e, GOLD, 30, 4);
     } else if (e.type === "raid") {
       announce("RETATA!", ["I soldi in tasca valgono solo se sei IN CHIESA", "quando scade il tempo. Corri!"], CYAN);
+    } else if (e.type === "thud") {
+      if (d < 10) burst(e, { sabbia: "#cdb583", cassa: "#a17a4c", pallet: "#b88a55" }[e.kind] || "#ffe08a", 2, 1.5);
+    } else if (e.type === "crack") {
+      if (d < 11) burst(e, { sabbia: "#cdb583", cassa: "#a17a4c", pallet: "#b88a55", fusto: "#ff9e00" }[e.kind] || "#aab4c3", 14, 2.8);
+    } else if (e.type === "blast") {
+      rings.push({ f: e.f, x: e.x, y: e.y, t: 0, r: J.BLAST.r, fire: true });
+      if (d < 13) {
+        burst(e, "#ff9e00", 18, 4.4);
+        burst(e, "#ffe08a", 12, 3);
+        burst(e, "#5a5a66", 10, 2);
+      }
+      if (d < 8) shake = Math.max(shake, 0.4);
     } else if (e.type === "soul") {
       if (e.by === me.id) texts.push({ f: e.f, x: e.x, y: e.y - 1.5, text: `+${e.n} PUNT${e.n > 1 ? "I" : "O"}`, color: GOLD, t: 0, big: e.n > 1 });
     } else if (e.type === "dong") {
@@ -794,6 +819,7 @@
       box(c, x - w / 2, top, w * k, 4, a.team === "cristiano" ? "#e9e4f5" : k > 0.5 ? GREEN : k > 0.25 ? GOLD : RED);
     }
     if (a.who) text(a === me ? "TU" : nameOf(a.who).toUpperCase(), x, top - 4, 9, a === me ? GREEN : "#ffffff");
+    if (a.who && match.map.def.cover && J.inCover(match.map, a)) A.drawShield(c, x + 21, top + 2);
     if (a.id === match.crown) A.drawCrown(c, x, top - 14);
     if (a.take) {
       const need = J.LOOT[a.take.st.type].time;
@@ -852,6 +878,9 @@
 
     match.holy.forEach((q) => { if (q.f === f && spotted(q)) { const p = place(q.x, q.y); A.drawHoly(c, p.x, p.y, clock); } });
     match.zones.forEach((z) => { if (z.f === f) { const p = place(z.x, z.y); A.drawZone(c, p.x, p.y, z.r * T, 1 - z.t / z.time, clock); } });
+    // Resti dei ripari rotti e fusti accesi
+    match.map.covers.forEach((q) => { if (q.f === f && q.down > 0) { const p = place(q.cx, q.cy); A.drawCover(c, q, p.x, p.y, clock); } });
+    match.fuses.forEach((z) => { if (z.f === f) { const p = place(z.x, z.y); A.drawZone(c, p.x, p.y, z.r * T, 1 - z.t / z.time, clock); } });
     match.lanes.forEach((l) => { if (l.f === f) { const p = place(l.x, l.y); A.drawLane(c, p.x, p.y, l.ang, l.len * T, l.r * T, 1 - l.t / l.time); } });
     const lord = match.boss;
     if (lord && !lord.dead && lord.f === f && lord.swing > 0) {
@@ -878,9 +907,17 @@
     lit.sort((a, b) => a.y - b.y);
     const r0 = Math.max(0, Math.floor(cam.y / T) - 1);
     const r1 = Math.min(map.h - 1, Math.floor((cam.y + VH + WALL) / T));
+    const standing = map.covers.filter((q) => q.f === f && q.down <= 0 && q.cy >= r0 && q.cy <= r1 && q.x * T - cam.x > -40 && q.x * T - cam.x < W + 40);
     for (let r = r0; r <= r1; r++) {
       // nella tela dei muri tutto è spostato in giù di WALL
       blit(walls, cam.x, r * T, 0, r * T - WALL - cam.y, W, T + WALL);
+      standing.forEach((q) => {
+        if (q.cy !== r) return;
+        const p = place(q.cx, q.cy);
+        box(c, p.x + 2, p.y + T - 6, T + 1, 7, "rgba(0,0,0,0.3)");
+        A.drawCover(c, q, p.x, p.y, clock);
+        if (q.lit) A.glow(c, p.x + 14, p.y + 6, 26, "#ff5d2e", 0.5 + Math.sin(clock * 30) * 0.4);
+      });
       alive.forEach(([kind, x, y]) => {
         if (y !== r) return;
         const px = x * T - cam.x;
@@ -937,11 +974,11 @@
       if (q.f !== f) return;
       const p = place(q.x, q.y);
       c.globalAlpha = 1 - q.t;
-      c.fillStyle = "rgba(76,201,240,0.3)";
-      c.strokeStyle = "#a9e4f5";
+      c.fillStyle = q.fire ? "rgba(255,158,0,0.45)" : "rgba(76,201,240,0.3)";
+      c.strokeStyle = q.fire ? "#ffe08a" : "#a9e4f5";
       c.lineWidth = 3;
       c.beginPath();
-      c.arc(p.x, p.y, J.HOLY.r * T * (0.4 + q.t * 0.6), 0, TAU);
+      c.arc(p.x, p.y, (q.r || J.HOLY.r) * T * (0.4 + q.t * 0.6), 0, TAU);
       c.fill();
       c.stroke();
       c.globalAlpha = 1;
@@ -959,6 +996,14 @@
       const [x, y, w, h] = r.rect;
       c.fillStyle = `rgba(7,7,15,${shade[f][i].toFixed(3)})`;
       c.fillRect(x * T - cam.x, y * T - WALL - cam.y, w * T, h * T);
+    });
+    // Lampade appese: una su tre ha il contatto che balla
+    map.floors[f].lamps.forEach(([x, y], i) => {
+      const p = place(x, y);
+      if (p.x < -90 || p.x > W + 90 || p.y < -90 || p.y > VH + 90) return;
+      const r = J.roomAt(map, f, x, y);
+      const bad = i % 3 === 1 && Math.sin(clock * 23 + i) + Math.sin(clock * 7.3 + i * 2) > 0.9;
+      if (r >= 0) A.glow(c, p.x, p.y, 78, "#ffd9a0", (bad ? 0.05 : 0.17) * (1 - shade[f][r] * 0.8));
     });
     // Nel buio si intravedono: prima il mantello bianco, poi la croce
     dim.forEach((a) => {

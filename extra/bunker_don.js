@@ -55,7 +55,7 @@
           { text: "Come funzionano le due porte?", action: () => game.say("IL DON", [
             "A sinistra «Scappa dal Cristiano!»: resisti in chiesa, scendi nel laboratorio e fai più soldi degli altri.",
             "I soldi portali su al confessionale: io li tengo al sicuro. Una piccola offerta, il venti per cento.",
-            "A destra «Tutti contro Tutti»: un palazzo di tre piani, quattro minuti, e vince chi ne stende di più."
+            "A destra «Tutti contro Tutti»: una fabbrica abbandonata di tre piani, quattro minuti, e vince chi ne stende di più."
           ]) },
           { text: "Ci penso, Don", action: () => game.say("IL DON", ["Con calma. Qua sotto il tempo non passa."]) }
         ]);
