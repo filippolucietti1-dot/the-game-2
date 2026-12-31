@@ -60,8 +60,9 @@
   const AUCTION_MS = 90000;
   const TRAP_MS = 12000;          // per nascondere una trappola basta poco: gli altri aspettano
   const SLOWER = [1, 0.72, 0.48];
+  const QUICK_MS = 7000;          // Torre e Tre Porte: chi l'ha già lasciato scadere in questo turno non fa aspettare gli altri
   const KICK_AFTER = 3;           // online: dopo tanti turni persi, al successivo si esce
-  const LATE_MS = 2500;           // online: tolleranza per la rete prima di muovere al posto di un altro
+  const LATE_MS = 6000;           // online: tolleranza (rete lenta, scene saltate solo da me) prima di muovere al posto di un altro
   const AWAY_MS = 15000;          // online: se il suo telefono non c'è non si aspetta di più
   let clock = null;               // { key, dur, left, last, sec, done }
   let idleTurns = [];             // per ogni giocatore, turni di fila lasciati scadere
@@ -265,7 +266,7 @@
     const p = game.actor;
     const mine = p === mySeat();
     if (!BANKROLL.act(game, type, v)) return;
-    if (mine && !auto) idleTurns[p] = 0;
+    if (mine && !auto) awake(p);
     take();
   }
 
@@ -280,12 +281,19 @@
   }
 
   const turnKey = () => `${game.round}:${game.turn}`;
+  // Come si segna un tempo scaduto: nel proprio turno, o nascondendo una trappola in quello di un altro
+  const lateKey = (p) => `${game.turn === p ? "" : "t"}${turnKey()}`;
+  function awake(p) {
+    idleTurns[p] = 0;
+    lateOn[p] = "";
+  }
 
   // Quanto tempo ha p: meno se nei turni prima l'ha lasciato scadere
   function timeFor(p) {
-    const missed = (idleTurns[p] || 0) - (game.turn === p && lateOn[p] === turnKey() ? 1 : 0);
+    const missed = (idleTurns[p] || 0) - (lateOn[p] === turnKey() ? 1 : 0);
     const base = ["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : game.phase === "trap" ? TRAP_MS : TURN_MS;
-    return base * SLOWER[Math.max(0, Math.min(missed, SLOWER.length - 1))];
+    const time = base * SLOWER[Math.max(0, Math.min(missed, SLOWER.length - 1))];
+    return lateOn[p] === lateKey(p) && ["trap", "door", "tower"].includes(game.phase) ? Math.min(QUICK_MS, time) : time;
   }
 
   // Tempo scaduto: si tira da soli, non si compra, si resta dentro e nell'asta si passa.
@@ -299,7 +307,7 @@
       }
       idleTurns[p] = (idleTurns[p] || 0) + 1;
       lateOn[p] = turnKey();
-    }
+    } else if (game.turn !== p) lateOn[p] = lateKey(p);
     const { trial } = game;
     move({ roll: "roll", jail: "stay", tower: trial && trial.floor ? "stay" : "roll" }[game.phase] || "pass", undefined, true);
   }
@@ -547,7 +555,7 @@
     if (!game || phase !== "play" || m.g !== `${match}.${game.step}`) return;
     const p = game.players.findIndex((x) => x.id === id && !x.cpu);
     if (p < 0 || p !== game.actor || !BANKROLL.act(game, m.a, m.v)) return;
-    idleTurns[p] = 0;
+    awake(p);
     remote = null;
     take();
   }
@@ -615,7 +623,7 @@
     again: () => 850, out: (e) => (e.gone ? 1600 : 500), over: () => 300
   };
   // Questi si possono saltare con un tocco
-  const SKIP = ["card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "poor", "noAuction", "noTrade", "enter", "leave", "door", "trap", "fall"];
+  const SKIP = ["fly", "salary", "card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "poor", "noAuction", "noTrade", "enter", "leave", "door", "trap", "fall"];
 
   // Dove si vede un fatto (null = dove si è già). In un mondo si entra a metà di "enter"
   function placeFor(e) {
@@ -747,6 +755,9 @@
     if (e.t === "trade") tune([523, 659, 784, 1047], 110, "triangle");
     if (e.t === "out") {
       shown.out[e.p] = true;
+      // Se era in un altro mondo non ci resta la sua pedina
+      if (shown.world[e.p]) away = { p: e.p, ...shown.world[e.p] };
+      shown.world[e.p] = null;
       Object.keys(shown.own).forEach((i) => {
         if (shown.own[i] !== e.p) return;
         delete shown.own[i];
@@ -987,8 +998,8 @@
   // Elenco di proprietà da toccare: al massimo 24, quindi le righe si stringono se sono tante
   function tiles(list, id, pick, from = 100, room = 94) {
     const rows = Math.ceil(list.length / 5);
-    const h = rows > 4 ? 17 : 22;
-    const gap = rows > 4 ? 3 : 4.5;
+    const gap = rows > 3 ? 3 : 4.5;
+    const h = Math.min(22, room / rows - gap);
     const top = from + Math.max(0, (room - rows * (h + gap)) / 2);
     return list.map((i, k) => {
       const row = Math.floor(k / 5);
@@ -1026,26 +1037,50 @@
     return game.players[p].cash < BANKROLL.houseCost(i) ? `${BANKROLL.housesOn(game, i) === 2 ? "L'albergo" : "Una casa"} costa ${money(BANKROLL.houseCost(i))}: non ti bastano` : "";
   }
 
+  // Vendere una proprietà non si può annullare: si preme due volte
+  const SURE_MS = 3000;
+  let sure = { i: -1, at: -9999 };
+
   function deedButtons() {
     const p = mySeat();
     const close = (x, w) => btn("close", "CHIUDI", x, 204, w, 26, "grey", () => { overlay = deedFrom; }, { size: 10 });
-    if (!canManage() || BANKROLL.ownerOf(game, deed) !== p) return [close(159, 78)];
-    const sell = (label, x, y, w, h, size) => btn("sell", label, x, y, w, h, "red", () => {
+    // Mentre si vede la casa che spunta i pulsanti restano lì, spenti: chi tocca due volte non chiude la scheda
+    const busy = !canManage() && game.phase === "roll" && game.actor === p && Boolean(sent || (now1 && ["build", "unbuild"].includes(now1.e.t) && now1.e.p === p));
+    if (!(canManage() || busy) || BANKROLL.ownerOf(game, deed) !== p) return [close(159, 78)];
+    const act = (id, label, x, y, w, h, tone, action, size) => btn(id, label, x, y, w, h, tone, busy ? null : action, { size, busy });
+    const asked = sure.i === deed && now() - sure.at < SURE_MS;
+    const sell = (label, x, y, w, h, size) => act("sell", asked ? "SICURO? VENDI" : label, x, y, w, h, "red", () => {
+      if (!asked) {
+        sure = { i: deed, at: now() };
+        return;
+      }
+      sure = { i: -1, at: -9999 };
       move("sell", deed);
       overlay = "";
-    }, { size });
+    }, size);
     const all = money(BANKROLL.sellValue(game, deed));
     if (CELLS[deed].kind !== "city") return [sell(`VENDI  +${all}`, 113, 204, 100, 26, 9.5), close(219, 64)];
     const houses = BANKROLL.housesOn(game, deed);
-    const build = btn("build", houses < BANKROLL.MAX_HOUSES ? `${houses === 2 ? "ALBERGO" : "CASA"}  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
-      game.phase === "roll" && BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 9 });
-    const undo = btn("unbuild", `TOGLI ${houses === 3 ? "ALBERGO" : "CASA"}  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, { size: 8 });
+    const build = act("build", houses < BANKROLL.MAX_HOUSES ? `${houses === 2 ? "ALBERGO" : "CASA"}  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
+      game.phase === "roll" && BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, 9);
+    const undo = act("unbuild", `TOGLI ${houses === 3 ? "ALBERGO" : "CASA"}  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, 8);
     return [undo, build, sell(`${houses ? "VENDI TUTTO" : "VENDI"}  +${all}`, 113, 215, 83, 23, 8), { ...close(200, 83), y: 215, h: 23, size: 9 }];
+  }
+
+  // Un tocco dato per saltare una scena non deve premere il pulsante che compare in quel momento
+  const FRESH_MS = 280;
+  let choiceKey = "";
+  let choiceAt = -9999;
+  function watchChoice() {
+    const key = phase === "play" && myTurn() ? `${game.step}:${game.phase}` : "";
+    if (key && key !== choiceKey) choiceAt = now();
+    choiceKey = key;
   }
 
   function press(id) {
     const b = getButtons().find((x) => x.id === id);
     if (!b || b.disabled) return;
+    if (phase === "play" && !overlay && !["help", "exit", "quit"].includes(id) && now() - choiceAt < FRESH_MS) return;
     beep(620, 0.04);
     b.action();
   }
@@ -1487,7 +1522,7 @@
     const t = now() - now1.at - 2100;
     const mine = [417, plateY(e.p) + 22];
     const from = [MID, 140];
-    const others = BANKROLL.alive(game).filter((k) => k !== e.p).map((k) => [417, plateY(k) + 22]);
+    const others = shown.out.map((out, k) => k).filter((k) => !shown.out[k] && k !== e.p).map((k) => [417, plateY(k) + 22]);
     const paths = card.each ? others.map((o) => (n > 0 ? [o, mine] : [mine, o])) : [n > 0 ? [from, mine] : [mine, from]];
     paths.forEach(([a, b]) => {
       for (let i = 0; i < 7; i++) {
@@ -2132,7 +2167,7 @@
         [px, py] = [ax + (bx - ax) * q, ay + (by - ay) * q];
         if (q > 0 && q < 1) Object.assign(opts, { flying: true, lift: Math.sin(q * Math.PI) * 44, angle: good ? Math.sin(q * 6) * 0.35 : q * Math.PI * 4 });
         for (let i = 0; i < 6 && q < 1; i++) {
-          if (good) M.line(c, [[px - 32 - i * 6, py - 12 - opts.lift * 0.8 + (i - 3) * 6], [px - 18, py - 12 - (opts.lift || 0) * 0.8 + (i - 3) * 6]], "rgba(255, 255, 255, 0.85)", 2);
+          if (good) M.line(c, [[px - 32 - i * 6, py - 12 - (opts.lift || 0) * 0.8 + (i - 3) * 6], [px - 18, py - 12 - (opts.lift || 0) * 0.8 + (i - 3) * 6]], "rgba(255, 255, 255, 0.85)", 2);
           else M.flame(c, ax + (i - 2.5) * 12, ay + 5, 0.9 * Math.sin(clamp(k / 0.7) * Math.PI) + 0.05, t / 1000, i);
         }
       } else {
@@ -2485,8 +2520,9 @@
       B.text(c, "LASCI LA PARTITA?", W / 2, 116, 16, INK2);
       B.text(c, net ? "Quello che hai costruito andrà perso" : "La partita resta qui: la riprendi al cancello", W / 2, 135, 10.5, SOFT);
     }
+    watchChoice();
     const buttons = getButtons();
-    if (!buttons.some((b) => b.id === focusId && !b.disabled)) {
+    if (!buttons.some((b) => b.id === focusId && (!b.disabled || b.busy))) {
       // I tasti piccoli di lato non si scelgono da soli: premere A a vuoto non deve aprirli
       const main = buttons.filter((b) => !b.disabled && !["help", "exit", "quit"].includes(b.id));
       const first = (overlay === "mine" ? null : main.find((b) => ["start", "stay", "buy", "close"].includes(b.id))) || main[0];
