@@ -191,12 +191,33 @@
     c.restore();
   }
 
-  function drawHouse(c, x, y, k = 1, color = "#ffffff") {
+  // Casette verdi e albergo rosso, come nel Monopoly. x, y = centro della base
+  function drawHouse(c, x, y, hotel = false) {
+    const [wall, roof, door] = hotel ? ["#e2343f", "#b7222d", "#8f1620"] : ["#35b558", "#23893f", "#176a2e"];
+    const [w, h, top, ridge] = hotel ? [7.6, 5.2, 8.8, 5] : [3.7, 4.4, 8, 0];
+    const eave = w + 1.1;
+    const tiles = [[-eave, -h], [-ridge, -top], [ridge, -top], [eave, -h]];
     c.save();
     c.translate(x, y);
-    c.scale(k, k);
-    poly(c, [[-4.2, 0], [0, -3.9], [4.2, 0], [3, 0], [3, 3.5], [-3, 3.5], [-3, 0]], color);
+    // Bordo bianco: si stacca anche dalle città verdi e rosse
+    c.lineJoin = "round";
+    c.lineWidth = 1.7;
+    c.strokeStyle = "#ffffff";
+    c.beginPath();
+    [[-w, 0], [-w, -h], ...tiles, [w, -h], [w, 0]].forEach(([px, py], i) => (i ? c.lineTo(px, py) : c.moveTo(px, py)));
+    c.closePath();
+    c.stroke();
+    rect(c, -w, -h, w * 2, h, wall);
+    poly(c, tiles, roof);
+    rect(c, -0.9, -2.6, 1.8, 2.6, door);
+    if (hotel) [-5.9, -3.6, 2.2, 4.5].forEach((wx) => rect(c, wx, -3.8, 1.4, 1.6, "#ffd9a0"));
     c.restore();
+  }
+
+  // Una o due casette, oppure l'albergo al posto della terza
+  function drawHouses(c, n, x, y) {
+    if (n >= 3) drawHouse(c, x, y, true);
+    else for (let k = 0; k < n; k++) drawHouse(c, x + (k - (n - 1) / 2) * 12.5, y);
   }
 
   // ----------------------------------------
@@ -232,7 +253,7 @@
       if (own < 0) text(c, money(cell.price), mid, y + 8.9, 8, "#ffffff");
       const words = cell.name === "HONG KONG" && !houses ? ["HONG", "KONG"] : [cell.name];
       if (words.length > 1) words.forEach((word, k) => text(c, word, mid, y + 19.6 + k * 8.2, 7.4, "#ffffff"));
-      else text(c, cell.name, mid, y + (houses ? 20.6 : 24.2), 8.4, "#ffffff", "center", 39.5);
+      else text(c, cell.name, mid, y + (houses ? 20 : 24.2), 8.4, "#ffffff", "center", 39.5);
     } else if (cell.kind === "secret") {
       rect(c, x + 0.8, y + 0.8, w, h, "#241f33");
       c.strokeStyle = GOLD;
@@ -253,7 +274,7 @@
     const rent = rentNow(i, own, ownMap, houseMap);
     box(c, x + 2, y + 1.4, U - 4, 10.6, 1.5, SEATS[own], 1, "#ffffff");
     text(c, money(rent), mid, y + 9.6, 8.2, "#1d1a26");
-    for (let n = 0; n < houses; n++) drawHouse(c, mid + (n - (houses - 1) / 2) * 10, y + 28.4, 0.86);
+    drawHouses(c, houses, mid, y + 30.4);
   }
 
   const rentNow = (i, own, ownMap, houseMap) => BANKROLL.rentOf({ own: ownMap, houses: houseMap }, i);
@@ -493,8 +514,8 @@
     box(c, x, y + 1.5, w, h, 4, "rgba(20, 40, 60, 0.2)");
     box(c, x, y, w, h, 4, isCity ? COLORS[cell.color][1] : "#5b7f95");
     const size = Math.max(8, Math.min(14, h * 0.32));
-    text(c, cell.name, x + w / 2, y + h / 2 + size * 0.36 + (houses ? 4 : 0), size, "#ffffff", "center", w - 5);
-    for (let n = 0; n < houses; n++) drawHouse(c, x + w / 2 + (n - (houses - 1) / 2) * 9, y + h / 2 - size * 0.62, 0.9);
+    text(c, cell.name, x + w / 2, y + h / 2 + size * 0.36 + (houses ? Math.min(5, h * 0.2) : 0), size, "#ffffff", "center", w - 5);
+    drawHouses(c, houses, x + w / 2, y + h / 2 - size * 0.42 + 1);
   }
 
   const TONES = { green: "#35a853", grey: SLATE, red: "#d8434f", blue: "#3a86d8", gold: "#e09a14", dark: "#302e35", white: "#ffffff" };
@@ -527,7 +548,7 @@
   window.BANKROLL_ART = {
     SCALE, U, V, BOARD_W, PANEL, INK, SEATS, COLORS,
     rect, box, oval, poly, text, paragraph, money,
-    cellPos, cellAt, drawBoard, drawGlow, drawIcon, drawHouse, paintColosseum,
+    cellPos, cellAt, drawBoard, drawGlow, drawIcon, paintColosseum,
     trackAt, heading, drawPawn, drawDie, DEED, drawDeed, drawBuilding, drawTile, drawButton, drawBill
   };
 })();

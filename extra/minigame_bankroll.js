@@ -432,9 +432,9 @@
     const all = money(BANKROLL.sellValue(game, deed));
     if (CELLS[deed].kind !== "city") return [sell(`VENDI  +${all}`, 113, 204, 100, 26, 9.5), close(219, 64)];
     const houses = BANKROLL.housesOn(game, deed);
-    const build = btn("build", houses < BANKROLL.MAX_HOUSES ? `CASA  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
+    const build = btn("build", houses < BANKROLL.MAX_HOUSES ? `${houses === 2 ? "ALBERGO" : "CASA"}  -${money(BANKROLL.houseCost(deed))}` : "AL MASSIMO", 200, 188, 83, 23, "blue",
       BANKROLL.canBuild(game, p, deed) ? () => move("build", deed) : null, { size: 9 });
-    const undo = btn("unbuild", `TOGLI CASA  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, { size: 8 });
+    const undo = btn("unbuild", `TOGLI ${houses === 3 ? "ALBERGO" : "CASA"}  +${money(BANKROLL.houseValue(deed))}`, 113, 188, 83, 23, "gold", houses ? () => move("unbuild", deed) : null, { size: 8 });
     return [undo, build, sell(`${houses ? "VENDI TUTTO" : "VENDI"}  +${all}`, 113, 215, 83, 23, 8), { ...close(200, 83), y: 215, h: 23, size: 9 }];
   }
 
@@ -593,8 +593,8 @@
     cash(e) { drawBig(e.p, who(e.p).toUpperCase(), `${e.n > 0 ? "+" : ""}${money(e.n)}`, e.n > 0 ? "#2a9d4a" : "#c22338"); },
     bail(e) { drawBig(e.p, "PAGA: ESCE AL PROSSIMO GIRO", money(e.n), "#c22338"); },
     buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
-    build(e) { drawDeal(e, "NUOVA CASA!"); },
-    unbuild(e) { drawDeal(e, "CASA VENDUTA"); },
+    build(e) { drawDeal(e, shown.houses[e.i] === 3 ? "NUOVO ALBERGO!" : "NUOVA CASA!"); },
+    unbuild(e) { drawDeal(e, shown.houses[e.i] === 2 ? "ALBERGO VENDUTO" : "CASA VENDUTA"); },
     sell(e) { drawDeal(e, `VENDE ${who(e.p).toUpperCase()}`); },
     rent(e) {
       const mine = e.p === mySeat();
@@ -941,7 +941,7 @@
     [
       ["VINCERE", ["Arriva per primo al patrimonio scelto: soldi più valore delle", "proprietà e delle case. Se finiscono i turni vince il più ricco."]],
       ["DADO", ["Ne tiri uno. Col 6 tiri ancora. Se passi dal VIA prendi 200 $."]],
-      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto sale e puoi costruire fino a 3 case."]],
+      ["CITTÀ", ["Se è libera puoi comprarla, poi chi ci arriva ti paga. Con tutto", "il colore l'affitto sale e puoi costruire: 2 case e poi l'albergo."]],
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi subito 150 $ ed esci al giro dopo."]],
@@ -1064,7 +1064,7 @@
         text: "Come si gioca?",
         action: () => g.say("CANCELLO IV • BANKROLL", [
           "Tiri un dado e vai avanti. Se la città è libera puoi comprarla: da lì in poi chi ci arriva ti paga l'affitto.",
-          "Con tutte le città di un colore l'affitto raddoppia (o triplica, se sono 3) e puoi costruire fino a 3 case su ognuna.",
+          "Con tutte le città di un colore l'affitto raddoppia (o triplica, se sono 3) e puoi costruire: due case e poi un albergo.",
           "Vince chi arriva per primo al patrimonio scelto all'inizio. Chi scende sotto i -500 $ è fuori."
         ])
       },
