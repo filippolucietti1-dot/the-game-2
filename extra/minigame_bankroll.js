@@ -1,12 +1,13 @@
 // ==========================================
 // EXTRA/MINIGAME_BANKROLL.JS - Bankroll nel Colosseo (Cancello IV)
 // Si gira il mondo comprando città e si vive di affitti: vince chi arriva prima al patrimonio scelto.
-// Da soli contro il computer (la partita lasciata a metà si riprende) o online; le quattro caselle "?" sono ancora vuote.
+// Da soli contro il computer (la partita lasciata a metà si riprende) o online. Quattro caselle portano in un
+// altro mondo: lì si cambia proprio posto (place), con i disegni di bankroll_mondi.js.
 // Ogni mossa produce un elenco di fatti (game.events): qui si raccontano uno alla volta, e solo
 // quando sono finiti tocca al prossimo.
 // ==========================================
 (function () {
-  if (typeof state === "undefined" || !window.EXTRA || !window.BANKROLL || !window.BANKROLL_ART) return;
+  if (typeof state === "undefined" || !window.EXTRA || !window.BANKROLL || !window.BANKROLL_ART || !window.BANKROLL_MONDI) return;
   const bezel = document.querySelector(".screen-bezel");
   if (!bezel) return;
 
@@ -15,6 +16,7 @@
   // ----------------------------------------
   const ART = POKER_ART;          // ritratti, sipario, corona, raggi
   const B = BANKROLL_ART;
+  const M = BANKROLL_MONDI;       // i quattro mondi
   const { W, H, GOLD } = ART;
   const { CELLS, SIZE } = BANKROLL;
   const { PANEL, BOARD_W, SEATS, INK, money } = B;
@@ -28,6 +30,7 @@
   canvas.id = "bankrollCanvas";
   canvas.width = W * B.SCALE;
   canvas.height = H * B.SCALE;
+  canvas.dataset.nomiVeri = "1";  // online.js non deve scambiare la mia pedina con quella di Nick
   Object.assign(canvas.style, {
     position: "absolute",
     inset: "0",
@@ -55,6 +58,7 @@
   // e torna pieno appena fa una mossa
   const TURN_MS = 25000;
   const AUCTION_MS = 90000;
+  const TRAP_MS = 12000;          // per nascondere una trappola basta poco: gli altri aspettano
   const SLOWER = [1, 0.72, 0.48];
   const KICK_AFTER = 3;           // online: dopo tanti turni persi, al successivo si esce
   const LATE_MS = 2500;           // online: tolleranza per la rete prima di muovere al posto di un altro
@@ -73,6 +77,10 @@
   let remote = null;              // il tempo dell'altra persona che deve decidere
   let sent = null;                // mossa mandata, in attesa di risposta: { step, at }
   let table = null;               // l'asta in corso: { p, i, offers, no, done }
+  let place = { id: "board", from: "board", at: -9999 }; // cosa si vede: il tabellone o uno dei mondi, e da quando
+  let stage = null;               // Torre o Tre Porte in corso: { kind, p, floor } o { kind, p, sum, rows: [{ by, hid, pick, good }] }
+  let away = null;                // chi è appena uscito da Paradiso o Inferno: { p, id, pos, sum }
+  let room = { row: 0, at: -9999 }; // la stanza delle porte che si vede
   let botAt = 0;                  // quando il computer farà la sua mossa
   let focusId = "";
   let bits = [];                  // banconote e coriandoli
@@ -155,6 +163,8 @@
     clock = null;
     remote = null;
     sent = null;
+    place = { id: "board", from: "board", at: -9999 };
+    stage = null;
     sync();
     shown.turn = -1;
     introAt = now();
@@ -171,9 +181,27 @@
       pos: game.players.map((p) => p.pos),
       jail: game.players.map((p) => p.jail),
       out: game.players.map((p) => p.out),
+      world: game.players.map((p) => (p.world ? { ...p.world } : null)),
       own: { ...game.own },
       houses: { ...game.houses }
     };
+    const { trial } = game;
+    if (trial) {
+      stage = { ...trial, p: game.turn, die: stage && stage.die };
+      // Dove sono le trappole non lo si tiene nemmeno da parte
+      if (trial.rows) stage.rows = trial.rows.map(({ by, trap, pick }) => ({ by, hid: trap >= 0, pick, good: pick >= 0 && pick !== trap }));
+    }
+    const inside = shown.world[game.turn];
+    goPlace(game.phase === "over" ? "board" : trial ? trial.kind : inside ? inside.id : "board");
+  }
+
+  // Si passa da un posto all'altro attraverso il portale
+  const SWAP_MS = 800;
+  function goPlace(id, p = shown.turn) {
+    if (place.id === id) return;
+    // p = chi ci va: il portale si chiude attorno a lui
+    place = { id, from: place.id, at: now(), p };
+    tune(id === "board" ? [784, 587, 440] : [440, 587, 784], 70, "sine");
   }
 
   // Prende i fatti dell'ultima mossa e li mette in coda (e, online, li manda agli altri)
@@ -256,11 +284,12 @@
   // Quanto tempo ha p: meno se nei turni prima l'ha lasciato scadere
   function timeFor(p) {
     const missed = (idleTurns[p] || 0) - (game.turn === p && lateOn[p] === turnKey() ? 1 : 0);
-    const base = ["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : TURN_MS;
+    const base = ["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : game.phase === "trap" ? TRAP_MS : TURN_MS;
     return base * SLOWER[Math.max(0, Math.min(missed, SLOWER.length - 1))];
   }
 
   // Tempo scaduto: si tira da soli, non si compra, si resta dentro e nell'asta si passa.
+  // Sulla Torre ci si ferma, alle Tre Porte sceglie il caso.
   // Online chi salta troppi turni di fila alla volta dopo è fuori
   function expire(p) {
     if (game.turn === p && lateOn[p] !== turnKey()) {
@@ -271,7 +300,8 @@
       idleTurns[p] = (idleTurns[p] || 0) + 1;
       lateOn[p] = turnKey();
     }
-    move({ roll: "roll", jail: "stay" }[game.phase] || "pass", undefined, true);
+    const { trial } = game;
+    move({ roll: "roll", jail: "stay", tower: trial && trial.floor ? "stay" : "roll" }[game.phase] || "pass", undefined, true);
   }
 
   // Il tempo passato dall'ultimo giro: limitato, così con la pagina nascosta non scappa
@@ -288,7 +318,7 @@
       const dur = timeFor(mySeat());
       clock = { key, dur, left: dur, last: t, sec: 4, done: false };
     }
-    if (net || (overlay !== "help" && overlay !== "quit")) clock.left -= elapsed(clock.last, t);
+    if (net || (!["help", "worlds", "quit"].includes(overlay))) clock.left -= elapsed(clock.last, t);
     clock.last = t;
     const sec = Math.ceil(clock.left / 1000);
     if (sec > 0 && sec < clock.sec) {
@@ -316,7 +346,7 @@
   }
 
   const introOn = () => now() - introAt < INTRO_MS;
-  const idle = () => phase === "play" && !now1 && queue.length === 0 && !introOn();
+  const idle = () => phase === "play" && !now1 && queue.length === 0 && !introOn() && now() - place.at > SWAP_MS * 0.8;
   const myTurn = () => idle() && game.phase !== "over" && game.actor === mySeat() && !sent;
 
   // Se io sono fuori gli altri vanno più veloci
@@ -330,7 +360,9 @@
   function stepMatch(t) {
     if (phase !== "play" || introOn()) return;
     if (now1) {
+      if (!now1.mid && MIDWAY[now1.e.t] && t - now1.at >= now1.dur * MIDWAY[now1.e.t].at) midway();
       if (t - now1.at < now1.dur) return;
+      if (!now1.mid && MIDWAY[now1.e.t]) midway();
       settle(now1.e);
       now1 = null;
     }
@@ -342,7 +374,11 @@
         if (!queue.length) sync(0);
         return;
       }
-      now1 = { e, at: t, dur: DURATION[e.t](e) * pace(), beat: -1 };
+      // Se cambia posto, il racconto aspetta che il portale si riapra
+      const next = placeFor(e);
+      const wait = next && next !== place.id ? SWAP_MS * 0.6 : 0;
+      if (next) goPlace(next);
+      now1 = { e, at: t + wait, dur: DURATION[e.t](e) * pace(), beat: -1, mid: false };
       begin(e);
       return;
     }
@@ -367,7 +403,7 @@
       return;
     }
     if (!botAt) {
-      botAt = t + ({ roll: 120, offer: 900, accept: 1700 }[game.phase] || 700) * pace();
+      botAt = t + ({ roll: 120, offer: 900, accept: 1700, trap: 150, door: 600 }[game.phase] || 700) * pace();
       return;
     }
     if (t < botAt) return;
@@ -414,6 +450,7 @@
     queue = [];
     now1 = null;
     sync(game.die);
+    place.at = -9999;
     rebuildTable();
   }
 
@@ -563,17 +600,75 @@
   // ----------------------------------------
   // 3. RACCONTO: quanto dura ogni fatto, cosa succede quando comincia e quando finisce
   // ----------------------------------------
+  const mineOrHuman = (p) => !game.players[p].cpu;
   // Una casella di cammino; i viaggi lunghi delle carte vanno più in fretta
   const stepMs = (e) => (e.n > 6 ? 85 : 190);
   const DURATION = {
     turn: (e) => (e.p === mySeat() ? 650 : 380), roll: () => 1050, walk: (e) => e.n * stepMs(e) + 120, fly: () => 1100,
-    salary: () => 650, bail: () => 800, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
-    rent: () => 2000, poor: () => 1100, jail: () => 1300, stay: () => 1100, card: () => 3900,
-    auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 1900, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
-    secret: () => 800, again: () => 850, out: (e) => (e.gone ? 1600 : 500), over: () => 300
+    salary: () => 1150, bail: () => 1050, buy: () => 1100, build: () => 750, unbuild: () => 750, sell: () => 850,
+    rent: () => 2000, poor: () => 1100, jail: () => 1500, stay: () => 1100, card: () => 3900,
+    auction: () => 1500, put: () => 1100, offer: () => 750, noOffer: () => 600, trade: () => 2100, bonus: () => 450, noTrade: () => 1200, noAuction: () => 1100,
+    // Negli altri mondi; quando gioca il computer si va più svelti
+    enter: (e) => (mineOrHuman(e.p) ? 3500 : 2600), leave: (e) => (mineOrHuman(e.p) ? 1900 : 1400),
+    wwalk: (e) => e.n * 210 + 150, wjump: () => 1200, wcash: () => 950,
+    climb: () => 1400, fall: () => 2600, prize: () => 1200, trap: () => 550, door: (e) => (mineOrHuman(e.p) ? 2900 : 2100),
+    again: () => 850, out: (e) => (e.gone ? 1600 : 500), over: () => 300
   };
   // Questi si possono saltare con un tocco
-  const SKIP = ["card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "secret", "poor", "noAuction", "noTrade"];
+  const SKIP = ["card", "rent", "auction", "trade", "put", "offer", "noOffer", "jail", "stay", "poor", "noAuction", "noTrade", "enter", "leave", "door", "trap", "fall"];
+
+  // Dove si vede un fatto (null = dove si è già). In un mondo si entra a metà di "enter"
+  function placeFor(e) {
+    if (e.t === "turn") return shown.world[e.p] ? shown.world[e.p].id : "board";
+    return ["leave", "out", "over"].includes(e.t) ? "board" : null;
+  }
+
+  // Quello che succede nel mezzo di un fatto, non all'inizio né alla fine
+  const MIDWAY = {
+    enter: {
+      at: 0.4,
+      run(e) {
+        if (BANKROLL.WORLDS[e.w]) shown.world[e.p] = { id: e.w, pos: 0, sum: 0 };
+        else stage = e.w === "torre" ? { kind: e.w, p: e.p, floor: 0 } : { kind: e.w, p: e.p, sum: 0, rows: e.by.map((by) => ({ by, hid: false, pick: -1, good: false })) };
+        room = { row: 0, at: -9999 };
+        goPlace(e.w, e.p);
+      }
+    },
+    door: {
+      at: 0.46,
+      run(e) {
+        shown.cash[e.p] += e.n;
+        floatCash(e.p, e.n);
+        if (!e.good) {
+          shown.cash[e.to] -= e.n;
+          floatCash(e.to, -e.n);
+          beep(90, 0.18, "sawtooth", 0.07);
+        }
+        if (stage && stage.rows) {
+          Object.assign(stage.rows[e.row], { pick: e.side, good: e.good });
+          stage.sum += e.n;
+        }
+        const x = M.doorX[e.side];
+        if (e.good) for (let i = 0; i < 9; i++) bits.push({ cash: true, x, y: 150, vx: (Math.random() - 0.5) * 120, vy: -60 - Math.random() * 90, life: 1, size: 6, spin: Math.random() * 6 });
+      }
+    },
+    climb: {
+      at: 0.8,
+      run(e) {
+        if (stage) Object.assign(stage, { floor: e.floor, die: e.n });
+        const [x, y] = M.perch(e.floor);
+        burst(x, y, 9, M.FLOOR_COLORS[e.floor - 1][0]);
+        tune([523 + e.floor * 60, 784 + e.floor * 60], 70, "triangle");
+      }
+    },
+    fall: { at: 0.62, run() { if (stage) stage.die = 1; beep(70, 0.3, "sawtooth", 0.08); } },
+    jail: { at: 0.2, run() { beep(110, 0.12, "square", 0.07); beep(70, 0.2, "sawtooth", 0.06); } }
+  };
+
+  function midway() {
+    now1.mid = true;
+    MIDWAY[now1.e.t].run(now1.e);
+  }
 
   function floatCash(p, n) {
     floats.push({ p, n, at: now() });
@@ -601,7 +696,7 @@
       if (e.p === mySeat()) tune([523, 784], 100, "triangle");
     }
     if (e.t === "roll") shown.die = e.n;
-    if (["salary", "cash", "bail", "bonus"].includes(e.t)) {
+    if (["salary", "cash", "bail", "bonus", "wcash", "prize"].includes(e.t)) {
       shown.cash[e.p] += e.n;
       floatCash(e.p, e.n);
       if (e.t === "bail") shown.jail[e.p] = 0;
@@ -658,12 +753,36 @@
         delete shown.houses[i];
       });
     }
-    if (e.t === "secret") tune([440, 415], 120, "triangle");
+    if (e.t === "enter") tune([330, 392, 494, 587, 740], 110, "sine");
+    if (e.t === "wjump") tune(e.to > e.from ? [523, 659, 784, 988] : [494, 392, 311, 233], 90, "triangle");
+    if (e.t === "wcash") {
+      const w = shown.world[e.p];
+      if (w) w.sum += e.n;
+      laughAt = now() / 1000;
+    }
+    if (e.t === "wjump" && e.to < e.from) laughAt = now() / 1000;
+    if (e.t === "leave") {
+      if (shown.world[e.p]) away = { p: e.p, ...shown.world[e.p] };
+      shown.world[e.p] = null;
+      if (e.n) tune(e.n > 0 ? [523, 659, 784, 1047] : [392, 330, 262], 100, "triangle");
+    }
+    if (e.t === "trap") {
+      showRoom(e.row);
+      if (stage && stage.rows) stage.rows[e.row].hid = true;
+      beep(260, 0.06, "square");
+    }
+    if (e.t === "door") {
+      showRoom(e.row);
+      tune([330, 294], 160, "sine");
+    }
   }
 
   function settle(e) {
     if (e.t === "walk") shown.pos[e.p] = (e.from + e.n) % SIZE;
     if (e.t === "fly") shown.pos[e.p] = e.to;
+    if (e.t === "wwalk" && shown.world[e.p]) shown.world[e.p].pos = e.from + e.n;
+    if (e.t === "wjump" && shown.world[e.p]) shown.world[e.p].pos = e.to;
+    if (e.t === "fall" && stage) stage.floor = 0;
     if (e.t === "jail") shown.jail[e.p] = BANKROLL.JAIL_TURNS;
     if (e.t === "stay") shown.jail[e.p] = e.n;
     if (e.t === "rent") {
@@ -676,6 +795,12 @@
       if (table) table.done = e;
     }
     if (!queue.length) sync(e.t === "roll" ? e.n : 0);
+  }
+
+  let laughAt = -99;              // quando ha riso il gigante (secondi)
+
+  function showRoom(row) {
+    if (room.row !== row) room = { row, at: now() };
   }
 
   // Patrimonio di quello che si vede adesso
@@ -717,7 +842,13 @@
   function getButtons() {
     if (phase === "play" && introOn()) return [];
     if (waiting()) return [btn("quit", "ESCI", 190, 222, 100, 28, "red", closeBankroll)];
-    if (overlay === "help") return [btn("close", "HO CAPITO", 180, 252, 120, 26, "green", () => { overlay = ""; })];
+    if (overlay === "help") {
+      return [
+        btn("close", "HO CAPITO", 116, 252, 120, 26, "green", () => { overlay = ""; }),
+        btn("worlds", "I 4 PORTALI", 244, 252, 120, 26, "gold", () => { overlay = "worlds"; })
+      ];
+    }
+    if (overlay === "worlds") return [btn("close", "HO CAPITO", 180, 252, 120, 26, "green", () => { overlay = ""; })];
     if (overlay === "quit") {
       return [
         btn("stay", "RESTO", 112, 150, 120, 32, "green", () => { overlay = ""; }),
@@ -786,6 +917,24 @@
     const mine = (x, y, w) => (own.length
       ? [btn("mine", site ? "COSTRUISCI" : "LE MIE CITTÀ", x, y, w, 22, site ? "gold" : "grey", () => { overlay = "mine"; }, { size: 9 })]
       : []);
+    if (game.phase === "roll" && player.world) {
+      return own.length
+        ? [btn("roll", "TIRA", 116, 180, 96, 29, "green", () => move("roll")), ...mine(218, 184, 66)]
+        : [btn("roll", "TIRA", 141, 180, 114, 29, "green", () => move("roll"))];
+    }
+    if (game.phase === "tower") {
+      const { x, w } = M.CARD;
+      const up = () => move("roll");
+      if (!game.trial.floor) return [btn("roll", "TIRA E SALI", x + 21, 180, w - 42, 30, "green", up)];
+      return [
+        btn("roll", "SALGO", x + 10, 180, 72, 30, "green", up, { size: 12 }),
+        btn("stop", "MI FERMO", x + 90, 180, 72, 30, "gold", () => move("stay"), { size: 11 })
+      ];
+    }
+    if (game.phase === "trap" || game.phase === "door") {
+      const tone = game.phase === "trap" ? "red" : "blue";
+      return [["left", "SINISTRA"], ["right", "DESTRA"]].map(([id, label], k) => btn(id, label, M.doorX[k] - 44, 214, 88, 28, tone, () => move("accept", k), { size: 11.5 }));
+    }
     if (game.phase === "roll") {
       return own.length
         ? [btn("roll", "TIRA", 160, 189, 88, 28, "green", () => move("roll")), ...mine(254, 192, 64)]
@@ -911,7 +1060,11 @@
   function skip() {
     if (!now1 || !SKIP.includes(now1.e.t)) return;
     const t = now();
-    if (t - now1.at > 350) now1.dur = Math.min(now1.dur, t - now1.at);
+    if (t - now1.at < 350) return;
+    // Portali e porte: prima si salta al momento importante, poi alla fine
+    const jump = ["enter", "door"].includes(now1.e.t) && !now1.mid ? now1.dur * MIDWAY[now1.e.t].at : 0;
+    if (jump) now1.at = Math.min(now1.at, t - jump);
+    else now1.dur = Math.min(now1.dur, t - now1.at);
   }
 
   function moveFocus(dir) {
@@ -996,7 +1149,15 @@
       press(hit.id);
       return;
     }
-    if (phase !== "play" || introOn() || overlay === "help" || overlay === "quit") return;
+    if (phase !== "play" || introOn() || ["help", "worlds", "quit"].includes(overlay)) return;
+    if (place.id !== "board" && !overlay) {
+      // Alle Tre Porte si può toccare direttamente la porta
+      const { w, h, base } = M.DOOR;
+      const side = M.doorX.findIndex((dx) => Math.abs(x - dx) < w / 2 && y < base && y > base - h);
+      if (side >= 0 && myTurn() && ["trap", "door"].includes(game.phase)) press(["left", "right"][side]);
+      else skip();
+      return;
+    }
     const i = B.cellAt(x, y);
     // Nell'asta la casella vale come il suo pulsante
     const pick = auctionCells().find((a) => a.i === i);
@@ -1047,12 +1208,17 @@
       drawColosseum();
       if (e.n === shown.die) B.drawDie(c, e.n, MID, 202, 24);
     },
-    fly(e) {
+    fly(e, k) {
       drawColosseum();
+      drawSiren(k * 5, 0.5);
       title("IN PRIGIONE!", 209, 15, "#c22338");
     },
-    salary(e) { drawBig(e.p, "PASSA DAL VIA", `+${money(e.n)}`, "#2a9d4a"); },
-    bail(e) { drawBig(e.p, "PAGA: ESCE AL PROSSIMO GIRO", money(e.n), "#c22338"); },
+    salary(e, k) { drawFinishLine(e, k); },
+    bail(e, k) {
+      const up = ease(clamp((k - 0.12) / 0.4));
+      drawJail(e.p, `${money(e.n)}`, "Paga: esce al prossimo giro", up);
+      if (up === 1) M.sparkle(c, MID + 26, 94, 7 * Math.sin(clamp((k - 0.52) / 0.4) * Math.PI), GOLD);
+    },
     buy(e) { drawDeal(e, e.p === mySeat() ? "È TUA!" : `COMPRA ${who(e.p).toUpperCase()}`); },
     build(e) { drawDeal(e, shown.houses[e.i] === 3 ? "NUOVO ALBERGO!" : "NUOVA CASA!"); },
     unbuild(e) { drawDeal(e, shown.houses[e.i] === 2 ? "ALBERGO VENDUTO" : "CASA VENDUTA"); },
@@ -1076,8 +1242,32 @@
       title(mine ? `Paghi l'affitto a ${who(e.to)}` : e.to === mySeat() ? `${who(e.p)} ti paga l'affitto` : `${who(e.p)} paga l'affitto a ${who(e.to)}`, 214, 11, SOFT);
     },
     poor(e) { drawBig(e.p, CELLS[e.i].name, "NON BASTANO I SOLDI", SOFT, 13); },
-    jail(e, k) { drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`, 1 - ease(clamp(k / 0.22))); },
-    stay(e) { drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce"); },
+    jail(e, k) {
+      // Le sbarre cadono di colpo, la cella trema, poi scatta il lucchetto
+      const fall = clamp(k / 0.2);
+      drawSiren(k * 7, 0.42 * (1 - clamp((k - 0.5) / 0.3)));
+      const shake = k > 0.2 && k < 0.36 ? Math.sin(k * 320) * 3 * (1 - (k - 0.2) / 0.16) : 0;
+      c.save();
+      c.translate(shake, 0);
+      drawJail(e.p, "IN PRIGIONE!", `Fermo per ${BANKROLL.JAIL_TURNS} turni`, 1 - fall * fall);
+      if (fall === 1) {
+        const dust = clamp((k - 0.2) / 0.3);
+        if (dust < 1) for (let i = 0; i < 10; i++) B.oval(c, MID + (i - 4.5) * 9 * (1 + dust), 153 - Math.sin(i * 2.4 + 1) * 5 * dust, 5 * (1 - dust) + 1, 4 * (1 - dust) + 1, `rgba(120, 130, 145, ${0.55 * (1 - dust)})`);
+        drawPadlock(MID, 122, clamp((k - 0.34) / 0.14), clamp((k - 0.5) / 0.08));
+      }
+      c.restore();
+    },
+    stay(e, k) {
+      drawJail(e.p, who(e.p).toUpperCase(), e.n ? `Resta dentro: ancora ${e.n} ${e.n === 1 ? "turno" : "turni"}` : "Al prossimo turno esce");
+      // I giorni segnati sul muro: quello di adesso si barra mentre si guarda
+      for (let i = 0; i < BANKROLL.JAIL_TURNS; i++) {
+        const x = MID + 52 + i * 15;
+        const cut = BANKROLL.JAIL_TURNS - e.n - 1 - i;
+        B.rect(c, x, 106, 3.4, 24, "#5f6d78");
+        const q = cut > 0 ? 1 : cut === 0 ? clamp((k - 0.2) / 0.25) : 0;
+        if (q) M.line(c, [[x - 5, 127], [x - 5 + 14 * q, 127 - 18 * q]], "#c22338", 2.8);
+      }
+    },
     card(e, k) { drawLuckStage(e); },
     auction(e, k) {
       const hit = Math.abs(Math.sin(clamp(k / 0.55) * Math.PI * 2));
@@ -1086,24 +1276,32 @@
       c.rotate(-0.5 * hit);
       B.drawIcon(c, "auction", 0, -52, 2.1);
       c.restore();
+      const wave = (clamp(k / 0.55) * 2) % 1;
+      if (k > 0.14 && k < 0.6) {
+        c.beginPath();
+        c.ellipse(MID - 22, 150, 10 + wave * 34, 3 + wave * 8, 0, 0, Math.PI * 2);
+        c.strokeStyle = `rgba(224, 154, 20, ${1 - wave})`;
+        c.lineWidth = 2.4;
+        c.stroke();
+      }
       title("ASTA!", 174, 20);
       title(`${money(BANKROLL.TRADE_BONUS)} a testa a chi si scambia una proprietà`, 199, 10.5, SOFT);
     },
     put(e, k) { drawTable(1 - ease(clamp(k / 0.35))); },
     offer() { drawTable(0); },
     noOffer() { drawTable(0); },
-    bonus() { drawTable(0); },
-    trade(e, k) { drawTable(0, e, ease(clamp((k - 0.15) / 0.5))); },
+    bonus() {
+      if (table && table.done) drawHandshake(table.done, 1);
+      else drawTable(0);
+    },
+    trade(e, k) { drawHandshake(e, k); },
     noTrade() {
       if (table) drawTable(0);
       else drawIconScene("auction", "ASTA", "Nessuno scambio");
     },
     noAuction() { drawIconScene("auction", "ASTA", "Non c'è niente da scambiare"); },
-    secret() {
-      B.box(c, MID - 34, 90, 68, 68, 10, "#241f33", 2.4, GOLD);
-      B.text(c, "?", MID, 141, 48, GOLD);
-      title("Ancora non succede niente", 192, 11.5, SOFT);
-    },
+    enter(e, k) { drawPortal(e, k); },
+    leave(e, k) { drawReturn(e, k); },
     again(e) {
       B.drawDie(c, 6, MID, 132, 50);
       title(e.p === mySeat() ? "SEI! TIRI ANCORA" : `SEI! ${who(e.p).toUpperCase()} RITIRA`, 196, 14);
@@ -1127,7 +1325,8 @@
   function cardBack(x, y, w, h) {
     B.box(c, x, y, w, h, 9, "#35b56a", 2.4, "#ffffff");
     B.box(c, x + 6, y + 6, w - 12, h - 12, 6, null, 1.4, "rgba(255,255,255,0.7)");
-    B.drawIcon(c, "luck", x + w / 2, y + h / 2 - 24, 1);
+    B.box(c, x + w / 2 - 34, y + h / 2 - 34, 68, 68, 34, "#e8f8ec");
+    B.drawIcon(c, "luck", x + w / 2, y + h / 2 - 30, 2);
   }
   function cardFace(e, t) {
     const card = BANKROLL.CARDS[e.card];
@@ -1167,19 +1366,19 @@
     const kind = luckKind(BANKROLL.CARDS[e.card]);
     const { x, y, w, h } = LUCK;
     if (kind === "good" && t > 900) ART.drawRays(c, MID, 144, 150, t / 1800, clamp((t - 900) / 300) * 0.55);
-    // il mazzo resta dietro finche' la carta non e' girata
+    // Il quadrifoglio vola fin qui (drawLuckFlight), si apre e diventa la carta, che si gira
     if (t < 900) {
-      const out = ease(clamp((t - 250) / 350));
-      for (let i = 2; i >= 0; i--) cardBack(MID - 34 + i * 3, 100 - i * 3, 68, 88);
-      const flip = clamp((t - 600) / 300);
-      const gx = MID - 34 + (x - (MID - 34)) * out, gy = 100 + (y - 100) * out;
-      const gw = 68 + (w - 68) * out, gh = 88 + (h - 88) * out;
-      const sx = Math.max(0.04, Math.abs(Math.cos(flip * Math.PI)));
+      const grow = ease(clamp((t - 420) / 200));
+      if (!grow) {
+        drawColosseum();
+        return;
+      }
+      const flip = clamp((t - 620) / 280);
       c.save();
-      c.translate(MID, 0);
-      c.scale(sx, 1);
-      c.translate(-MID, 0);
-      if (flip < 0.5) cardBack(gx, gy, gw, gh);
+      c.translate(MID, y + h / 2);
+      c.scale(grow * Math.max(0.04, Math.abs(Math.cos(flip * Math.PI))), grow);
+      c.translate(-MID, -y - h / 2);
+      if (flip < 0.5) cardBack(x, y, w, h);
       else cardFace(e, 0);
       c.restore();
       return;
@@ -1190,12 +1389,42 @@
     cardFace(e, t - 900);
     c.restore();
   }
+  // Dalla casella FORTUNA al centro: gira, cresce, poi i quattro petali scoppiano
+  function drawClover(t) {
+    const k = ease(clamp(t / 430));
+    const [x, y] = [22 + (MID - 22) * k, 14 + (144 - 14) * k - Math.sin(k * Math.PI) * 26];
+    for (let i = 1; i < 7; i++) {
+      const q = ease(clamp(t / 430 - i * 0.05));
+      if (t < 430) M.sparkle(c, 22 + (MID - 22) * q, 14 + 130 * q - Math.sin(q * Math.PI) * 26 + Math.sin(i * 9) * 7, 6 - i * 0.7, i % 2 ? "#7be08f" : "#ffd166");
+    }
+    if (t < 430) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(k * Math.PI * 2);
+      B.drawIcon(c, "luck", 0, -14 * (0.7 + k * 2), 0.7 + k * 2);
+      c.restore();
+      return;
+    }
+    const out = clamp((t - 430) / 270);
+    c.save();
+    c.globalAlpha = 1 - out;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + 0.3;
+      const d = 40 + out * 80;
+      if (i % 3) M.sparkle(c, MID + Math.cos(a) * d, 144 + Math.sin(a) * d, 7, GOLD);
+      else B.oval(c, MID + Math.cos(a) * d, 144 + Math.sin(a) * d, 9, 7.5, "#35b56a", 1);
+    }
+    c.restore();
+  }
+
   // Le banconote passano dalla carta al tuo posto (o al contrario), sopra a tutto
   function drawLuckFlight() {
     const e = now1 && now1.e;
     if (!e || e.t !== "card") return;
     const card = BANKROLL.CARDS[e.card];
     const n = card.cash || card.each;
+    const fly = now() - now1.at;
+    if (fly < 700) drawClover(fly);
     if (!n) return;
     const t = now() - now1.at - 2100;
     const mine = [417, plateY(e.p) + 22];
@@ -1215,59 +1444,38 @@
   }
 
   // Il tavolo dell'asta: in alto la proprietà in gioco, sotto un posto per ogni avversario.
-  // drop = quanto manca all'arrivo della proprietà; deal, m = scambio in corso
+  // drop = quanto manca all'arrivo della proprietà
   const rivals = () => BANKROLL.alive(game).filter((k) => k !== table.p);
   const seatX = (k) => MID + (rivals().indexOf(k) - (rivals().length - 1) / 2) * 80;
 
-  function drawTable(drop, deal = null, m = 0) {
+  function drawTable(drop) {
     if (!table) {
       drawColosseum();
       return;
     }
-    const { p, i, offers, no, done } = table;
+    const { p, i, offers, no } = table;
     const over = now1 && now1.e.t === "noTrade";
-    const head = done || (deal && m === 1) ? "AFFARE FATTO!" : over ? "NESSUNO SCAMBIO"
+    const head = over ? "NESSUNO SCAMBIO"
       : idle() && game.phase === "accept" ? (p === mySeat() ? "QUALE PRENDI?" : `${who(p).toUpperCase()} SCEGLIE...`)
         : p === mySeat() ? "METTI ALL'ASTA" : `${who(p).toUpperCase()} METTE ALL'ASTA`;
-    B.text(c, head, 82, 82, 11.5, head === "AFFARE FATTO!" ? "#2a9d4a" : INK2, "left", 172);
+    B.text(c, head, 82, 82, 11.5, INK2, "left", 172);
     face(p, MID - 52, 111, 15);
     drawSlot(MID - 30, 94, 84, 34);
     B.rect(c, 90, 138, 216, 1.2, "rgba(20, 40, 60, 0.14)");
     const deciding = idle() && game.phase === "offer" ? game.actor : -1;
-    const winner = done ? done.to : deal ? deal.to : -1;
     // Il computer fa finta di pensarci: la luce passa da un'offerta all'altra
     const list = Object.keys(offers).map(Number);
     const eye = idle() && game.phase === "accept" && p !== mySeat() ? list[Math.floor(now() / 260) % list.length] : -1;
     rivals().forEach((k) => {
       const x = seatX(k);
-      const off = no[k] || (winner >= 0 && k !== winner);
-      face(k, x, 156, 12.5, off);
+      face(k, x, 156, 12.5, no[k]);
       if (eye === k) B.box(c, x - 36, 169, 72, 28, 6, "#ffd166");
       drawSlot(x - 33, 172, 66, 22);
       if (deciding === k) title3(".".repeat(1 + Math.floor(now() / 260) % 3), x, 187);
       if (no[k]) B.text(c, "PASSA", x, 186.5, 9, SOFT);
-      if (offers[k] !== undefined && !(k === winner)) {
-        c.save();
-        if (off) c.globalAlpha *= 0.4;
-        B.drawTile(c, offers[k], x - 33, 172, 66, 22, 0);
-        c.restore();
-      }
+      if (offers[k] !== undefined) B.drawTile(c, offers[k], x - 33, 172, 66, 22, 0);
     });
-    const up = [MID - 30, 94, 84, 34];
-    if (winner < 0) {
-      B.drawTile(c, i, up[0], up[1] - drop * 40, up[2], up[3], 0);
-      return;
-    }
-    // Le due proprietà si scambiano di posto
-    const q = done ? 1 : m;
-    const down = [seatX(winner) - 33, 172, 66, 22];
-    const mid = (a, b) => a.map((v, n) => v + (b[n] - v) * q);
-    const bow = Math.sin(q * Math.PI) * 26;
-    const [ax, ay, aw, ah] = mid(up, down);
-    const [bx, by, bw, bh] = mid(down, up);
-    B.drawTile(c, i, ax + bow, ay, aw, ah, 0);
-    B.drawTile(c, offers[winner], bx - bow, by, bw, bh, 0);
-    if (q === 1) title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 213, 11.5, "#2a9d4a");
+    B.drawTile(c, i, MID - 30, 94 - drop * 40, 84, 34, 0);
   }
 
   const title3 = (str, x, y) => B.text(c, str, x, y, 16, SOFT);
@@ -1284,6 +1492,146 @@
     face(p, MID, 106, 24);
     title(head, 156, 12, SOFT);
     title(big, 188, size, color);
+  }
+
+  // Lampeggiante della polizia ai due lati del centro
+  function drawSiren(k, alpha) {
+    if (alpha <= 0) return;
+    const red = Math.floor(k * 2) % 2;
+    [[PANEL.x, red ? "255, 60, 70" : "60, 110, 255"], [PANEL.x + PANEL.w, red ? "60, 110, 255" : "255, 60, 70"]].forEach(([x, rgb]) => {
+      B.rect(c, PANEL.x, PANEL.y, PANEL.w, PANEL.h, M.rad(c, x, 112, 150, `rgba(${rgb}, ${alpha})`, `rgba(${rgb}, 0)`));
+    });
+  }
+
+  function drawPadlock(x, y, k, shut) {
+    if (k <= 0) return;
+    const s = 1.7 - 0.7 * ease(k);
+    c.save();
+    c.globalAlpha *= k;
+    c.translate(x, y);
+    c.scale(s, s);
+    c.beginPath();
+    c.arc(0, -7 - (1 - shut) * 4, 6, Math.PI, 0);
+    c.lineTo(6, -2);
+    c.moveTo(-6, -7 - (1 - shut) * 4);
+    c.lineTo(-6, -2);
+    c.strokeStyle = "#8d97ab";
+    c.lineWidth = 3;
+    c.stroke();
+    B.box(c, -10, -4, 20, 15, 3, M.lin(c, 0, -4, 0, 11, "#ffd95e", "#d98e0c"), 1.1);
+    B.oval(c, 0, 2, 2.2, 2.2, INK);
+    B.rect(c, -0.9, 2, 1.8, 5, INK);
+    c.restore();
+  }
+
+  // Passaggio dal VIA: la pedina taglia il nastro del traguardo e volano i soldi
+  function drawFinishLine(e, k) {
+    const run = clamp(k / 0.72);
+    const x = MID - 104 + 208 * run;
+    const cut = run > 0.5;
+    const ground = 178;
+    B.rect(c, PANEL.x, ground - 1, PANEL.w, 9, "#a9bfc9");
+    for (let i = 0; i < 13; i++) B.rect(c, PANEL.x + 4 + i * 20, ground + 2.6, 11, 1.8, "#ffffff");
+    [-50, 44].forEach((dx) => {
+      B.box(c, MID + dx, 88, 6, ground - 88, 2, M.lin(c, MID + dx, 0, MID + dx + 6, 0, "#19e3ae", "#04976f"), 1);
+      B.oval(c, MID + dx + 3, 86, 4.4, 4.4, GOLD, 1);
+    });
+    for (let i = 0; i < 14; i++) for (let j = 0; j < 2; j++) B.rect(c, MID - 49 + i * 7, 91 + j * 7, 7, 7, (i + j) % 2 ? INK : "#ffffff");
+    B.box(c, MID - 26, 86, 52, 24, 6, "#06d6a0", 1.4);
+    B.text(c, "VIA", MID, 103, 15, "#ffffff");
+    // Il nastro: teso, poi in due pezzi che cadono
+    const drop = clamp((run - 0.5) / 0.3);
+    if (!cut) B.rect(c, MID - 44, 152, 88, 4, "#f2522f");
+    else [-1, 1].forEach((s) => M.line(c, [[MID + s * 44, 154], [MID + s * (22 + drop * 14), 158 + drop * 12], [MID + s * (6 + drop * 26), 154 + drop * 24]], "#f2522f", 3.4));
+    if (run < 1) {
+      for (let i = 0; i < 3; i++) M.line(c, [[x - 22 - i * 5, 150 + i * 9], [x - 34 - i * 7, 150 + i * 9]], "rgba(255, 255, 255, 0.85)", 1.8);
+      B.drawPawn(c, game.players[e.p].id, e.p, x, ground + 2, { dir: "right", walk: true, size: 1.75, lift: Math.abs(Math.sin(run * 20)) * 4 });
+    }
+    if (cut && now1.beat !== 1) {
+      now1.beat = 1;
+      burst(MID, 146, 16, GOLD);
+      burst(MID, 146, 8, SEATS[e.p]);
+      tune([1319, 1568], 60, "square");
+    }
+    const pop = clamp((k - 0.36) / 0.16);
+    if (pop > 0) M.label(c, `+${money(e.n)}`, MID, 215 - (1 - ease(pop)) * 14, 12 + 12 * ease(pop), "#2a9d4a", "#ffffff", 4);
+  }
+
+  // Lo scambio: le due proprietà si incrociano sopra una stretta di mano, poi il timbro
+  function drawHand(x, y, s, color) {
+    c.save();
+    c.translate(x, y);
+    c.scale(s, 1);
+    B.box(c, -46, -9, 30, 18, 4, color, 1.2);
+    B.box(c, -21, -10.5, 7, 21, 2, "#ffffff", 1.2);
+    B.box(c, -15, -8, 19, 16, 6, "#f2c39a", 1.2);
+    for (let i = 0; i < 3; i++) B.box(c, -2, -7.4 + i * 4.8, 10, 4.8, 2.4, "#f2c39a", 1);
+    B.box(c, -9, -11, 14, 5.4, 2.6, "#f2c39a", 1);
+    c.restore();
+  }
+
+  function drawHandshake(e, k) {
+    const [ax, bx] = [120, 276];
+    const near = ease(clamp(k / 0.2));
+    const m = ease(clamp((k - 0.22) / 0.4));
+    const done = clamp((k - 0.66) / 0.12);
+    face(e.p, ax, 96, 21);
+    face(e.to, bx, 96, 21);
+    const shake = k > 0.18 && k < 0.66 ? Math.sin(k * 62) * 4.5 : 0;
+    const reach = 26 * (1 - near);
+    drawHand(MID - 1 - reach, 98 + shake, 1, SEATS[e.p]);
+    drawHand(MID + 1 + reach, 98 + shake, -1, SEATS[e.to]);
+    const [w, h] = [84, 34];
+    const at = (from, to, arc) => {
+      const x = from + (to - from) * m - w / 2;
+      const y = 131 + Math.sin(m * Math.PI) * arc;
+      if (m > 0 && m < 1) for (let i = 0; i < 4; i++) M.sparkle(c, x + w / 2 - Math.sign(to - from) * (28 + i * 11), y + h / 2 + Math.sin(i * 5 + k * 30) * 11, 5.4 - i, i % 2 ? "#ffffff" : GOLD);
+      return [x, y];
+    };
+    const swell = 1 + Math.sin(m * Math.PI) * 0.12;
+    [[e.i, at(ax, bx, -9)], [e.j, at(bx, ax, 24)]].forEach(([i, [x, y]]) => B.drawTile(c, i, x - (w * swell - w) / 2, y, w * swell, h * swell, 0));
+    if (done > 0) {
+      c.save();
+      c.translate(MID, 190);
+      c.rotate(-0.05);
+      c.scale(1.8 - 0.8 * ease(done), 1.8 - 0.8 * ease(done));
+      c.globalAlpha = done;
+      B.box(c, -76, -13, 152, 24, 5, "#2a9d4a", 2, "#ffffff");
+      B.text(c, "AFFARE FATTO!", 0, 5, 14.5, "#ffffff");
+      c.restore();
+      title(`+${money(BANKROLL.TRADE_BONUS)} a testa`, 219, 11.5, "#2a9d4a");
+    }
+  }
+
+  // Si apre un portale: sotto gira il vortice, sopra il nome del mondo
+  function drawPortal(e, k) {
+    const open = ease(clamp((k - 0.05) / 0.12));
+    if (!open) return;
+    const t = now() / 1000;
+    c.save();
+    c.globalAlpha = open;
+    B.oval(c, MID, 125, 58, 58, M.rad(c, MID, 125, 58, M.TONES[e.w][2], "rgba(255, 255, 255, 0)"));
+    c.restore();
+    M.vortex(c, MID, 125, 45 * open, t, e.w);
+    for (let i = 0; i < 8; i++) {
+      const q = (t * 0.9 + i / 8) % 1;
+      const a = i * 2.4 + t * 2;
+      M.sparkle(c, MID + Math.cos(a) * (66 - q * 52), 125 + Math.sin(a) * (66 - q * 52), 4.6 * (1 - q) + 1, M.TONES[e.w][3]);
+    }
+    title("SI APRE UN PORTALE!", 193, 14.5);
+    title(e.p === mySeat() ? `Vai ${WHERE[e.w]}` : `${who(e.p)} va ${WHERE[e.w]}`, 212, 11, SOFT);
+  }
+
+  const WHERE = { paradiso: "in Paradiso", inferno: "all'Inferno", torre: "sulla Torre", porte: "alle Tre Porte" };
+  const BACK_HEAD = { paradiso: "FUORI DAL PARADISO", inferno: "VIA DALL'INFERNO", torre: "GIÙ DALLA TORRE", porte: "PASSATE LE TRE PORTE" };
+  function drawReturn(e, k) {
+    title(BACK_HEAD[e.w], 88, 13, SOFT);
+    if (e.n > 0) ART.drawRays(c, MID, 126, 90, now() / 1500, clamp(k / 0.2) * 0.6);
+    face(e.p, MID, 126, 25);
+    const n = e.n ? Math.round((e.n * ease(clamp((k - 0.1) / 0.35))) / 5) * 5 : 0;
+    title(`${n > 0 ? "+" : ""}${money(n)}`, 186, 28, e.n > 0 ? "#2a9d4a" : e.n < 0 ? "#c22338" : SOFT);
+    const name = e.p === mySeat() ? "" : `${who(e.p)}: `;
+    title(name + (e.w === "torre" && !e.n ? "è uscito 1, niente soldi" : e.n > 0 ? "guadagnati in tutto" : e.n < 0 ? "persi in tutto" : "pari e patta"), 208, 11, SOFT);
   }
 
   function drawDeal(e, head) {
@@ -1364,6 +1712,7 @@
       if (on) B.box(c, 401, y, 76, 46, 8, "rgba(255, 255, 255, 0.15)");
       face(p, 417, y + 22.5, 11.5, shown.out[p]);
       if (shown.jail[p] && !shown.out[p]) for (let x = -7; x <= 7; x += 7) B.rect(c, 417 + x - 0.8, y + 11, 1.6, 23, "#cfd8e6");
+      if (shown.world[p]) M.badge(c, shown.world[p].id, 426, y + 32, 6.4);
       if (shown.out[p]) {
         B.text(c, player.gone ? "USCITO" : "BANCAROTTA", 432, y + 25.5, 8, "#ff6b6b", "left", 44);
         return;
@@ -1409,11 +1758,28 @@
         B.drawPawn(c, id, p, x, y, { dir: B.heading(pos), walk: pos < e.from + e.n, lift: Math.abs(Math.sin((pos % 1) * Math.PI)) * 3, mark: true });
         return;
       }
+      if (e && e.t === "enter" && e.p === p) {
+        // Il portale gli si apre sotto i piedi e lo risucchia
+        const q = clamp((k - 0.12) / 0.24);
+        const i = shown.pos[p];
+        const [cx, cy] = B.cellPos(i);
+        M.vortex(c, cx + B.U / 2, cy + B.V / 2, 21 * ease(clamp(k / 0.1)), t / 1000, e.w);
+        if (q < 1) B.drawPawn(c, id, p, cx + B.U / 2, cy + 29 - q * 6, { size: Math.max(0.05, 1 - ease(q)), angle: q * 9, flying: q > 0, lift: Math.sin(q * Math.PI) * 14 });
+        return;
+      }
+      if (shown.world[p]) {
+        // È in un altro mondo: qui resta il suo ritratto sul portale
+        const [cx, cy] = B.cellPos(shown.pos[p]);
+        M.vortex(c, cx + B.U / 2, cy + 13, 13.5, t / 1000, shown.world[p].id);
+        const twins = order.filter((q) => shown.world[q] && shown.world[q].id === shown.world[p].id);
+        face(p, cx + B.U / 2 + (twins.indexOf(p) - (twins.length - 1) / 2) * 11, cy + 13, 8.4);
+        return;
+      }
       if (e && e.t === "fly" && e.p === p) {
         const [ax, ay] = B.trackAt(shown.pos[p]);
         const [bx, by] = B.trackAt(e.to);
         const m = ease(k);
-        B.drawPawn(c, id, p, ax + (bx - ax) * m, ay + (by - ay) * m, { flying: true, lift: Math.sin(m * Math.PI) * 60, angle: m * Math.PI * 4 });
+        drawPoliceCar(p, clamp(ax + (bx - ax) * m, 28, 368), Math.max(36, ay + (by - ay) * m + Math.sin(m * Math.PI) * 22), bx < ax ? -1 : 1, t);
         return;
       }
       // Chi sta sulla stessa casella si mette di fianco
@@ -1422,8 +1788,48 @@
       const [x, y] = B.trackAt(shown.pos[p]);
       const n = mates.length;
       const off = (i - (n - 1) / 2) * (n === 2 ? 18 : 9.5);
-      B.drawPawn(c, id, p, x + off, y, { size: n > 2 ? 0.9 : 1, mark: p === shown.turn && !queue.length });
+      const back = e && e.t === "leave" && e.p === p ? ease(clamp((k + 0.05) / 0.25)) : 1;
+      B.drawPawn(c, id, p, x + off, y, { size: (n > 2 ? 0.9 : 1) * Math.max(0.05, back), lift: Math.sin(back * Math.PI) * 24, angle: (1 - back) * 7, flying: back < 1, mark: p === shown.turn && !queue.length });
+      if (shown.jail[p]) {
+        for (let q = -8; q <= 8; q += 5.3) B.rect(c, x + off + q - 0.7, y - 25, 1.5, 26, "#5d6980");
+        B.rect(c, x + off - 9.4, y - 26, 19, 2, "#5d6980");
+      }
     });
+  }
+
+  // Lo porta via la macchina della polizia
+  function drawPoliceCar(p, x, y, dir, t) {
+    c.save();
+    c.translate(x, y - 8);
+    c.scale(1.35 * dir, 1.35);
+    const on = Math.floor(t / 90) % 2;
+    B.oval(c, 0, 10, 20, 3, "rgba(20, 40, 60, 0.25)");
+    B.oval(c, 0, -12, 17, 13, M.rad(c, 0, -12, 15, on ? "rgba(255, 60, 70, 0.6)" : "rgba(60, 110, 255, 0.6)", "rgba(255, 255, 255, 0)"));
+    M.shape(c, [[-10, -2], [-8, -9], [6, -9], [11, -2]], "#bfe6f5", 1);
+    c.save();
+    c.scale(dir, 1);
+    face(p, -2 * dir, -5, 5.6);
+    c.restore();
+    B.box(c, -19, -2, 38, 9.4, 3.4, "#ffffff", 1);
+    B.rect(c, -19, 1.4, 38, 3, "#2456c4");
+    B.rect(c, -4.4, -11.6, 4, 2.8, on ? "#ff3c46" : "#7a1f26");
+    B.rect(c, -0.4, -11.6, 4, 2.8, on ? "#1d3474" : "#4c82ff");
+    B.oval(c, 18, 1, 1.6, 2, "#ffe066");
+    [-11, 11].forEach((wx) => {
+      B.oval(c, wx, 7.6, 4, 4, "#26242c");
+      B.oval(c, wx, 7.6, 1.7, 1.7, "#c9d0dc");
+    });
+    c.restore();
+  }
+
+  // Cerchio che si allarga su una casella
+  function drawRing(i, k, color) {
+    if (k <= 0 || k >= 1) return;
+    const [x, y] = B.cellPos(i);
+    c.save();
+    c.globalAlpha = 1 - k;
+    B.box(c, x + 1 - k * 9, y + 1 - k * 9, B.U - 2 + k * 18, B.V - 2 + k * 18, 4 + k * 8, null, 3.6 - k * 2, color);
+    c.restore();
   }
 
   function drawBits(t) {
@@ -1443,8 +1849,28 @@
   }
 
   function drawPlay(t) {
+    // Le schede e l'elenco delle proprietà si guardano sempre sul tabellone
+    const k = overlay === "deed" || overlay === "mine" ? 1 : clamp((t - place.at) / SWAP_MS);
+    const scene = overlay === "deed" || overlay === "mine" ? "board" : k < 0.45 ? place.from : place.id;
+    if (scene === "board") drawTable0(t);
+    else {
+      c.save();
+      (scene === "torre" ? drawTowerPlace : scene === "porte" ? drawDoorsPlace : drawWorldPlace)(t, scene);
+      c.restore();
+    }
+    if (k < 1) {
+      const tone = place.id === "board" ? place.from : place.id;
+      const p = k < 0.45 && place.p >= 0 ? place.p : Math.max(0, shown.turn);
+      const [x, y] = scene === "board" ? B.trackAt(shown.pos[p]) : scene === "torre" ? M.perch(0) : scene === "porte" ? [MID, 236] : shown.world[p] ? M.spotAt(shown.world[p].pos) : [MID, 155];
+      M.iris(c, x, y - 12, k < 0.45 ? 1 - k / 0.45 : (k - 0.45) / 0.55, t / 1000, tone === "board" ? "torre" : tone);
+    }
+    drawPlates(t);
+  }
+
+  function drawTable0(t) {
     B.drawBoard(c, shown.own, shown.houses);
-    const e = now1 && now1.e;
+    const e = now1 && !overlay && (place.id === "board" || now1.e.t === "enter") ? now1.e : null;
+    const k = now1 ? clamp((t - now1.at) / now1.dur) : 0;
     const spot = overlay === "deed" ? deed : e && ["buy", "rent", "build", "unbuild", "sell", "poor"].includes(e.t) ? e.i : idle() && game.phase === "buy" ? game.players[game.turn].pos : -1;
     if (spot >= 0) B.drawGlow(c, spot, t);
     auctionCells().forEach((a) => B.drawPick(c, a.i, t));
@@ -1455,21 +1881,279 @@
     else if (overlay === "mine") {
       title("LE TUE PROPRIETÀ", 78, 13);
       title(!canManage() ? "Toccane una per vedere la scheda" : game.phase === "roll" ? "Toccane una per costruire o vendere" : "Toccane una per vendere (si costruisce prima di tirare)", 91, 8.8, SOFT);
-    } else if (e) SCENES[e.t](e, clamp((t - now1.at) / now1.dur));
-    else if (introOn()) drawColosseum();
-    else if (game.phase !== "over") drawChoice();
+    } else if (e && SCENES[e.t]) SCENES[e.t](e, k);
+    else if (introOn() || game.phase === "over" || !SCENES_CHOICE.includes(game.phase)) drawColosseum();
+    else drawChoice();
     c.restore();
+    if (e && e.t === "salary") [0, 0.25].forEach((d) => drawRing(0, (k - d) / 0.6, "#06d6a0"));
+    if (e && e.t === "jail") drawRing(BANKROLL.JAIL, (k - 0.2) / 0.5, "#c22338");
+    if (e && e.t === "trade") [[e.i, e.to], [e.j, e.p]].forEach(([i, p]) => [0.6, 0.72].forEach((d) => drawRing(i, (k - d) / 0.26, SEATS[p])));
+    if (e && e.t === "leave") drawRing(shown.pos[e.p], k / 0.35, M.TONES[e.w][2]);
     drawPawns(t);
     drawLuckFlight();
     // La scheda sta sopra a tutto il tabellone, che si scurisce
     const card = overlay === "deed" ? deed : !overlay && myTurn() && game.phase === "buy" ? game.players[game.turn].pos : -1;
-    if (card >= 0) {
-      c.fillStyle = "rgba(24, 22, 30, 0.5)";
-      c.fillRect(0, 0, B.BOARD_W, H);
-      const mine = BANKROLL.ownerOf(game, card) === mySeat();
-      B.drawDeed(c, card, game, overlay === "deed" ? deedHint(card) : "", mine);
+    if (card < 0) return;
+    c.fillStyle = "rgba(24, 22, 30, 0.5)";
+    c.fillRect(0, 0, B.BOARD_W, H);
+    B.drawDeed(c, card, game, overlay === "deed" ? deedHint(card) : "", BANKROLL.ownerOf(game, card) === mySeat());
+  }
+
+  // Le fasi che si decidono guardando il centro del tabellone
+  const SCENES_CHOICE = ["roll", "jail", "buy", "auction", "offer", "accept"];
+
+  // ----------------------------------------
+  // 5b. NEGLI ALTRI MONDI
+  // ----------------------------------------
+  // Il fatto in corso, se si racconta in questo posto
+  const factAt = (id) => (now1 && place.id === id ? now1.e : null);
+  const progress = (t) => (now1 ? clamp((t - now1.at) / now1.dur) : 0);
+
+  // Il cartello col nome, appena arrivati
+  function drawBanner(e, k, id) {
+    if (e && e.t === "enter" && now1.mid) M.banner(c, id, Math.min((k - 0.5) / 0.07, (1 - k) / 0.06));
+  }
+
+  // Il dado che rimbalza: spin 0..1, poi si ferma sul numero
+  function tumble(n, spin, x, y, size, hop = 22) {
+    const shownN = spin < 1 ? 1 + (Math.floor(spin * 21) * 5) % 6 : n;
+    if (now1 && now1.beat !== shownN && spin < 1) {
+      now1.beat = shownN;
+      beep(300 + shownN * 40, 0.02);
     }
-    drawPlates(t);
+    B.drawDie(c, shownN, x, y - Math.abs(Math.sin(spin * Math.PI * 2)) * hop * (1 - spin), size, (1 - spin) * 8);
+  }
+
+  // Banconote da un punto all'altro: k = 0..1
+  function streamBills(from, to, k, count = 6) {
+    for (let i = 0; i < count; i++) {
+      const m = clamp((k * (count + 6) - i) / 6);
+      if (m <= 0 || m >= 1) continue;
+      B.drawBill(c, from[0] + (to[0] - from[0]) * ease(m), from[1] + (to[1] - from[1]) * ease(m) - Math.sin(m * Math.PI) * 30 + (i % 3) * 3, 8.5, m * 9 + i);
+    }
+  }
+
+  function drawWorldPlace(t, id) {
+    const e = factAt(id);
+    const k = progress(t);
+    const good = id === "paradiso";
+    const who_ = shown.world.map((w, p) => (w && w.id === id ? { p, ...w } : null)).filter(Boolean);
+    if (away && away.id === id && !shown.world[away.p] && place.id !== id) who_.push(away);
+    const main = who_.find((x) => x.p === shown.turn) || who_[who_.length - 1] || { p: 0, pos: 0, sum: 0 };
+    const landed = !e || ["wcash", "again", "turn"].includes(e.t);
+    const lava = e && e.t === "wjump";
+    M.drawWorld(c, id, t / 1000, { hot: lava ? e.from : landed && main.pos ? main.pos : -1, mood: t / 1000 - laughAt < 1.6 ? { kind: "laugh", at: laughAt } : null });
+    M.chip(c, `${good ? "Raccolti" : "Persi"}: ${money(Math.abs(main.sum))}`, M.HALL.x + 50, M.HALL.y + 17, good ? "#ffe58f" : "#ffb3a6", 9.6);
+    // Chi si muove sta davanti; chi è sulla stessa casella si mette di fianco
+    who_.sort((a, b) => (a.p === shown.turn) - (b.p === shown.turn)).forEach((x) => {
+      let pos = x.pos;
+      const opts = { size: 1.5, mark: x.p === shown.turn };
+      let [px, py] = M.spotAt(pos);
+      if (e && e.p === x.p && e.t === "wwalk") {
+        pos = e.from + clamp((t - now1.at) / (210 * pace()), 0, e.n);
+        const step = Math.floor(pos);
+        if (now1.beat !== step) {
+          now1.beat = step;
+          beep(good ? 620 + step * 22 : 300 - step * 8, 0.03, "triangle");
+        }
+        [px, py] = M.spotAt(pos);
+        Object.assign(opts, { dir: M.headingAt(pos), walk: pos < e.from + e.n, lift: Math.abs(Math.sin((pos % 1) * Math.PI)) * 7 });
+      } else if (e && e.p === x.p && e.t === "wjump") {
+        // Il vento lo solleva, la lava lo scaglia indietro
+        const q = ease(clamp((k - 0.4) / 0.5));
+        const [ax, ay] = M.spotAt(e.from);
+        const [bx, by] = M.spotAt(e.to);
+        [px, py] = [ax + (bx - ax) * q, ay + (by - ay) * q];
+        if (q > 0 && q < 1) Object.assign(opts, { flying: true, lift: Math.sin(q * Math.PI) * 44, angle: good ? Math.sin(q * 6) * 0.35 : q * Math.PI * 4 });
+        for (let i = 0; i < 6 && q < 1; i++) {
+          if (good) M.line(c, [[px - 32 - i * 6, py - 12 - opts.lift * 0.8 + (i - 3) * 6], [px - 18, py - 12 - (opts.lift || 0) * 0.8 + (i - 3) * 6]], "rgba(255, 255, 255, 0.85)", 2);
+          else M.flame(c, ax + (i - 2.5) * 12, ay + 5, 0.9 * Math.sin(clamp(k / 0.7) * Math.PI) + 0.05, t / 1000, i);
+        }
+      } else {
+        const mates = who_.filter((o) => o.pos === x.pos).map((o) => o.p).sort((a, b) => a - b);
+        px += (mates.indexOf(x.p) - (mates.length - 1) / 2) * 24;
+      }
+      B.drawPawn(c, game.players[x.p].id, x.p, px, py, opts);
+    });
+    const mine = main.p === mySeat();
+    if (e && e.t === "roll") tumble(e.n, clamp(k / 0.62), MID, 188, 40);
+    else if (e && e.t === "turn") M.chip(c, mine ? "TOCCA A TE" : `TOCCA A ${who(main.p).toUpperCase()}`, MID, 200, GOLD, 12);
+    else if (e && e.t === "again") M.chip(c, mine ? "SEI! TIRI ANCORA" : `SEI! ${who(main.p).toUpperCase()} RITIRA`, MID, 200, GOLD, 12);
+    else if (lava) M.chip(c, good ? "IL VENTO TI SPINGE AVANTI!" : "LAVA! SI TORNA INDIETRO", MID, 200, good ? "#a5dcff" : "#ffb13d", 11.5);
+    else if (e && e.t === "wwalk") B.drawDie(c, shown.die || 1, MID, 190, 26);
+    else if (e && e.t === "wcash") {
+      const [x, y] = M.spotAt(main.pos);
+      const plate = [417, plateY(e.p) + 22];
+      streamBills(good ? [x, y - 20] : plate, good ? plate : [x, y - 6], k * 1.25);
+      // Il cartellino copre la cifra della casella e cresce
+      const up = 0.6 + 0.4 * ease(clamp(k / 0.25));
+      c.save();
+      c.translate(x, y - 51);
+      c.scale(up, up);
+      B.box(c, -38, -13, 76, 25, 8, good ? "#2a9d4a" : "#c22338", 2, "#ffffff");
+      B.text(c, `${e.n > 0 ? "+" : ""}${money(e.n)}`, 0, 6, 17, "#ffffff");
+      c.restore();
+    } else if (idle() && game.actor !== mySeat()) M.chip(c, `${who(game.actor)} ci pensa...`, MID, 200, "#ffffff", 10.5);
+    drawBanner(e, k, id);
+  }
+
+  // ---------- LA TORRE ----------
+  const CHEERS = [["SALI!", "#2a9d4a"], ["FERMATI!", "#d8434f"], ["DAI!", "#2a9d4a"], ["SALI!!", "#2a9d4a"], ["ATTENTO!", "#d8434f"]];
+
+  function drawTowerPlace(t) {
+    const e = factAt("torre");
+    const k = progress(t);
+    const s = stage && stage.kind === "torre" ? stage : { p: 0, floor: 0 };
+    const mine = s.p === mySeat();
+    const { x, w } = M.CARD;
+    const cx = x + w / 2;
+    let floor = s.floor;
+    let [px, py] = M.perch(floor);
+    const opts = { size: 1.42, mark: true };
+    let shake = 0;
+    let head = ["In mano", "#5f6d78"];
+    let held = floor ? BANKROLL.FLOORS[floor - 1] : 0;
+    const spin = e && e.t === "climb" ? clamp(k / 0.4) : e && e.t === "fall" ? clamp(k / 0.26) : 1;
+    if (e && e.t === "climb") {
+      // Un salto da un balcone a quello sopra
+      const hop = clamp((k - 0.48) / 0.32);
+      const [ax, ay] = M.perch(e.floor - 1);
+      const [bx, by] = M.perch(e.floor);
+      const q = ease(hop);
+      px = ax + (bx - ax) * q + Math.sin(q * Math.PI) * 9;
+      py = ay + (by - ay) * q;
+      if (hop > 0 && hop < 1) Object.assign(opts, { flying: true, lift: Math.sin(hop * Math.PI) * 13 });
+    }
+    if (e && e.t === "fall") {
+      const q = clamp((k - 0.34) / 0.28);
+      const [ax, ay] = M.perch(e.floor);
+      const ground = M.perch(0)[1];
+      shake = k > 0.26 && k < 0.42 ? 2.4 : k > 0.62 && k < 0.7 ? 3 : 0;
+      floor = q > 0 ? 0 : e.floor;
+      px = ax + Math.sin(q * 2.4) * 22;
+      py = ay + (ground - ay) * q * q;
+      held = q > 0 ? 0 : held;
+      if (k > 0.26) head = ["È USCITO 1!", "#d8434f"];
+      if (q > 0) Object.assign(opts, { flying: true, angle: q < 1 ? q * 15 : Math.PI / 2, lift: q < 1 ? 0 : -5, mark: false });
+    }
+    if (e && e.t === "prize") head = ["PRESI!", "#2a9d4a"];
+    M.drawTower(c, t / 1000, { floor, shake, empty: Boolean(e && e.t === "prize" && s.floor === BANKROLL.FLOORS.length) });
+    B.drawPawn(c, game.players[s.p].id, s.p, px, py, opts);
+    if (e && e.t === "fall" && k > 0.62) {
+      // Polvere e stelline
+      const q = clamp((k - 0.62) / 0.26);
+      for (let i = 0; i < 9; i++) B.oval(c, px + Math.cos(i * 0.8) * 40 * q, py - Math.abs(Math.sin(i * 1.7)) * 16 * q, 8 * (1 - q) + 1, 6 * (1 - q) + 1, `rgba(240, 236, 220, ${0.9 * (1 - q)})`);
+      for (let i = 0; i < 4; i++) M.star(c, px + Math.cos(t / 170 + i * 1.57) * 17, py - 21 + Math.sin(t / 170 + i * 1.57) * 5, 4, GOLD);
+    }
+    M.towerCard(c, head[0], head[1], held);
+    const one = e && e.t === "fall" && spin === 1;
+    if (spin < 1) tumble(e.n, spin, cx, 103, 42, 9);
+    else B.drawDie(c, e && ["climb", "fall"].includes(e.t) ? e.n : s.die || 6, cx, 103, one ? 42 + Math.sin(clamp((k - 0.26) / 0.1) * Math.PI) * 10 : 42);
+    if (!(myTurn() && game.phase === "tower")) {
+      const str = e && e.t === "fall" && k > 0.34 ? "CADUTA!" : e && e.t === "prize" ? `+${money(e.n)}` : mine ? "" : `${who(s.p)} ${floor ? "sale ancora?" : "prova a salire"}`;
+      if (str) B.text(c, str, cx, 200, ["CADUTA!", "+"].some((q) => str.startsWith(q)) ? 19 : 11, e && e.t === "fall" ? "#d8434f" : e && e.t === "prize" ? "#2a9d4a" : SOFT, "center", w - 20);
+    }
+    if (e && e.t === "prize") streamBills([px, py - 18], [417, plateY(e.p) + 22], k * 1.2, 9);
+    // Gli altri fanno il tifo da sotto
+    const fans = BANKROLL.alive({ players: shown.out.map((out) => ({ out })) }).filter((p) => p !== s.p);
+    fans.forEach((p, i) => {
+      const fx = cx + (i - (fans.length - 1) / 2) * 54;
+      const jump = e && ["fall", "prize"].includes(e.t) && k > 0.62 ? Math.abs(Math.sin(t / 90 + i)) * 4 : 0;
+      face(p, fx, 262 - jump, 14);
+      if (e && e.t === "fall" && k > 0.62) M.bubble(c, fx, 246 - jump, i === 1 ? "NOOO!" : "AHAH!", (k - 0.62 - i * 0.04) / 0.08);
+      else if (!e && idle() && s.floor) {
+        const beat = t / 1500 + i * 0.37;
+        const [str, color] = CHEERS[(Math.floor(beat) * 3 + i * 2 + s.floor) % CHEERS.length];
+        M.bubble(c, fx, 246, str, Math.min((beat % 1) * 8, (0.72 - (beat % 1)) * 8), color);
+      }
+    });
+    drawBanner(e, k, "torre");
+  }
+
+  // ---------- LE TRE PORTE ----------
+  function drawDoorsPlace(t) {
+    const e = factAt("porte");
+    const k = progress(t);
+    const s = stage && stage.kind === "porte" ? stage : null;
+    if (!s) return;
+    const hiding = s.rows.findIndex((r) => !r.hid);
+    const next = s.rows.findIndex((r) => r.pick < 0);
+    if (!e || !["trap", "door"].includes(e.t)) showRoom(hiding >= 0 ? hiding : next >= 0 ? next : s.rows.length - 1);
+    const { row } = room;
+    const r = s.rows[row];
+    const act = e && e.t === "door" ? e : null;
+    const open = [0, 0];
+    let trap = -1;
+    let [px, py] = [MID, 262];
+    const opts = { size: 2, dir: "up", mark: !act };
+    let zoom = 0;
+    M.side(c);
+    if (act) {
+      const dx = M.doorX[act.side];
+      const walk = ease(clamp(k / 0.28));
+      open[act.side] = ease(clamp((k - 0.3) / 0.14));
+      if (!act.good) trap = act.side;
+      px = MID + (dx - MID) * walk;
+      py = 262 - 44 * walk;
+      opts.size = 2 - 0.35 * walk;
+      if (walk < 1 && walk > 0) Object.assign(opts, { walk: true, dir: walk < 0.7 ? (dx > MID ? "right" : "left") : "up" });
+      const hit = clamp((k - 0.46) / 0.24);
+      if (!act.good && hit > 0) {
+        // La trappola lo ributta in mezzo alla stanza
+        const q = 1 - (1 - hit) * (1 - hit);
+        px = dx + (MID - dx) * q * 0.8;
+        py = 218 + 26 * q;
+        if (hit < 1) Object.assign(opts, { flying: true, angle: (dx > MID ? -1 : 1) * hit * Math.PI * 2, lift: Math.sin(hit * Math.PI) * 38 });
+      }
+      if (k > 0.84 && row < s.rows.length - 1) {
+        // Ci si infila nella porta: la stanza ingrandisce fino a quella dopo
+        zoom = ease((k - 0.84) / 0.16);
+        px += (dx - px) * zoom;
+        py += (200 - py) * zoom;
+      }
+    }
+    c.save();
+    c.beginPath();
+    c.rect(0, 0, BOARD_W, H);
+    c.clip();
+    if (zoom) {
+      const dx = M.doorX[act.side];
+      c.translate(dx, 150);
+      c.scale(1 + zoom * 2.4, 1 + zoom * 2.4);
+      c.translate(-dx, -150);
+    }
+    const laugh = act && !act.good && k > 0.46;
+    M.drawRoom(c, t / 1000, { row, open, trap, by: { id: game.players[r.by].id, seat: r.by, name: who(r.by), laugh }, hint: myTurn() && ["trap", "door"].includes(game.phase) });
+    if (laugh && k < 0.72) {
+      const out = Math.sin(clamp((k - 0.44) / 0.28) * Math.PI);
+      const dx = M.doorX[act.side];
+      M.glove(c, dx, 168, dx + (MID - dx) * 0.62, 196, out);
+    }
+    B.drawPawn(c, game.players[s.p].id, s.p, px, py, opts);
+    if (act && k > 0.46) {
+      const up = ease(clamp((k - 0.46) / 0.14));
+      if (!act.good) streamBills([px, py - 24], [MID, 96], clamp((k - 0.46) / 0.36), 6);
+      M.label(c, `${act.n > 0 ? "+" : ""}${money(act.n)}`, M.doorX[act.side], 122 - up * 12, 12 + up * 14, act.good ? "#2a9d4a" : "#ff5a5a", "#ffffff", 5);
+      M.bubble(c, MID, 70, act.good ? "NOOO!" : "AHAH!", Math.min((k - 0.5) / 0.05, (0.84 - k) / 0.05), act.good ? INK2 : "#d8434f");
+    }
+    c.restore();
+    // Da una stanza all'altra: un velo che si toglie
+    const veil = Math.max(zoom, 1 - clamp((t - room.at) / 320));
+    if (veil > 0) {
+      c.fillStyle = `rgba(20, 8, 30, ${veil})`;
+      c.fillRect(0, 0, BOARD_W, H);
+    }
+    M.doorSteps(c, s.rows.map((x) => ({ id: game.players[x.by].id, seat: x.by, done: x.pick < 0 ? 0 : x.good ? 1 : -1 })), row);
+    M.chip(c, `Finora ${s.sum > 0 ? "+" : ""}${money(s.sum)}`, 348, 20, s.sum > 0 ? "#8ddb3c" : s.sum < 0 ? "#ff9aa8" : "#ffffff", 9.6);
+    M.chip(c, `Porta ${row + 1} di ${s.rows.length}`, 44, 20, "#ffffff", 9.6);
+    // Cosa sta succedendo, in basso
+    const mine = game.actor === mySeat();
+    let str = "";
+    if (e && e.t === "trap") str = e.p === mySeat() ? "TRAPPOLA NASCOSTA!" : `${who(e.p).toUpperCase()} HA NASCOSTO LA TRAPPOLA`;
+    else if (idle() && game.phase === "trap") str = mine ? `Dove nascondi la trappola per ${who(s.p)}?` : `${who(game.actor)} nasconde la trappola...`;
+    else if (idle() && game.phase === "door") str = mine ? `Quale porta apri? ${money(BANKROLL.DOOR_PRIZE)} oppure la trappola` : `${who(game.actor)} sceglie una porta...`;
+    if (str) M.chip(c, str, MID, 281, "#ffffff", 10.5);
+    drawBanner(e, k, "porte");
   }
 
   function dim(alpha) {
@@ -1586,6 +2270,26 @@
     }, 53);
   }
 
+  // Seconda pagina: i quattro portali
+  function drawWorldsHelp() {
+    const { WORLDS, FLOORS, DOOR_PRIZE, TRAP_COST } = BANKROLL;
+    B.box(c, 20, 10, W - 40, 236, 12, "#ffffff");
+    B.text(c, "I QUATTRO PORTALI", W / 2, 32, 15, INK2);
+    [
+      ["paradiso", ["Un tabellone piccolo da finire: tiri quando tocca a te,", `e ogni casella dove ti fermi ti dà soldi. All'uscita ${money(WORLDS.paradiso[WORLDS.paradiso.length - 1].cash)}.`]],
+      ["inferno", ["Come il Paradiso, ma ogni casella ti toglie soldi.", "Se finisci nella lava torni indietro."]],
+      ["torre", [`A ogni tiro sali di un piano, da ${money(FLOORS[0])} fino a ${money(FLOORS[FLOORS.length - 1])}.`, "Ti fermi quando vuoi, ma se esce 1 cadi e non prendi niente."]],
+      ["porte", [`Ogni volta due porte: quella giusta dà ${money(DOOR_PRIZE)}, l'altra ha la trappola`, `di un avversario e gli paghi ${money(TRAP_COST)}. Se tocca a un altro, la nascondi tu.`]]
+    ].forEach(([id, lines], i) => {
+      const y = 44 + i * 46;
+      B.box(c, 30, y, W - 60, 42, 8, "#eef3f6");
+      M.drawCell(c, id, CELLS.find((x) => x.id === id).name, 38, y + 5);
+      B.text(c, M.NAMES[id][0], 94, y + 12.6, 9.6, "#c22338", "left");
+      lines.forEach((line, k) => B.text(c, line, 94, y + 24.4 + k * 11.4, 9.2, INK2, "left", 348));
+    });
+    B.text(c, "Mentre sei in un altro mondo gli affitti delle tue città li prendi lo stesso.", W / 2, 238, 9, SOFT);
+  }
+
   function loop(t) {
     if (!active) return;
     // Il browser a volte azzera il canvas: la scala si rimette a ogni fotogramma
@@ -1593,7 +2297,7 @@
     updateBits(Math.min(0.05, (t - lastT) / 1000 || 0), t);
     lastT = t;
     // Online la partita non si ferma per nessuno
-    if (net || (overlay !== "quit" && overlay !== "help")) stepMatch(t);
+    if (net || (!["help", "worlds", "quit"].includes(overlay))) stepMatch(t);
     else {
       // In pausa: la scena riprende da dov'era
       const gone = Math.min(100, t - pausedAt);
@@ -1607,7 +2311,8 @@
       drawPlay(t);
       drawBits(t);
     }
-    if (overlay === "help" || overlay === "quit") dim(0.6);
+    if (["help", "worlds", "quit"].includes(overlay)) dim(0.6);
+    if (overlay === "worlds") drawWorldsHelp(t);
     if (overlay === "help") drawHelp();
     if (overlay === "quit") {
       B.box(c, 80, 88, 320, 112, 12, "#ffffff");
@@ -1711,7 +2416,7 @@
       return;
     }
     const room = window.ONLINE && ONLINE.getRoom();
-    const intro = `Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. ${room ? "Chi è nella stanza può sedersi: da 2 a 4 giocatori." : "Da solo si gioca contro il computer."}`;
+    const intro = `Un giro del mondo in 32 caselle: compri, costruisci e fai pagare gli altri. E quattro portali su altri mondi. ${room ? "Chi è nella stanza può sedersi: da 2 a 4 giocatori." : "Da solo si gioca contro il computer."}`;
     const saved = room ? null : savedMatch();
     const worth = saved && BANKROLL.netWorth(saved.game, saved.game.players.findIndex((p) => p.id === saved.me));
     const sit = saved

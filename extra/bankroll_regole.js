@@ -31,14 +31,14 @@
   const city = (name, color, price, rent, extra, house) => ({ kind: "city", name, color, price, rent, extra, house });
   const line = (id, name, price) => ({ kind: "line", id, name, price });
   const spot = (kind, name) => ({ kind, name });
-  // Le quattro caselle speciali sono ancora da decidere: per ora non succede niente
-  const secret = () => spot("secret", "?");
+  // Le quattro caselle speciali (*): portano in un altro mondo (vedi sotto)
+  const world = (id, name) => ({ kind: "world", id, name });
 
   const CELLS = [
     spot("start", "VIA"),
     city("RIO", "verde", 100, 10, [30, 90, 160], 50),
     city("DELHI", "verde", 100, 10, [30, 90, 160], 50),
-    secret(),
+    world("porte", "3 PORTE"),
     city("BANGKOK", "azzurro", 130, 15, [40, 120, 300], 70),
     line("porto", "PORTO", 100),
     city("IL CAIRO", "azzurro", 150, 15, [60, 150, 350], 80),
@@ -46,7 +46,7 @@
     spot("luck", "FORTUNA"),
     city("GIACARTA", "rosa", 170, 20, [60, 160, 360], 90),
     city("BERLINO", "rosa", 180, 20, [70, 180, 400], 100),
-    secret(),
+    world("paradiso", "PARADISO"),
     city("MOSCA", "arancio", 200, 30, [80, 190, 570], 120),
     line("treno", "TRENO", 150),
     city("TORONTO", "arancio", 200, 30, [90, 200, 570], 120),
@@ -54,7 +54,7 @@
     spot("jail", "PRIGIONE"),
     city("ZURIGO", "smeraldo", 250, 35, [130, 250, 520], 140),
     city("RIAD", "smeraldo", 250, 35, [130, 250, 520], 140),
-    secret(),
+    world("torre", "TORRE"),
     city("SYDNEY", "marrone", 300, 40, [150, 300, 750], 170),
     line("luce", "ELETTRICITÀ", 200),
     city("PECHINO", "marrone", 300, 40, [150, 300, 750], 170),
@@ -62,7 +62,7 @@
     spot("auction", "ASTA"),
     city("PARIGI", "viola", 350, 45, [140, 350, 650], 200),
     city("HONG KONG", "viola", 350, 50, [140, 350, 650], 200),
-    secret(),
+    world("inferno", "INFERNO"),
     city("RIESE", "rosso", 420, 70, [200, 500, 900], 200),
     line("aereo", "AEREO", 250),
     city("VEDELAGO", "rosso", 420, 70, [200, 500, 900], 200),
@@ -94,6 +94,29 @@
     { text: "Il treno passa adesso: sali al volo.", to: at("TRENO") },
     { text: "Nostalgia di casa: vai a VALLÀ.", to: at("VALLÀ") }
   ];
+
+  // ----------------------------------------
+  // 3b. GLI ALTRI MONDI (*)
+  // ----------------------------------------
+  // Paradiso e Inferno: un tabellone piccolo da finire prima di tornare. Si tira il dado al proprio
+  // turno, mentre gli altri continuano a giocare di qua. cash = quanto dà o toglie; jump = si va avanti o indietro
+  const step = (name, cash, jump = 0) => ({ name, cash, jump });
+  const WORLDS = {
+    paradiso: [
+      step("ENTRATA", 0), step("NUVOLA", 10), step("ARPA", 15), step("ALI", 25), step("NUVOLA", 10), step("COLOMBA", 20), step("ARPA", 15),
+      step("VENTO", 0, 2), step("ALI", 25), step("AUREOLA", 35), step("NUVOLA", 10), step("COLOMBA", 20), step("STELLA", 30), step("USCITA", 50)
+    ],
+    inferno: [
+      step("ENTRATA", 0), step("BRACE", -10), step("FORCONE", -15), step("BRACE", -10), step("CALDAIA", -25), step("FORCONE", -15), step("CATENE", -20),
+      step("TESCHIO", -30), step("BRACE", -10), step("LAVA", 0, -3), step("CALDAIA", -25), step("CATENE", -20), step("FORCONE", -15), step("USCITA", 0)
+    ]
+  };
+  // Torre: a ogni tiro si sale di un piano, con l'1 si cade e si perde tutto. Ci si ferma quando si vuole
+  const FLOORS = [20, 40, 60, 90, 130, 200];
+  // Tre Porte: ogni avversario nasconde una trappola dietro una delle due porte di una fila
+  const DOORS = 3;
+  const DOOR_PRIZE = 40;
+  const TRAP_COST = 30;
 
   // ----------------------------------------
   // 4. CONTI
@@ -163,15 +186,17 @@
       round: 1,
       turn: 0,
       // "roll" | "jail" | "buy" | "auction" (scelgo cosa mettere) | "offer" (offrono gli altri)
-      // | "accept" (scelgo l'offerta) | "over"
+      // | "accept" (scelgo l'offerta) | "tower" (salgo o mi fermo) | "trap" (gli altri nascondono le trappole)
+      // | "door" (scelgo la porta) | "over"
       phase: "roll",
       actor: 0,              // chi deve decidere adesso (nelle offerte dell'Asta non è chi ha il turno)
-      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, out: false, place: 0 })),
+      players: ids.map((id, p) => ({ id, cash: START_CASH[p], pos: 0, jail: 0, world: null, out: false, place: 0 })),
       own: {},
       houses: {},
       deck: newDeck(),
       die: 0,
       auction: null,
+      trial: null,           // { kind: "torre", floor } oppure { kind: "porte", rows: [{ by, trap, pick }] }
       winner: -1,
       events: [],
       step: 0                // cresce a ogni mossa
@@ -199,6 +224,7 @@
       if (player.cash >= DEBT_LIMIT && netWorth(game, p) > 0) return;
       player.place = alive(game).length;
       player.out = true;
+      player.world = null;
       cellsOf(game, p).forEach((i) => release(game, i));
       tell(game, "out", { p });
     });
@@ -210,6 +236,7 @@
     game.winner = first;
     game.phase = "over";
     game.auction = null;
+    game.trial = null;
     tell(game, "over", { p: first });
   }
 
@@ -235,6 +262,7 @@
     if (checkEnd(game)) return;
     const player = game.players[game.turn];
     game.auction = null;
+    game.trial = null;
     if (game.die === 6 && !noRepeat && !player.out && !player.jail) {
       game.phase = "roll";
       game.actor = game.turn;
@@ -329,8 +357,105 @@
       }
       tell(game, "noAuction", { p });
     }
-    if (cell.kind === "secret") tell(game, "secret", { p });
+    if (cell.kind === "world") {
+      enterWorld(game, p, cell.id);
+      return;
+    }
     endTurn(game);
+  }
+
+  // ----------------------------------------
+  // 5b. NEGLI ALTRI MONDI
+  // ----------------------------------------
+  function enterWorld(game, p, w) {
+    const rivals = alive(game).filter((k) => k !== p);
+    const by = Array.from({ length: DOORS }, (_, i) => rivals[i % rivals.length]);
+    tell(game, "enter", w === "porte" ? { p, w, by } : { p, w });
+    if (WORLDS[w]) {
+      // Da qui in poi i suoi turni si giocano di là, finché non arriva all'uscita
+      game.players[p].world = { id: w, pos: 0, sum: 0 };
+      endTurn(game);
+      return;
+    }
+    if (w === "torre") {
+      game.trial = { kind: w, floor: 0 };
+      game.phase = "tower";
+      return;
+    }
+    game.trial = { kind: w, sum: 0, rows: by.map((k) => ({ by: k, trap: -1, pick: -1 })) };
+    nextDoor(game);
+  }
+
+  function leaveWorld(game, p, w, n) {
+    tell(game, "leave", { p, w, n });
+    endTurn(game);
+  }
+
+  // Un tiro sul tabellone piccolo: all'uscita ci si ferma anche se il dado diceva di più
+  function worldStep(game, p) {
+    const player = game.players[p];
+    const { id, pos, sum } = player.world;
+    const cells = WORLDS[id];
+    const last = cells.length - 1;
+    let i = Math.min(last, pos + game.die);
+    tell(game, "wwalk", { p, from: pos, n: i - pos });
+    if (cells[i].jump) {
+      tell(game, "wjump", { p, from: i, to: i + cells[i].jump });
+      i += cells[i].jump;
+    }
+    const n = cells[i].cash;
+    player.world = { id, pos: i, sum: sum + n };
+    if (n) pay(game, p, n, "wcash");
+    if (i < last) {
+      endTurn(game);
+      return;
+    }
+    player.world = null;
+    leaveWorld(game, p, id, sum + n);
+  }
+
+  // Prima si nascondono tutte le trappole, poi chi è arrivato qui sceglie una porta per fila
+  function nextDoor(game) {
+    const { rows, sum } = game.trial;
+    const hide = rows.find((row) => row.trap < 0);
+    if (!hide && rows.every((row) => row.pick >= 0)) {
+      leaveWorld(game, game.turn, "porte", sum);
+      return;
+    }
+    game.phase = hide ? "trap" : "door";
+    game.actor = hide ? hide.by : game.turn;
+  }
+
+  function openDoor(game, side) {
+    const p = game.turn;
+    const { trial } = game;
+    const row = trial.rows.findIndex((x) => x.pick < 0);
+    const { by, trap } = trial.rows[row];
+    const good = side !== trap;
+    trial.rows[row].pick = side;
+    trial.sum += good ? DOOR_PRIZE : -TRAP_COST;
+    game.players[p].cash += good ? DOOR_PRIZE : -TRAP_COST;
+    if (!good) game.players[by].cash += TRAP_COST;
+    tell(game, "door", { p, row, side, to: by, good, n: good ? DOOR_PRIZE : -TRAP_COST });
+    nextDoor(game);
+  }
+
+  function climb(game, p, die) {
+    const { trial } = game;
+    if (die === 1) {
+      tell(game, "fall", { p, n: die, floor: trial.floor });
+      leaveWorld(game, p, "torre", 0);
+      return;
+    }
+    trial.floor++;
+    tell(game, "climb", { p, n: die, floor: trial.floor });
+    if (trial.floor === FLOORS.length) cashIn(game, p);
+  }
+
+  function cashIn(game, p) {
+    const n = FLOORS[game.trial.floor - 1];
+    pay(game, p, n, "prize");
+    leaveWorld(game, p, "torre", n);
   }
 
   function drawLuck(game, p) {
@@ -433,6 +558,10 @@
       if (type !== "roll") return refuse();
       game.die = dice();
       tell(game, "roll", { p, n: game.die });
+      if (player.world) {
+        worldStep(game, p);
+        return done();
+      }
       walk(game, p, game.die);
       if (!checkEnd(game)) land(game, p);
       return done();
@@ -446,6 +575,26 @@
         tell(game, "buy", { p, i, n: -CELLS[i].price });
       } else if (type !== "pass") return refuse();
       endTurn(game);
+      return done();
+    }
+    // Negli altri mondi si usano le stesse mosse: roll e stay sulla Torre, accept con 0 (sinistra)
+    // o 1 (destra) alle Tre Porte; pass = decide il caso
+    if (game.phase === "tower") {
+      if (type === "roll") climb(game, p, dice());
+      else if (type === "stay" && game.trial.floor) cashIn(game, p);
+      else return refuse();
+      return done();
+    }
+    if (game.phase === "trap" || game.phase === "door") {
+      const side = type === "pass" ? randomInt(2) : v;
+      if (!["accept", "pass"].includes(type) || (side !== 0 && side !== 1)) return refuse();
+      if (game.phase === "door") openDoor(game, side);
+      else {
+        const row = game.trial.rows.findIndex((x) => x.trap < 0);
+        game.trial.rows[row].trap = side;
+        tell(game, "trap", { p, row });
+        nextDoor(game);
+      }
       return done();
     }
     if (game.phase === "auction") {
@@ -496,6 +645,7 @@
     player.place = alive(game).length;
     player.out = true;
     player.gone = true; // uscito, non in bancarotta
+    player.world = null;
     cellsOf(game, p).forEach((i) => release(game, i));
     tell(game, "out", { p, gone: true });
     game.step++;
@@ -504,7 +654,15 @@
       endTurn(game, true);
       return true;
     }
-    if (checkEnd(game) || !game.auction) return true;
+    if (checkEnd(game)) return true;
+    if (game.trial && game.trial.kind === "porte") {
+      // Le sue trappole passano a un altro avversario
+      const heir = alive(game).find((k) => k !== game.turn);
+      game.trial.rows.forEach((row) => { if (row.by === p) row.by = heir; });
+      nextDoor(game);
+      return true;
+    }
+    if (!game.auction) return true;
     // Era nell'Asta di un altro: la sua offerta sparisce e non lo si aspetta più
     delete game.auction.offers[p];
     if (game.phase === "offer" && game.actor === p) {
@@ -596,12 +754,17 @@
         .sort((a, b) => b.gain - a.gain);
       return list[0].gain > -60 ? { type: "accept", v: list[0].k } : { type: "pass" };
     }
+    if (game.phase === "tower") {
+      // Più è in alto e più gli viene voglia di fermarsi
+      return { type: game.trial.floor && randomInt(10) < [0, 1, 4, 6, 6][game.trial.floor - 1] ? "stay" : "roll" };
+    }
+    if (game.phase === "trap" || game.phase === "door") return { type: "accept", v: randomInt(2) };
     return { type: "pass" };
   }
 
   window.BANKROLL = {
     GOALS, ROUNDS, MIN_PLAYERS, MAX_PLAYERS, SALARY, BAIL, TRADE_BONUS, MAX_HOUSES, JAIL_TURNS, DEBT_LIMIT,
-    CELLS, SIZE, JAIL, OWNABLE, CARDS,
+    CELLS, SIZE, JAIL, OWNABLE, CARDS, WORLDS, FLOORS, DOORS, DOOR_PRIZE, TRAP_COST,
     newGame, act, forfeit, botMove, alive, netWorth, cellsOf, tradable, ownerOf, housesOn, sameColor, hasColor,
     rentOf, LINE_RENT, houseCost, sellValue, houseValue, canBuild
   };

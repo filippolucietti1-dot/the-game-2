@@ -254,12 +254,8 @@
       const words = cell.name === "HONG KONG" && !houses ? ["HONG", "KONG"] : [cell.name];
       if (words.length > 1) words.forEach((word, k) => text(c, word, mid, y + 19.6 + k * 8.2, 7.4, "#ffffff"));
       else text(c, cell.name, mid, y + (houses ? 20 : 24.2), 8.4, "#ffffff", "center", 39.5);
-    } else if (cell.kind === "secret") {
-      rect(c, x + 0.8, y + 0.8, w, h, "#241f33");
-      c.strokeStyle = GOLD;
-      c.lineWidth = 1.6;
-      c.strokeRect(x + 1.6, y + 1.6, w - 1.6, h - 1.6);
-      text(c, "?", mid, y + 22.6, 18, GOLD);
+    } else if (cell.kind === "world") {
+      BANKROLL_MONDI.drawCell(c, cell.id, cell.name, x, y);
     } else if (cell.kind === "line") {
       rect(c, x + 0.8, y + 0.8, w, h, "#edf5f7");
       drawIcon(c, cell.id, mid, y + 11.2, 0.68);
