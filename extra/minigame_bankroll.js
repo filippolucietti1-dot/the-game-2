@@ -51,6 +51,15 @@
   let now1 = null;                // il fatto in corso: { e, at, dur }
   let overlay = "";               // "" | "help" | "quit" | "mine" (le mie proprietà) | "deed" (scheda)
   let deed = -1;                  // casella della scheda aperta
+  // Il timer delle mie scelte. misses = turni di fila in cui l'ho lasciato scadere:
+  // a ogni turno il tempo è più corto, e torna pieno appena faccio una mossa io
+  const TURN_MS = 25000;
+  const AUCTION_MS = 90000;
+  const SLOWER = [1, 0.72, 0.48];
+  let clock = null;               // { key, dur, left, last, sec }
+  let misses = 0;
+  let missed = false;             // in questo turno è già scaduto
+  let slow = 1;
   let table = null;               // l'asta in corso: { p, i, offers, no, done }
   let botAt = 0;                  // quando il computer farà la sua mossa
   let focusId = "";
@@ -98,6 +107,10 @@
     table = null;
     bits = [];
     floats = [];
+    clock = null;
+    misses = 0;
+    missed = false;
+    slow = 1;
     sync();
     shown.turn = -1;
     introAt = now();
@@ -127,9 +140,45 @@
     botAt = 0;
   }
 
-  function move(type, v) {
-    if (!game || !BANKROLL.act(game, type, v)) return;
+  function move(type, v, auto) {
+    if (!game) return;
+    const mine = game.actor === mySeat();
+    if (!BANKROLL.act(game, type, v)) return;
+    if (mine && !auto) {
+      misses = 0;
+      slow = 1;
+    }
     take();
+  }
+
+  // Scorre solo quando tocca a me decidere; l'aiuto e "Lasci la partita?" lo fermano
+  function tickClock(t) {
+    if (!myTurn()) {
+      if (clock) clock.last = 0;
+      return;
+    }
+    const key = `${game.step}:${game.phase}`;
+    if (!clock || clock.key !== key) {
+      const dur = (["auction", "offer", "accept"].includes(game.phase) ? AUCTION_MS : TURN_MS) * slow;
+      clock = { key, dur, left: dur, last: t, sec: 4 };
+    }
+    // Il passo è limitato: con la pagina nascosta il tempo non scappa
+    if (clock.last && overlay !== "help" && overlay !== "quit") clock.left -= Math.min(250, t - clock.last);
+    clock.last = t;
+    const sec = Math.ceil(clock.left / 1000);
+    if (sec > 0 && sec < clock.sec) {
+      clock.sec = sec;
+      beep(880, 0.05, "square");
+    }
+    if (clock.left > 0) return;
+    if (game.turn === mySeat() && !missed) {
+      missed = true;
+      misses++;
+    }
+    overlay = "";
+    clock = null;
+    // Scaduto: si tira da soli, non si compra, si resta dentro e nell'asta si passa
+    move({ roll: "roll", jail: "stay" }[game.phase] || "pass", undefined, true);
   }
 
   const introOn = () => now() - introAt < INTRO_MS;
@@ -164,7 +213,10 @@
       tune(id === me ? [523, 659, 784, 1047, 784, 1047, 1319] : [392, 370, 349, 330], 130, "triangle");
       return;
     }
-    if (game.actor === mySeat()) return;
+    if (game.actor === mySeat()) {
+      tickClock(t);
+      return;
+    }
     if (!botAt) {
       botAt = t + ({ roll: 120, offer: 900, accept: 1700 }[game.phase] || 700) * pace();
       return;
@@ -196,6 +248,10 @@
 
   function begin(e) {
     if (["turn", "again"].includes(e.t)) table = null;
+    if (e.t === "turn" && e.p === mySeat()) {
+      missed = false;
+      slow = SLOWER[Math.min(misses, SLOWER.length - 1)];
+    }
     if (e.t === "auction") tune([330, 0, 330, 494], 130, "square");
     if (e.t === "put") {
       table = { p: e.p, i: e.i, offers: {}, no: {}, done: null };
@@ -845,6 +901,12 @@
       }
       B.text(c, money(shown.cash[p]), 433, y + 21, 9.6, shown.cash[p] < 0 ? "#ff8b8b" : "#ffffff", "left", 42);
       B.text(c, money(shownWorth(p)), 433, y + 33, 8.2, "#8ddb3c", "left", 42);
+      // La barretta del tempo, come su Plato: gialla, poi rossa
+      if (p === mySeat() && clock && myTurn()) {
+        const left = clamp(clock.left / clock.dur);
+        B.box(c, 405, y + 39, 68, 4.5, 2.2, "rgba(0, 0, 0, 0.35)");
+        if (left > 0.03) B.box(c, 405, y + 39, 68 * left, 4.5, 2.2, left > 0.25 ? "#ffd166" : "#ff6b6b");
+      }
     });
     // Le cifre che salgono: verdi se entrano, rosse se escono
     floats.forEach((f) => {
@@ -1023,11 +1085,12 @@
       ["SERVIZI", ["Porto, treno, elettricità e aereo: più ne hai, più rendono."]],
       ["ASTA", ["Metti in gioco una tua proprietà: gli altri offrono una delle loro.", "Se scambi, 100 $ a testa."]],
       ["PRIGIONE", ["Tre turni fermo, oppure paghi subito 150 $ ed esci al giro dopo."]],
-      ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]]
+      ["FUORI", ["Se scendi sotto i -500 $. Vendendo recuperi l'80% del prezzo."]],
+      ["TEMPO", ["25 secondi a scelta, 90 nell'asta. Se scade, il gioco tira e passa per te."]]
     ].reduce((y, [head, lines]) => {
       B.text(c, head, 34, y, 9.4, "#c22338", "left");
       lines.forEach((line, i) => B.text(c, line, 112, y + i * 12, 9.4, INK2, "left", 336));
-      return y + lines.length * 12 + 7;
+      return y + lines.length * 12 + 5;
     }, 53);
   }
 
