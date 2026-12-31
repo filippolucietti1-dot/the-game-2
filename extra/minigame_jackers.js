@@ -204,9 +204,13 @@
   window.addEventListener("keydown", (e) => {
     if (!active || window.LEADERBOARD_TYPING) return;
     if (["Space", "Digit1", "Digit2", "Digit3", "Tab"].includes(e.code)) e.preventDefault();
+    if (e.code === "Escape" || e.code === "KeyM") {
+      // il gioco sotto non deve sentirlo, se no uscendo si apre il menu di viaggio
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
     if (e.repeat) return;
     if (e.code === "Escape" || e.code === "KeyM") {
-      e.preventDefault();
       goBack();
       return;
     }
@@ -1184,6 +1188,7 @@
 
   function loop(ts) {
     if (!active) return;
+    gameStarted = false; // il mondo sotto resta fermo anche se un'altra finestra lo riaccende
     const real = clamp((ts - lastT) / 1000 || 0, 0, 0.1);
     lastT = ts;
     const dt = overlay ? 0 : real;
@@ -1280,6 +1285,8 @@
     freeArt();
     match = null;
     releaseAll();
+    // un tasto premuto durante la partita non deve arrivare al gioco sotto
+    for (const k in inputJustPressed) inputJustPressed[k] = false;
     gameStarted = true;
   }
 
